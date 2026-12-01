@@ -1011,6 +1011,8 @@ public partial class MainWindow : Window
             LoadingOverlay.Visibility = Visibility.Collapsed;
         }
 
+        var triedCores = new List<string> { activeCore.Name };
+        var usedCore = activeCore;
         try
         {
             LoadingOverlay.Visibility = Visibility.Visible;
@@ -1018,7 +1020,45 @@ public partial class MainWindow : Window
             LoadingSubText.Text = $"Caricamento con {activeCore.Name}...";
             LoadingProgress.IsIndeterminate = true;
 
-            await GameCanvas.StartGameAsync(game, system, coreDll, initialSaveStatePath, activeCore.CoreOptions);
+            try
+            {
+                await GameCanvas.StartGameAsync(game, system, coreDll, initialSaveStatePath, activeCore.CoreOptions);
+            }
+            catch (Exception primaryEx)
+            {
+                if (system.AvailableCores.Count <= 1)
+                    throw;
+
+                var fallbacks = system.AvailableCores
+                    .Where(c => !string.Equals(c.Id, activeCore.Id, StringComparison.OrdinalIgnoreCase) && App.Cores.IsCoreInstalled(c))
+                    .OrderBy(c => c.Id == "fbneo" ? 0 : (c.Id == "mame2003_plus" ? 1 : 2))
+                    .ToList();
+
+                if (fallbacks.Count == 0)
+                    throw;
+
+                bool started = false;
+                foreach (var fallback in fallbacks)
+                {
+                    triedCores.Add(fallback.Name);
+                    GameCanvas.StopGame();
+                    LoadingSubText.Text = $"Tentativo automatico con {fallback.Name}...";
+                    try
+                    {
+                        await GameCanvas.StartGameAsync(game, system, App.Cores.GetCoreDllPath(fallback), initialSaveStatePath, fallback.CoreOptions);
+                        usedCore = fallback;
+                        started = true;
+                        break;
+                    }
+                    catch
+                    {
+                        GameCanvas.StopGame();
+                    }
+                }
+
+                if (!started)
+                    throw primaryEx;
+            }
 
             LibraryShell.Visibility = Visibility.Collapsed;
             GameCanvas.Visibility = Visibility.Visible;
@@ -1031,8 +1071,11 @@ public partial class MainWindow : Window
             GameCanvas.Visibility = Visibility.Collapsed;
             LibraryShell.Visibility = Visibility.Visible;
             Title = "OpenEmu";
+            string coreSummary = triedCores.Count > 1
+                ? $"Core provati: {string.Join(", ", triedCores)}."
+                : $"Core attivo: {usedCore.Name}.";
             string extraHint = system.Id == "arcade"
-                ? $"\n\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile con {activeCore.Name} e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
+                ? $"\n\n{coreSummary}\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella delle ROM o in BIOS. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
                 : "";
             MessageBox.Show(this, $"Errore durante l'avvio di {game.Title}:\n{ex.Message}{extraHint}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
         }
