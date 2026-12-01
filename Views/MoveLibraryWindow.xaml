@@ -42,44 +42,93 @@
             </StackPanel>
         </Border>
 
-        <!-- 2. Destination Flags -->
+        <!-- 2. Destination Segmented Switch -->
         <Border Grid.Row="2" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="Nuova posizione di destinazione" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                <TextBlock Text="Modalità / Posizione di destinazione" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
-                <!-- Flag 1: Scegli cartella -->
-                <RadioButton x:Name="RadioChooseFolder" GroupName="MoveMode" IsChecked="True"
-                             Content="Scegli cartella (percorso personalizzato)"
-                             Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold"
-                             Checked="DestinationMode_Changed"/>
-                <Grid x:Name="ChooseFolderPanel" Margin="22,8,0,14">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="CustomFolderBox" Height="30" Padding="8,5"
-                             Background="#14161A" BorderBrush="#353945" BorderThickness="1"
-                             Foreground="{StaticResource TextPrimaryBrush}" FontSize="12" VerticalContentAlignment="Center"/>
-                    <Button x:Name="BrowseFolderBtn" Grid.Column="1" Content="Sfoglia..."
-                            Style="{StaticResource ToolbarButtonStyle}" Height="30" Margin="8,0,0,0" Padding="12,4"
-                            Click="BrowseFolder_Click"/>
-                </Grid>
+                <!-- 3-Way Mode Switch -->
+                <Border Background="#13151A" BorderBrush="#2A2E38" BorderThickness="1" CornerRadius="7" Padding="4" Margin="0,0,0,12">
+                    <Border.Resources>
+                        <Style x:Key="SegmentSwitchStyle" TargetType="RadioButton">
+                            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+                            <Setter Property="FontSize" Value="12"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="RadioButton">
+                                        <Border x:Name="segBd" Background="Transparent" CornerRadius="5" Padding="10,7">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="segBd" Property="Background" Value="#20242D"/>
+                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="segBd" Property="Background" Value="#2463EB"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Border.Resources>
+                    <UniformGrid Columns="3">
+                        <RadioButton x:Name="SwitchPortableBtn" GroupName="MoveMode" Style="{StaticResource SegmentSwitchStyle}"
+                                     Content="Portable" Checked="DestinationMode_Changed"/>
+                        <RadioButton x:Name="SwitchAppDataBtn" GroupName="MoveMode" Style="{StaticResource SegmentSwitchStyle}"
+                                     Content="AppData (Predefinita)" Checked="DestinationMode_Changed"/>
+                        <RadioButton x:Name="SwitchCustomBtn" GroupName="MoveMode" Style="{StaticResource SegmentSwitchStyle}"
+                                     Content="Cartella personalizzata" Checked="DestinationMode_Changed"/>
+                    </UniformGrid>
+                </Border>
 
-                <!-- Flag 2: Portable -->
-                <RadioButton x:Name="RadioPortable" GroupName="MoveMode"
-                             Content="Portable (cartella .\OpenEmuWin accanto all'eseguibile con path relativo)"
-                             Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold"
-                             Checked="DestinationMode_Changed"/>
-                <Border x:Name="PortablePreviewPanel" Margin="22,8,0,12" Background="#14161A" BorderBrush="#2A2E38" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                <!-- Portable Details -->
+                <Border x:Name="PortablePanel" Background="#14161A" BorderBrush="#2A2E38" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,12">
                     <StackPanel>
+                        <TextBlock Text="Modalità Portable (portabile su chiavetta o altro PC)" FontSize="12" FontWeight="SemiBold" Foreground="#60A5FA"/>
                         <TextBlock x:Name="PortableRelativeText" Text="Percorso relativo: .\OpenEmuWin  (portable.json accanto a OpenEmuWin.exe)"
-                                   FontSize="11.5" Foreground="#60A5FA" FontWeight="SemiBold"/>
+                                   FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4,0,0"/>
                         <TextBlock x:Name="PortableResolvedText" Text="" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
                                    TextWrapping="Wrap" Margin="0,3,0,0"/>
                     </StackPanel>
                 </Border>
 
-                <Rectangle Height="1" Fill="#292D36" Margin="0,2,0,10"/>
+                <!-- AppData Details -->
+                <Border x:Name="AppDataPanel" Visibility="Collapsed" Background="#14161A" BorderBrush="#2A2E38" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Modalità Standard Windows (AppData Locale)" FontSize="12" FontWeight="SemiBold" Foreground="#60A5FA"/>
+                        <TextBlock x:Name="AppDataResolvedText" Text="" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        <TextBlock Text="Eventuale file portable.json accanto all'eseguibile verrà rimosso." FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Custom Folder Details -->
+                <Border x:Name="CustomPanel" Visibility="Collapsed" Background="#14161A" BorderBrush="#2A2E38" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Cartella personalizzata (percorso assoluto su disco)" FontSize="12" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="CustomFolderBox" Height="30" Padding="8,5"
+                                     Background="#101216" BorderBrush="#353945" BorderThickness="1"
+                                     Foreground="{StaticResource TextPrimaryBrush}" FontSize="12" VerticalContentAlignment="Center"
+                                     TextChanged="CustomFolderBox_TextChanged"/>
+                            <Button x:Name="BrowseFolderBtn" Grid.Column="1" Content="Sfoglia..."
+                                    Style="{StaticResource ToolbarButtonStyle}" Height="30" Margin="8,0,0,0" Padding="12,4"
+                                    Click="BrowseFolder_Click"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Rectangle Height="1" Fill="#292D36" Margin="0,0,0,10"/>
 
                 <CheckBox x:Name="DeleteSourceCheck" IsChecked="True"
                           Content="Elimina i file dalla vecchia posizione dopo la verifica della copia"
@@ -106,19 +155,18 @@
                 </StackPanel>
             </Border>
 
-            <DockPanel LastChildFill="False">
-                <Button x:Name="RestoreDefaultBtn" Content="Ripristina predefinita (AppData)"
-                        Style="{StaticResource ToolbarButtonStyle}" Padding="10,6"
-                        DockPanel.Dock="Left" Click="RestoreDefault_Click"
-                        ToolTip="Imposta come destinazione %LOCALAPPDATA%\OpenEmuWin"/>
-
-                <Button x:Name="StartMoveBtn" Content="Sposta libreria"
-                        Style="{StaticResource AccentButtonStyle}" Padding="16,7"
-                        DockPanel.Dock="Right" Click="StartMove_Click"/>
-                <Button x:Name="CancelBtn" Content="Annulla"
-                        Style="{StaticResource ToolbarButtonStyle}" Padding="14,6" Margin="0,0,8,0"
-                        DockPanel.Dock="Right" Click="Cancel_Click"/>
-            </DockPanel>
+            <Grid>
+                <TextBlock x:Name="SameLocationHintText" Text="Questa modalità corrisponde già alla posizione attuale."
+                           FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="CancelBtn" Content="Annulla"
+                            Style="{StaticResource ToolbarButtonStyle}" Padding="14,6" Margin="0,0,8,0"
+                            Click="Cancel_Click"/>
+                    <Button x:Name="StartMoveBtn" Content="Sposta libreria"
+                            Style="{StaticResource AccentButtonStyle}" Padding="16,7"
+                            Click="StartMove_Click"/>
+                </StackPanel>
+            </Grid>
         </StackPanel>
     </Grid>
 </Window>

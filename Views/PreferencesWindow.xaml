@@ -110,60 +110,73 @@
         <!-- Tab Contents -->
         <Grid Grid.Row="2" Margin="20">
             <!-- 1. LIBRARY TAB -->
-            <Grid x:Name="PanelLibrary" Visibility="Visible">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <ScrollViewer x:Name="PanelLibrary" Visibility="Visible" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
+                <StackPanel Background="Transparent">
                     <TextBlock Text="Console visibili nella barra laterale" FontSize="14" FontWeight="SemiBold"/>
                     <TextBlock Text="Attiva o nascondi le console in OpenEmuWin per mantenere la libreria ordinata."
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
-                </StackPanel>
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,10"/>
 
-                <Border Grid.Row="1" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <UniformGrid x:Name="SystemsToggleGrid" Columns="2"/>
-                    </ScrollViewer>
-                </Border>
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14" MaxHeight="195">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <UniformGrid x:Name="SystemsToggleGrid" Columns="2"/>
+                        </ScrollViewer>
+                    </Border>
 
-                <StackPanel Grid.Row="2" Margin="0,14,0,0">
-                    <TextBlock Text="Cartelle ROM (scansionate con tutte le sottocartelle)" FontSize="13" FontWeight="SemiBold"/>
-                    <ListBox x:Name="RomFoldersList" Height="78" Margin="0,6,0,6" Background="#1A1C20"
+                    <!-- Folder Management -->
+                    <TextBlock Text="Cartelle ROM (scansionate con tutte le sottocartelle)" FontSize="13" FontWeight="SemiBold" Margin="0,14,0,6"/>
+                    <ListBox x:Name="RomFoldersList" Height="74" Background="#1A1C20"
                              BorderBrush="#2C2F37" Foreground="{StaticResource TextPrimaryBrush}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,12">
                         <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Click="AddRomFolder_Click"/>
                         <Button Content="Rimuovi" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="RemoveRomFolder_Click"/>
                         <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="ScanNow_Click"/>
-                        <Button x:Name="CleanupLibraryBtn" Content="Pulisci libreria" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="CleanupLibrary_Click"
-                                ToolTip="Rimuove dalla libreria i giochi i cui file ROM non esistono più (inclusi dischi esterni scollegati) e le voci duplicate. Non elimina file, stati salvati o screenshot."/>
-                        <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="FetchMissingArt_Click"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <Button Content="Diagnostica BIOS / Arcade..." Style="{StaticResource ToolbarButtonStyle}" Click="Diagnostics_Click"
-                                ToolTip="Verifica i file BIOS mancanti e l'integrità dei romset Arcade/MAME"/>
-                        <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (PS1/PSP)" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="GroupMultiDisc_Click"
-                                ToolTip="Raggruppa automaticamente giochi (Disc 1), (Disc 2)... creando una playlist .m3u"/>
-                        <Button x:Name="ClearCacheBtn" Content="Pulisci cache..." Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="ClearCache_Click"
-                                ToolTip="Rimuove cartelle _extracted orfane e, a scelta, svuota la cache copertine/info"/>
-                    </StackPanel>
-                    <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF" Margin="0,0,0,6" Visibility="Collapsed"/>
+
+                    <!-- Library Maintenance Group -->
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Manutenzione libreria &amp; contenuti" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="CleanupLibraryBtn" Content="Pulisci libreria" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="CleanupLibrary_Click"
+                                        ToolTip="Rimuove dalla libreria i giochi i cui file ROM non esistono più (inclusi dischi esterni scollegati) e le voci duplicate. Non elimina file, stati salvati o screenshot."/>
+                                <Button x:Name="ClearCacheBtn" Content="Pulisci cache..." Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="ClearCache_Click"
+                                        ToolTip="Rimuove cartelle _extracted orfane e, a scelta, svuota la cache copertine/info"/>
+                                <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="FetchMissingArt_Click"/>
+                                <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (PS1/PSP)" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="GroupMultiDisc_Click"
+                                        ToolTip="Raggruppa automaticamente giochi (Disc 1), (Disc 2)... creando una playlist .m3u"/>
+                                <Button Content="Diagnostica BIOS / Arcade..." Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,0,6" Click="Diagnostics_Click"
+                                        ToolTip="Verifica i file BIOS mancanti e l'integrità dei romset Arcade/MAME"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF" Margin="0,4,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
                     <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona le cartelle ROM all'avvio"
                               Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
                               Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
                     <CheckBox x:Name="AutoBoxArtCheck" Content="Scarica automaticamente le copertine ufficiali quando importi una ROM"
                               Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
+
+                    <!-- Storage Location Bar with Mode Badge -->
                     <TextBlock x:Name="LibraryLocationText" Text="" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                               TextTrimming="CharacterEllipsis" Margin="0,10,0,4"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Click="OpenLibraryFolder_Click"/>
-                        <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="OpenBiosFolder_Click"/>
-                        <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Padding="12,5" Margin="8,0,0,0" Click="MoveLibrary_Click"/>
-                    </StackPanel>
+                               TextTrimming="CharacterEllipsis" Margin="0,12,0,6"/>
+                    <Grid Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                            <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Click="OpenLibraryFolder_Click"/>
+                            <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="OpenBiosFolder_Click"/>
+                            <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Padding="12,5" Margin="8,0,0,0" Click="MoveLibrary_Click"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
+                                Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="8,3">
+                            <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold" Foreground="#4CC38A"/>
+                        </Border>
+                    </Grid>
                 </StackPanel>
-            </Grid>
+            </ScrollViewer>
 
             <!-- 2. GAMEPLAY TAB -->
             <ScrollViewer x:Name="PanelGameplay" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
@@ -317,6 +330,29 @@
 
                             <TextBlock Text="Coin = Select • Start = Start 1P • Eventuali file BIOS arcade (es. neogeo.zip) vanno nella cartella delle ROM o in BIOS."
                                        FontSize="11" Foreground="#8E939E" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Trackball / Mouse Arcade (Raw Input)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
+
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
+                        <StackPanel>
+                            <CheckBox x:Name="PrefTrackballCaptureCheck"
+                                      Content="Cattura esclusiva del cursore quando il gioco è in focus (F8 per sbloccare/bloccare)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,12"
+                                      Checked="PrefTrackballOption_Changed" Unchecked="PrefTrackballOption_Changed"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="56"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Sensibilità Trackball predefinita:" VerticalAlignment="Center" FontSize="12"/>
+                                <Slider x:Name="PrefTrackballSensSlider" Grid.Column="1" Minimum="0.25" Maximum="3.0" TickFrequency="0.25" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center" ValueChanged="PrefTrackballSensSlider_ValueChanged"/>
+                                <TextBlock x:Name="PrefTrackballSensText" Grid.Column="2" Text="1.0×" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 

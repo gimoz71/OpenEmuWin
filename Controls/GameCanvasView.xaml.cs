@@ -29,7 +29,24 @@ public partial class GameCanvasView : UserControl
     private readonly RawMouseInput _rawMouse = new();
     private bool _trackballActive;
     private bool _cursorLocked;
+    private bool _windowActive = true;
+    private bool _isCursorClipped;
     private bool _psxDualShockActive;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ClipCursor(ref NativeRect lpRect);
+
+    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
+    private static extern bool ReleaseClipCursor(IntPtr lpRect);
     private WriteableBitmap?[] _bitmapRing = new WriteableBitmap?[3];
     private int _bitmapRingIndex;
     private WriteableBitmap? _bitmap;
@@ -120,6 +137,8 @@ public partial class GameCanvasView : UserControl
             ToastBorder.Visibility = Visibility.Collapsed;
             _toastTimer.Stop();
         };
+
+        Unloaded += (_, _) => ReleaseCursorCapture();
     }
 
     public async Task<EmulatorCoreInfo> StartWithFallbackAsync(
@@ -221,11 +240,13 @@ public partial class GameCanvasView : UserControl
         // Trackball / Mouse state for Arcade
         bool tbDefault = isArcade && ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title);
         _trackballActive = isArcade && (App.Library.Settings.GameTrackballOverrides.TryGetValue(game.Id, out bool tbOv) ? tbOv : tbDefault);
-        double tbSens = App.Library.Settings.GameTrackballSensitivity.TryGetValue(game.Id, out double sVal) ? sVal : 1.0;
+        double tbSens = App.Library.Settings.GameTrackballSensitivity.TryGetValue(game.Id, out double sVal)
+            ? sVal
+            : App.Library.Settings.DefaultTrackballSensitivity;
         _host.TrackballEnabled = _trackballActive;
         _host.TrackballSensitivity = tbSens;
         _rawMouse.IsActive = _trackballActive;
-        _cursorLocked = _trackballActive;
+        _cursorLocked = _trackballActive && App.Library.Settings.TrackballExclusiveCapture;
         TrackballEnabledCheck.IsChecked = _trackballActive;
         TrackballSensSlider.Value = Math.Clamp(tbSens, 0.25, 3.0);
         TrackballSensText.Text = $"{tbSens:0.0#}×";
@@ -274,6 +295,7 @@ public partial class GameCanvasView : UserControl
         _hudHideTimer.Start();
 
         RestoreFocus();
+        UpdateCursorCaptureState();
     }
 
     public void RestoreFocus()
@@ -291,9 +313,12 @@ public partial class GameCanvasView : UserControl
 
     public void SyncWindowFocusState(Window? owner, bool isActive)
     {
+        _windowActive = isActive;
         IntPtr hwnd = owner != null ? new WindowInteropHelper(owner).Handle : IntPtr.Zero;
         _host.SetOwnerWindowHandle(hwnd);
         _host.SetInputEnabled(isActive);
+        _rawMouse.IsActive = _trackballActive && isActive && !_host.IsPaused && !IsAnyPopupOpen;
+        UpdateCursorCaptureState();
     }
 
     public void ClearInputState() => _host.ClearKeys();
@@ -302,13 +327,17 @@ public partial class GameCanvasView : UserControl
     {
         if (!NamedSaveBox.IsKeyboardFocusWithin)
             RestoreFocus();
+        UpdateCursorCaptureState();
     }
 
     private void UserControl_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         // Avoid stuck keys when alt-tabbing or opening modal preferences
         if (!IsKeyboardFocusWithin)
+        {
             _host.ClearKeys();
+            ReleaseCursorCapture();
+        }
     }
 
     public void StopGame()
@@ -316,6 +345,7 @@ public partial class GameCanvasView : UserControl
         _fpsTimer.Stop();
         _hudHideTimer.Stop();
         CloseAllPopups();
+        ReleaseCursorCapture();
 
         if (_currentGame != null && _playAccumulatedSeconds >= 1.0)
         {
@@ -740,6 +770,8 @@ public partial class GameCanvasView : UserControl
         bool next = !_host.IsPaused;
         _host.SetPaused(next);
         UpdatePauseVisuals(next);
+        _rawMouse.IsActive = _trackballActive && _windowActive && !next;
+        UpdateCursorCaptureState();
         ShowToast(next ? "Gioco in pausa" : "Gioco ripreso");
         Focus();
     }
@@ -1559,8 +1591,8 @@ public partial class GameCanvasView : UserControl
         if (_currentGame == null) return;
         _trackballActive = TrackballEnabledCheck.IsChecked == true;
         _host.TrackballEnabled = _trackballActive;
-        _rawMouse.IsActive = _trackballActive;
-        _cursorLocked = _trackballActive;
+        _rawMouse.IsActive = _trackballActive && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
+        _cursorLocked = _trackballActive && App.Library.Settings.TrackballExclusiveCapture;
         App.Library.Settings.GameTrackballOverrides[_currentGame.Id] = _trackballActive;
         App.Library.ScheduleSave();
         UpdateTrackballVisuals();
@@ -1591,8 +1623,45 @@ public partial class GameCanvasView : UserControl
 
     private void UpdateCursorCaptureState()
     {
-        bool hideCursor = _trackballActive && _cursorLocked && !_host.IsPaused && !IsAnyPopupOpen;
-        GameImage.Cursor = hideCursor ? Cursors.None : Cursors.Arrow;
+        bool shouldCapture = _host.IsRunning && _trackballActive && _cursorLocked && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
+        _rawMouse.IsActive = _host.IsRunning && _trackballActive && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
+
+        if (shouldCapture && IsLoaded && ActualWidth > 20 && ActualHeight > 20)
+        {
+            try
+            {
+                FrameworkElement target = GameImage.ActualWidth > 20 ? GameImage : this;
+                Point topLeft = target.PointToScreen(new Point(target.ActualWidth * 0.5 - 4, target.ActualHeight * 0.5 - 4));
+                var rect = new NativeRect
+                {
+                    Left = (int)Math.Round(topLeft.X),
+                    Top = (int)Math.Round(topLeft.Y),
+                    Right = (int)Math.Round(topLeft.X + 8),
+                    Bottom = (int)Math.Round(topLeft.Y + 8)
+                };
+                ClipCursor(ref rect);
+                Mouse.OverrideCursor = Cursors.None;
+                GameImage.Cursor = Cursors.None;
+                _isCursorClipped = true;
+                return;
+            }
+            catch { }
+        }
+
+        ReleaseCursorCapture();
+    }
+
+    private void ReleaseCursorCapture()
+    {
+        if (_isCursorClipped)
+        {
+            try { ReleaseClipCursor(IntPtr.Zero); } catch { }
+            _isCursorClipped = false;
+        }
+        if (Mouse.OverrideCursor != null)
+            Mouse.OverrideCursor = null;
+        if (GameImage != null)
+            GameImage.Cursor = Cursors.Arrow;
     }
 
     private void DualShockToggle_Click(object sender, RoutedEventArgs e)

@@ -88,15 +88,19 @@ public partial class PreferencesWindow : Window
     {
         if (LibraryLocationText == null) return;
         var loc = App.Library.Location;
-        string modeLabel = loc.Mode switch
+        if (LibraryModeBadge != null)
         {
-            Services.StorageLocationMode.Portable => "Portable",
-            Services.StorageLocationMode.Custom => "Personalizzata",
-            _ => "Predefinita"
-        };
+            LibraryModeBadge.Text = loc.Mode switch
+            {
+                Services.StorageLocationMode.Portable => "Portable (path relativo)",
+                Services.StorageLocationMode.Custom => "Cartella personalizzata",
+                _ => "Predefinita (AppData)"
+            };
+        }
+
         LibraryLocationText.Text = loc.Mode == Services.StorageLocationMode.Portable
-            ? $"Posizione libreria ({modeLabel}): {loc.DisplayPath}  ({loc.ResolvedPath})"
-            : $"Posizione libreria ({modeLabel}): {loc.ResolvedPath}";
+            ? $"Posizione libreria: {loc.DisplayPath}  ({loc.ResolvedPath})"
+            : $"Posizione libreria: {loc.ResolvedPath}";
     }
 
     private void RefreshRomFoldersList()
@@ -330,6 +334,11 @@ public partial class PreferencesWindow : Window
                     firstEnabled = item;
             }
             GameplaySystemCombo.SelectedItem = toSelect ?? firstEnabled ?? (GameplaySystemCombo.Items.Count > 0 ? GameplaySystemCombo.Items[0] : null);
+
+            PrefTrackballCaptureCheck.IsChecked = App.Library.Settings.TrackballExclusiveCapture;
+            double defSens = Math.Clamp(App.Library.Settings.DefaultTrackballSensitivity, 0.25, 3.0);
+            PrefTrackballSensSlider.Value = defSens;
+            PrefTrackballSensText.Text = $"{defSens:0.0#}×";
 
             RaEnabledCheck.IsChecked = App.Library.Settings.RetroAchievementsEnabled;
             RaUsernameBox.Text = App.Library.Settings.RetroAchievementsUsername ?? "";
@@ -661,6 +670,25 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.MaintainAspectRatio = AspectRatioCheck.IsChecked == true;
         App.Library.Settings.AutoSaveOnExit = AutoSaveCheck.IsChecked == true;
         App.Library.Settings.SeparateGameWindow = SeparateWindowCheck.IsChecked == true;
+        App.Library.Save();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void PrefTrackballOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        App.Library.Settings.TrackballExclusiveCapture = PrefTrackballCaptureCheck.IsChecked == true;
+        App.Library.Save();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void PrefTrackballSensSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PrefTrackballSensText == null) return;
+        double val = Math.Clamp(e.NewValue, 0.25, 3.0);
+        PrefTrackballSensText.Text = $"{val:0.0#}×";
+        if (_isInitializing) return;
+        App.Library.Settings.DefaultTrackballSensitivity = val;
         App.Library.Save();
         SettingsUpdated?.Invoke();
     }

@@ -33,17 +33,21 @@ public partial class MoveLibraryWindow : Window
         {
             StorageLocationMode.Portable => "Portable (path relativo)",
             StorageLocationMode.Custom => "Cartella personalizzata",
-            _ => "Predefinita"
+            _ => "Predefinita (AppData)"
         };
 
         string portableTarget = Path.Combine(StorageLocationService.ExecutableDir, StorageLocationService.DefaultPortableRelativePath);
         PortableResolvedText.Text = $"Cartella risultante: {portableTarget}";
-        RestoreDefaultBtn.IsEnabled = loc.Mode != StorageLocationMode.Default;
+        AppDataResolvedText.Text = $"Cartella risultante: {StorageLocationService.DefaultDataDir}";
+
+        SwitchPortableBtn.Content = loc.Mode == StorageLocationMode.Portable ? "Portable (Attuale)" : "Portable";
+        SwitchAppDataBtn.Content = loc.Mode == StorageLocationMode.Default ? "AppData (Attuale)" : "AppData (Predefinita)";
+        SwitchCustomBtn.Content = loc.Mode == StorageLocationMode.Custom ? "Personalizzata (Attuale)" : "Cartella personalizzata";
 
         if (loc.Mode == StorageLocationMode.Portable)
-            RadioChooseFolder.IsChecked = true;
+            SwitchAppDataBtn.IsChecked = true;
         else
-            RadioPortable.IsChecked = true;
+            SwitchPortableBtn.IsChecked = true;
 
         UpdateDestinationState();
 
@@ -63,16 +67,42 @@ public partial class MoveLibraryWindow : Window
 
     private void DestinationMode_Changed(object sender, RoutedEventArgs e)
     {
-        if (ChooseFolderPanel == null) return;
+        if (PortablePanel == null) return;
         UpdateDestinationState();
+    }
+
+    private void CustomFolderBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (PortablePanel != null)
+            UpdateDestinationState();
     }
 
     private void UpdateDestinationState()
     {
-        bool custom = RadioChooseFolder.IsChecked == true;
-        ChooseFolderPanel.IsEnabled = custom;
-        ChooseFolderPanel.Opacity = custom ? 1.0 : 0.45;
-        PortablePreviewPanel.Opacity = custom ? 0.55 : 1.0;
+        bool isPortable = SwitchPortableBtn.IsChecked == true;
+        bool isAppData = SwitchAppDataBtn.IsChecked == true;
+        bool isCustom = SwitchCustomBtn.IsChecked == true;
+
+        PortablePanel.Visibility = isPortable ? Visibility.Visible : Visibility.Collapsed;
+        AppDataPanel.Visibility = isAppData ? Visibility.Visible : Visibility.Collapsed;
+        CustomPanel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+
+        string targetDir = "";
+        if (isPortable)
+            targetDir = StorageLocationService.NormalizeDirPath(Path.Combine(StorageLocationService.ExecutableDir, StorageLocationService.DefaultPortableRelativePath));
+        else if (isAppData)
+            targetDir = StorageLocationService.NormalizeDirPath(StorageLocationService.DefaultDataDir);
+        else if (!string.IsNullOrWhiteSpace(CustomFolderBox.Text))
+        {
+            try { targetDir = StorageLocationService.NormalizeDirPath(CustomFolderBox.Text.Trim()); }
+            catch { targetDir = ""; }
+        }
+
+        string currentDir = StorageLocationService.NormalizeDirPath(App.Library.BaseDataDir);
+        bool sameLoc = !string.IsNullOrEmpty(targetDir) && string.Equals(targetDir, currentDir, StringComparison.OrdinalIgnoreCase);
+
+        SameLocationHintText.Visibility = sameLoc ? Visibility.Visible : Visibility.Collapsed;
+        StartMoveBtn.IsEnabled = !_isMoving && !sameLoc;
     }
 
     private void BrowseFolder_Click(object sender, RoutedEventArgs e)
@@ -84,16 +114,8 @@ public partial class MoveLibraryWindow : Window
         };
         if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
         {
-            // Suggest placing inside an OpenEmuWin subfolder if the user picked an empty/root drive or general folder?
-            // Keep exact folder picked when it's already named OpenEmuWin or contains files, or offer clean path as chosen.
             CustomFolderBox.Text = dlg.FolderName;
         }
-    }
-
-    private void RestoreDefault_Click(object sender, RoutedEventArgs e)
-    {
-        RadioChooseFolder.IsChecked = true;
-        CustomFolderBox.Text = StorageLocationService.DefaultDataDir;
     }
 
     private async void StartMove_Click(object sender, RoutedEventArgs e)
@@ -110,10 +132,15 @@ public partial class MoveLibraryWindow : Window
 
         StorageLocationMode targetMode;
         string targetDir;
-        if (RadioPortable.IsChecked == true)
+        if (SwitchPortableBtn.IsChecked == true)
         {
             targetMode = StorageLocationMode.Portable;
-            targetDir = Path.Combine(StorageLocationService.ExecutableDir, StorageLocationService.DefaultPortableRelativePath);
+            targetDir = StorageLocationService.NormalizeDirPath(Path.Combine(StorageLocationService.ExecutableDir, StorageLocationService.DefaultPortableRelativePath));
+        }
+        else if (SwitchAppDataBtn.IsChecked == true)
+        {
+            targetMode = StorageLocationMode.Default;
+            targetDir = StorageLocationService.NormalizeDirPath(StorageLocationService.DefaultDataDir);
         }
         else
         {
@@ -234,12 +261,13 @@ public partial class MoveLibraryWindow : Window
 
     private void SetUiBusy(bool busy)
     {
-        RadioChooseFolder.IsEnabled = !busy;
-        RadioPortable.IsEnabled = !busy;
-        ChooseFolderPanel.IsEnabled = !busy && RadioChooseFolder.IsChecked == true;
+        SwitchPortableBtn.IsEnabled = !busy;
+        SwitchAppDataBtn.IsEnabled = !busy;
+        SwitchCustomBtn.IsEnabled = !busy;
+        CustomFolderBox.IsEnabled = !busy;
+        BrowseFolderBtn.IsEnabled = !busy;
         DeleteSourceCheck.IsEnabled = !busy;
         StartMoveBtn.IsEnabled = !busy;
-        RestoreDefaultBtn.IsEnabled = !busy && App.Library.Location.Mode != StorageLocationMode.Default;
         ProgressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelBtn.Content = busy ? "Interrompi" : "Annulla";
     }
