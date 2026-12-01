@@ -44,7 +44,7 @@ public partial class PreferencesWindow : Window
     private void PopulateLibraryTab()
     {
         SystemsToggleGrid.Children.Clear();
-        foreach (var sys in ConsoleSystem.AllSystems)
+        foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var contentPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var iconBmp = sys.LoadIconBitmap();
@@ -362,7 +362,7 @@ public partial class PreferencesWindow : Window
             GameplaySystemCombo.Items.Clear();
             ComboBoxItem? toSelect = null;
             ComboBoxItem? firstEnabled = null;
-            foreach (var sys in ConsoleSystem.AllSystems)
+            foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
             {
                 var item = new ComboBoxItem { Content = sys.Name, Tag = sys.Id };
                 GameplaySystemCombo.Items.Add(item);
@@ -735,7 +735,7 @@ public partial class PreferencesWindow : Window
     {
         ControlsSystemCombo.Items.Clear();
         ComboBoxItem? toSelect = null;
-        foreach (var sys in ConsoleSystem.AllSystems)
+        foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var item = new ComboBoxItem { Content = sys.Name, Tag = sys.Id };
             ControlsSystemCombo.Items.Add(item);
@@ -849,7 +849,7 @@ public partial class PreferencesWindow : Window
     {
         CoresListPanel.Children.Clear();
 
-        foreach (var sys in ConsoleSystem.AllSystems)
+        foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var activeCore = sys.GetEffectiveCore(App.Library.Settings);
             bool installed = App.Cores.IsCoreInstalled(activeCore);

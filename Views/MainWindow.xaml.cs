@@ -324,7 +324,7 @@ public partial class MainWindow : Window
     {
         ConsolesSidebarPanel.Children.Clear();
 
-        foreach (var sys in ConsoleSystem.AllSystems)
+        foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             if (!App.Library.Settings.EnabledSystems.Contains(sys.Id))
                 continue;
