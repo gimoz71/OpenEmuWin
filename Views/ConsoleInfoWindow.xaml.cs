@@ -207,42 +207,42 @@ public partial class ConsoleInfoWindow : Window
                 {
                     Width = 236,
                     Margin = new Thickness(0, 0, 12, 4),
-                    Background = new SolidColorBrush(Color.FromRgb(24, 26, 33)),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(50, 55, 68)),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(7),
+                    Background = Brushes.Transparent,
+                    CornerRadius = new CornerRadius(8),
                     Padding = new Thickness(8),
                     Cursor = Cursors.Hand
                 };
                 var sp = new StackPanel();
-                var holder = new Border
-                {
-                    Height = 136,
-                    CornerRadius = new CornerRadius(5),
-                    Background = new SolidColorBrush(Color.FromRgb(18, 20, 26)),
-                    Padding = new Thickness(6),
-                    ClipToBounds = true
-                };
-                holder.Child = new Image
+                var img = new Image
                 {
                     Source = item.Image,
-                    Stretch = Stretch.Uniform
+                    Height = 136,
+                    Stretch = Stretch.Uniform,
+                    Effect = new System.Windows.Media.Effects.DropShadowEffect
+                    {
+                        BlurRadius = 14,
+                        ShadowDepth = 4,
+                        Opacity = 0.55,
+                        Color = Colors.Black
+                    }
                 };
-                RenderOptions.SetBitmapScalingMode(holder.Child, BitmapScalingMode.HighQuality);
-                sp.Children.Add(holder);
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                sp.Children.Add(img);
                 sp.Children.Add(new TextBlock
                 {
                     Text = $"{item.Label} ({item.Source})",
                     FontSize = 11,
                     Foreground = (Brush)FindResource("TextSecondaryBrush"),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 6, 0, 1),
+                    Margin = new Thickness(0, 8, 0, 1),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
                 card.Child = sp;
 
-                card.MouseEnter += (_, _) => card.BorderBrush = (Brush)FindResource("AccentBlueBrush");
-                card.MouseLeave += (_, _) => card.BorderBrush = new SolidColorBrush(Color.FromRgb(50, 55, 68));
+                var hoverBg = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
+                hoverBg.Freeze();
+                card.MouseEnter += (_, _) => card.Background = hoverBg;
+                card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
                 card.MouseLeftButtonDown += (_, _) => OpenLightbox(idx);
                 MediaGalleryStrip.Children.Add(card);
             }

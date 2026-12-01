@@ -8,17 +8,19 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using OpenEmuWin.Models;
 
 namespace OpenEmuWin.Services;
 
 /// <summary>
 /// Provides curated hardware specs for all 32 OpenEmuWin systems and enriches them on demand
-/// from Wikipedia (IT + EN fallback) and Wikimedia Commons thumbnails, caching under Cache\ConsoleInfo\.
+/// from Wikipedia (IT + EN fallback) and Wikimedia Commons transparent cutouts, caching under Cache\ConsoleInfo\.
 /// </summary>
 public class ConsoleInfoService
 {
-    private const int CurrentCacheVersion = 1;
+    private const int CurrentCacheVersion = 2;
     private static readonly TimeSpan CacheMaxAge = TimeSpan.FromDays(45);
 
     private readonly string _cacheDir;
@@ -118,17 +120,22 @@ public class ConsoleInfoService
         var spec = GetSpec(sys);
         WikiConsoleResult? itWiki = null;
         WikiConsoleResult? enWiki = null;
+        string? commonsUrl = null;
 
         if (!string.IsNullOrWhiteSpace(spec.WikiTitleIt))
             itWiki = await FetchWikipediaConsoleAsync("it", spec.WikiTitleIt, ct);
 
-        if (itWiki == null || string.IsNullOrWhiteSpace(itWiki.History) || string.IsNullOrWhiteSpace(itWiki.ThumbnailUrl))
+        if (itWiki == null || string.IsNullOrWhiteSpace(itWiki.History) ||
+            (string.IsNullOrWhiteSpace(spec.CommonsPhotoFile) && string.IsNullOrWhiteSpace(itWiki.ThumbnailUrl)))
         {
             if (!string.IsNullOrWhiteSpace(spec.WikiTitleEn))
                 enWiki = await FetchWikipediaConsoleAsync("en", spec.WikiTitleEn, ct);
         }
 
-        string? photoUrl = itWiki?.ThumbnailUrl ?? enWiki?.ThumbnailUrl;
+        if (!string.IsNullOrWhiteSpace(spec.CommonsPhotoFile))
+            commonsUrl = await FetchCommonsImageUrlAsync(spec.CommonsPhotoFile, ct);
+
+        string? photoUrl = commonsUrl ?? itWiki?.ThumbnailUrl ?? enWiki?.ThumbnailUrl;
         string? photoLocal = !string.IsNullOrWhiteSpace(photoUrl)
             ? await DownloadPhotoAsync(sys.Id, photoUrl!, ct)
             : null;
@@ -236,6 +243,37 @@ public class ConsoleInfoService
         return null;
     }
 
+    private async Task<string?> FetchCommonsImageUrlAsync(string fileTitle, CancellationToken ct)
+    {
+        try
+        {
+            string url = $"https://commons.wikimedia.org/w/api.php?action=query&format=json" +
+                         $"&prop=imageinfo&iiprop=url&iiurlwidth=640&titles={Uri.EscapeDataString(fileTitle)}";
+            using var resp = await _boxArt.SharedHttp.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            string json = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("query", out var queryEl) ||
+                !queryEl.TryGetProperty("pages", out var pagesEl))
+                return null;
+
+            foreach (var prop in pagesEl.EnumerateObject())
+            {
+                if (prop.Name == "-1" || prop.Value.TryGetProperty("missing", out _))
+                    continue;
+                if (!prop.Value.TryGetProperty("imageinfo", out var infoArr) ||
+                    infoArr.ValueKind != JsonValueKind.Array || infoArr.GetArrayLength() == 0)
+                    continue;
+
+                var info = infoArr[0];
+                return GetJsonString(info, "thumburl") ?? GetJsonString(info, "url");
+            }
+        }
+        catch { }
+        return null;
+    }
+
     private async Task<string?> DownloadPhotoAsync(string systemId, string url, CancellationToken ct)
     {
         try
@@ -250,6 +288,15 @@ public class ConsoleInfoService
             if (ext == null) return null;
 
             Directory.CreateDirectory(_mediaDir);
+            DeleteCachedMedia(systemId);
+
+            if (TryMakeCleanCutoutPng(bytes, out byte[] pngBytes))
+            {
+                string pngPath = Path.Combine(_mediaDir, $"{systemId}_photo.png");
+                await File.WriteAllBytesAsync(pngPath, pngBytes, ct);
+                return pngPath;
+            }
+
             string filePath = Path.Combine(_mediaDir, $"{systemId}_photo{ext}");
             await File.WriteAllBytesAsync(filePath, bytes, ct);
             return filePath;
@@ -257,6 +304,222 @@ public class ConsoleInfoService
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Converts downloaded console photos into transparent, neatly cropped PNG cutouts:
+    /// - Preserves existing alpha transparency (trimming excessive blank padding).
+    /// - Automatically strips uniform white/light-gray studio backgrounds via edge flood-fill + soft edge feathering.
+    /// </summary>
+    private static bool TryMakeCleanCutoutPng(byte[] rawBytes, out byte[] pngBytes)
+    {
+        pngBytes = Array.Empty<byte>();
+        try
+        {
+            using var ms = new MemoryStream(rawBytes);
+            var decoder = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            if (decoder.Frames.Count == 0) return false;
+
+            BitmapSource src = decoder.Frames[0];
+            if (src.Format != PixelFormats.Bgra32)
+                src = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+
+            int w = src.PixelWidth;
+            int h = src.PixelHeight;
+            if (w < 16 || h < 16 || w > 2400 || h > 2400) return false;
+
+            int stride = w * 4;
+            byte[] pixels = new byte[stride * h];
+            src.CopyPixels(pixels, stride, 0);
+
+            // Sample perimeter pixels to determine if already transparent or light studio background
+            int edgeCount = 0;
+            int transparentEdgeCount = 0;
+            var edgeBright = new List<(byte r, byte g, byte b)>(2 * (w + h));
+
+            for (int x = 0; x < w; x++)
+            {
+                SampleEdgePixel(pixels, x, 0, stride, ref edgeCount, ref transparentEdgeCount, edgeBright);
+                if (h > 1) SampleEdgePixel(pixels, x, h - 1, stride, ref edgeCount, ref transparentEdgeCount, edgeBright);
+            }
+            for (int y = 1; y < h - 1; y++)
+            {
+                SampleEdgePixel(pixels, 0, y, stride, ref edgeCount, ref transparentEdgeCount, edgeBright);
+                if (w > 1) SampleEdgePixel(pixels, w - 1, y, stride, ref edgeCount, ref transparentEdgeCount, edgeBright);
+            }
+
+            bool hasAlphaBackdrop = edgeCount > 0 && (double)transparentEdgeCount / edgeCount > 0.05;
+            if (!hasAlphaBackdrop)
+            {
+                if (edgeBright.Count == 0) return false;
+
+                byte medR = (byte)edgeBright.OrderBy(p => p.r).ElementAt(edgeBright.Count / 2).r;
+                byte medG = (byte)edgeBright.OrderBy(p => p.g).ElementAt(edgeBright.Count / 2).g;
+                byte medB = (byte)edgeBright.OrderBy(p => p.b).ElementAt(edgeBright.Count / 2).b;
+
+                int minMed = Math.Min(medR, Math.Min(medG, medB));
+                int maxMed = Math.Max(medR, Math.Max(medG, medB));
+                int chroma = maxMed - minMed;
+                int lum = (medR + medG + medB) / 3;
+
+                // Must be a uniform light/neutral studio background (e.g., white or off-white/light gray)
+                if (lum < 175 || chroma > 34)
+                    return false;
+
+                int matching = edgeBright.Count(p => ColorDist(p.r, p.g, p.b, medR, medG, medB) <= 40);
+                if ((double)matching / edgeBright.Count < 0.60)
+                    return false;
+
+                StripLightBackdropBfs(pixels, w, h, stride, medR, medG, medB);
+            }
+
+            // Auto-crop transparent padding with ~2.5% breathing margin
+            int minX = w, minY = h, maxX = -1, maxY = -1;
+            for (int y = 0; y < h; y++)
+            {
+                int rowOff = y * stride;
+                for (int x = 0; x < w; x++)
+                {
+                    if (pixels[rowOff + x * 4 + 3] > 16)
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+
+            if (maxX < minX || maxY < minY)
+                return false;
+
+            int pad = Math.Clamp(Math.Max(maxX - minX, maxY - minY) / 40, 2, 12);
+            minX = Math.Max(0, minX - pad);
+            minY = Math.Max(0, minY - pad);
+            maxX = Math.Min(w - 1, maxX + pad);
+            maxY = Math.Min(h - 1, maxY + pad);
+
+            int cropW = maxX - minX + 1;
+            int cropH = maxY - minY + 1;
+            int cropStride = cropW * 4;
+            byte[] cropped = new byte[cropStride * cropH];
+            for (int y = 0; y < cropH; y++)
+                Buffer.BlockCopy(pixels, (minY + y) * stride + minX * 4, cropped, y * cropStride, cropStride);
+
+            var outBmp = BitmapSource.Create(cropW, cropH, 96, 96, PixelFormats.Bgra32, null, cropped, cropStride);
+            outBmp.Freeze();
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(outBmp));
+            using var outMs = new MemoryStream();
+            encoder.Save(outMs);
+            pngBytes = outMs.ToArray();
+            return pngBytes.Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void SampleEdgePixel(
+        byte[] pixels, int x, int y, int stride,
+        ref int edgeCount, ref int transparentEdgeCount, List<(byte r, byte g, byte b)> edgeBright)
+    {
+        int i = y * stride + x * 4;
+        byte b = pixels[i];
+        byte g = pixels[i + 1];
+        byte r = pixels[i + 2];
+        byte a = pixels[i + 3];
+        edgeCount++;
+        if (a < 128) transparentEdgeCount++;
+        else edgeBright.Add((r, g, b));
+    }
+
+    private static int ColorDist(byte r1, byte g1, byte b1, byte r2, byte g2, byte b2)
+        => Math.Abs(r1 - r2) + Math.Abs(g1 - g2) + Math.Abs(b1 - b2);
+
+    private static void StripLightBackdropBfs(byte[] pixels, int w, int h, int stride, byte bgR, byte bgG, byte bgB)
+    {
+        int total = w * h;
+        var visited = new bool[total];
+        var isBg = new bool[total];
+        var queue = new Queue<int>(2 * (w + h));
+
+        void EnqueueIfBg(int x, int y)
+        {
+            int idx = y * w + x;
+            if (visited[idx]) return;
+            int off = idx * 4;
+            byte b = pixels[off];
+            byte g = pixels[off + 1];
+            byte r = pixels[off + 2];
+            byte a = pixels[off + 3];
+            if (a < 128)
+            {
+                visited[idx] = true;
+                isBg[idx] = true;
+                queue.Enqueue(idx);
+                return;
+            }
+            int chroma = Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+            int lum = (r + g + b) / 3;
+            if (lum >= 170 && chroma <= 36 && ColorDist(r, g, b, bgR, bgG, bgB) <= 56)
+            {
+                visited[idx] = true;
+                isBg[idx] = true;
+                queue.Enqueue(idx);
+            }
+        }
+
+        for (int x = 0; x < w; x++)
+        {
+            EnqueueIfBg(x, 0);
+            if (h > 1) EnqueueIfBg(x, h - 1);
+        }
+        for (int y = 1; y < h - 1; y++)
+        {
+            EnqueueIfBg(0, y);
+            if (w > 1) EnqueueIfBg(w - 1, y);
+        }
+
+        while (queue.Count > 0)
+        {
+            int idx = queue.Dequeue();
+            pixels[idx * 4 + 3] = 0;
+
+            int x = idx % w;
+            int y = idx / w;
+            if (x > 0) EnqueueIfBg(x - 1, y);
+            if (x < w - 1) EnqueueIfBg(x + 1, y);
+            if (y > 0) EnqueueIfBg(x, y - 1);
+            if (y < h - 1) EnqueueIfBg(x, y + 1);
+        }
+
+        // 1-pass soft fringe reduction on pixels directly adjacent to stripped background
+        for (int y = 1; y < h - 1; y++)
+        {
+            for (int x = 1; x < w - 1; x++)
+            {
+                int idx = y * w + x;
+                if (isBg[idx]) continue;
+
+                bool touchesBg = isBg[idx - 1] || isBg[idx + 1] || isBg[idx - w] || isBg[idx + w];
+                if (!touchesBg) continue;
+
+                int off = idx * 4;
+                byte b = pixels[off];
+                byte g = pixels[off + 1];
+                byte r = pixels[off + 2];
+                int lum = (r + g + b) / 3;
+                int dist = ColorDist(r, g, b, bgR, bgG, bgB);
+                if (lum >= 160 && dist <= 96)
+                {
+                    double alphaScale = Math.Clamp((dist - 24) / 72.0, 0.15, 1.0);
+                    pixels[off + 3] = (byte)(pixels[off + 3] * alphaScale);
+                }
+            }
         }
     }
 
@@ -370,7 +633,8 @@ public class ConsoleInfoService
             Summary = "Uscita in Giappone nel 1983 come Family Computer (Famicom) e rilanciata in Occidente come NES dopo la crisi dei videogiochi del 1983, rilanciò l'intero settore domestico definendo standard moderni come il D-pad a croce e il modello di licenze third-party.",
             NotableGames = "Super Mario Bros. 1–3, The Legend of Zelda, Metroid, Mega Man 2, Castlevania, Contra, Final Fantasy.",
             WikiTitleIt = "Nintendo Entertainment System",
-            WikiTitleEn = "Nintendo Entertainment System"
+            WikiTitleEn = "Nintendo Entertainment System",
+            CommonsPhotoFile = "File:NES-Console-Set.png"
         },
         ["snes"] = new()
         {
@@ -390,7 +654,8 @@ public class ConsoleInfoService
             Summary = "Console 16-bit di punta Nintendo degli anni '90, celebre per la tavolozza cromatica ricchissima, gli effetti pseudo-3D Mode 7, il comparto sonoro campionato progettato da Ken Kutaragi e un catalogo leggendario.",
             NotableGames = "Super Mario World, The Legend of Zelda: A Link to the Past, Super Metroid, Chrono Trigger, Final Fantasy VI, Donkey Kong Country.",
             WikiTitleIt = "Super Nintendo Entertainment System",
-            WikiTitleEn = "Super Nintendo Entertainment System"
+            WikiTitleEn = "Super Nintendo Entertainment System",
+            CommonsPhotoFile = "File:Nintendo-Super-Famicom-Set-FL.png"
         },
         ["n64"] = new()
         {
@@ -410,7 +675,8 @@ public class ConsoleInfoService
             Summary = "Sviluppata in collaborazione con Silicon Graphics, portò nei salotti la grafica 3D con filtraggio delle texture, le 4 porte controller integrate e il celebre controller a tre impugnature con stick analogico e Rumble Pak.",
             NotableGames = "Super Mario 64, The Legend of Zelda: Ocarina of Time, GoldenEye 007, Mario Kart 64, Banjo-Kazooie, Star Fox 64.",
             WikiTitleIt = "Nintendo 64",
-            WikiTitleEn = "Nintendo 64"
+            WikiTitleEn = "Nintendo 64",
+            CommonsPhotoFile = "File:N64-Console-Set.png"
         },
         ["gc"] = new()
         {
@@ -430,7 +696,8 @@ public class ConsoleInfoService
             Summary = "Prima console Nintendo basata su supporto ottico: compatta, dotata di maniglia posteriore, 4 porte controller e hardware ATI/IBM estremamente efficiente capace di grafica a 60 fps e audio posizionale.",
             NotableGames = "Super Smash Bros. Melee, Metroid Prime, The Legend of Zelda: The Wind Waker, Super Mario Sunshine, Luigi's Mansion, Mario Kart: Double Dash!!.",
             WikiTitleIt = "Nintendo GameCube",
-            WikiTitleEn = "GameCube"
+            WikiTitleEn = "GameCube",
+            CommonsPhotoFile = "File:GameCube-Console-Set.png"
         },
         ["fds"] = new()
         {
@@ -450,7 +717,8 @@ public class ConsoleInfoService
             Summary = "Periferica esclusiva per il mercato giapponese che aggiungeva al Famicom un lettore di floppy disk riscrivibili economici, introducendo i salvataggi su disco e permettendo la distribuzione tramite chioschi Nintendo Disk Writer.",
             NotableGames = "The Legend of Zelda (versione originale), Metroid, Kid Icarus, Super Mario Bros.: The Lost Levels, Castlevania.",
             WikiTitleIt = "Family Computer Disk System",
-            WikiTitleEn = "Famicom Disk System"
+            WikiTitleEn = "Famicom Disk System",
+            CommonsPhotoFile = "File:Nintendo-Famicom-Disk-System.png"
         },
         ["gb"] = new()
         {
@@ -470,7 +738,8 @@ public class ConsoleInfoService
             Summary = "Ideato da Gunpei Yokoi seguendo la filosofia del \"pensiero laterale con tecnologia matura\", il Game Boy dominò il mercato portatile grazie all'autonomia record, alla robustezza e a fenomeni globali come Tetris e Pokémon.",
             NotableGames = "Tetris, Pokémon Rosso/Blu/Oro/Argento, The Legend of Zelda: Link's Awakening, Super Mario Land 2, Kirby's Dream Land.",
             WikiTitleIt = "Game Boy",
-            WikiTitleEn = "Game Boy"
+            WikiTitleEn = "Game Boy",
+            CommonsPhotoFile = "File:Game-Boy-FL.png"
         },
         ["gba"] = new()
         {
@@ -490,7 +759,8 @@ public class ConsoleInfoService
             Summary = "Portò una potenza paragonabile e superiore al SNES in formato tascabile a 32-bit, generando uno dei cataloghi portatili più apprezzati per pixel art, RPG tattici e action-adventure.",
             NotableGames = "Metroid Fusion, The Legend of Zelda: The Minish Cap, Mario Kart: Super Circuit, Golden Sun, Castlevania: Aria of Sorrow, Pokémon Smeraldo.",
             WikiTitleIt = "Game Boy Advance",
-            WikiTitleEn = "Game Boy Advance"
+            WikiTitleEn = "Game Boy Advance",
+            CommonsPhotoFile = "File:Nintendo-Game-Boy-Advance-Purple-FL.png"
         },
         ["nds"] = new()
         {
@@ -510,7 +780,8 @@ public class ConsoleInfoService
             Summary = "Con il design a conchiglia a due schermi, il touchscreen, il microfono e il Wi-Fi locale, ridefinì il gioco portatile aprendo l'esperienza a milioni di nuovi giocatori e diventando la console portatile più venduta della storia.",
             NotableGames = "Mario Kart DS, New Super Mario Bros., Pokémon Diamante/Perla/Nero, Castlevania: Dawn of Sorrow, Chrono Trigger DS, Professor Layton.",
             WikiTitleIt = "Nintendo DS",
-            WikiTitleEn = "Nintendo DS"
+            WikiTitleEn = "Nintendo DS",
+            CommonsPhotoFile = "File:Nintendo-DS-Fat-Blue.png"
         },
         ["virtualboy"] = new()
         {
@@ -530,7 +801,8 @@ public class ConsoleInfoService
             Summary = "Esperimento visionario di Gunpei Yokoi dedicato alla stereoscopia 3D reale tramite LED rossi monocromatici su fondo nero. Nonostante il breve ciclo commerciale di appena un anno, è oggi un ricercatissimo pezzo di culto.",
             NotableGames = "Virtual Boy Wario Land, Mario's Tennis, Teleroboxer, Red Alarm, Galactic Pinball, Jack Bros.",
             WikiTitleIt = "Virtual Boy",
-            WikiTitleEn = "Virtual Boy"
+            WikiTitleEn = "Virtual Boy",
+            CommonsPhotoFile = "File:Virtual-Boy-Set.png"
         },
         ["sg1000"] = new()
         {
@@ -550,7 +822,8 @@ public class ConsoleInfoService
             Summary = "Prima console domestica mai prodotta da Sega, lanciata nel luglio 1983 per portare nei salotti le conversioni arcade e gettare le basi dell'architettura hardware che avrebbe poi dato vita al Master System.",
             NotableGames = "Flicky, Girl's Garden (primo gioco programmato da Yuji Naka), Congo Bongo, Zaxxon, Wonder Boy.",
             WikiTitleIt = "Sega SG-1000",
-            WikiTitleEn = "SG-1000"
+            WikiTitleEn = "SG-1000",
+            CommonsPhotoFile = "File:Sega-SG-1000-Console-Set.png"
         },
         ["sms"] = new()
         {
@@ -570,7 +843,8 @@ public class ConsoleInfoService
             Summary = "Evoluzione potenziata del Mark III, offriva colori più vividi e una risoluzione cromatica superiore rispetto al NES, riscuotendo un successo enorme in Europa, Oceania e soprattutto in Brasile.",
             NotableGames = "Alex Kidd in Miracle World, Phantasy Star, Wonder Boy III: The Dragon's Trap, Sonic the Hedgehog (8-bit), Shinobi.",
             WikiTitleIt = "Sega Master System",
-            WikiTitleEn = "Master System"
+            WikiTitleEn = "Master System",
+            CommonsPhotoFile = "File:Sega-Master-System-Set.png"
         },
         ["gg"] = new()
         {
@@ -590,7 +864,8 @@ public class ConsoleInfoService
             Summary = "Risposta a colori e retroilluminata di Sega al Game Boy: pur richiedendo 6 batterie stilo per l'illuminazione dello schermo, portava l'esperienza del Master System ovunque e supportava persino un Tuner TV opzionale.",
             NotableGames = "Sonic the Hedgehog, Columns, Shinobi (GG), Defenders of Oasis, Shining Force: The Sword of Hajya.",
             WikiTitleIt = "Sega Game Gear",
-            WikiTitleEn = "Game Gear"
+            WikiTitleEn = "Game Gear",
+            CommonsPhotoFile = "File:Sega-Game-Gear-WB.png"
         },
         ["genesis"] = new()
         {
@@ -610,7 +885,8 @@ public class ConsoleInfoService
             Summary = "Icona della generazione 16-bit e grande rivale dello SNES: grazie alla velocità della CPU Motorola 68000 (derivata dagli arcade Sega System 16) e alle mascotte come Sonic, conquistò il pubblico con uno stile veloce e aggressivo.",
             NotableGames = "Sonic the Hedgehog 1–3 & Knuckles, Streets of Rage 2, Gunstar Heroes, Shinobi III, Phantasy Star IV, Castlevania: Bloodlines.",
             WikiTitleIt = "Sega Mega Drive",
-            WikiTitleEn = "Sega Genesis"
+            WikiTitleEn = "Sega Genesis",
+            CommonsPhotoFile = "File:Sega-Mega-Drive-EU-Mk1-wController-FL.png"
         },
         ["segacd"] = new()
         {
@@ -630,7 +906,8 @@ public class ConsoleInfoService
             Summary = "Add-on che dotava il Mega Drive di lettore CD-ROM, una seconda CPU Motorola più veloce, audio PCM/CD di qualità da studio e scaling hardware in stile Mode 7, inaugurando l'era multimediale su console.",
             NotableGames = "Sonic CD, Lunar: The Silver Star, Lunar: Eternal Blue, Snatcher, Popful Mail, Shining Force CD.",
             WikiTitleIt = "Sega Mega CD",
-            WikiTitleEn = "Sega CD"
+            WikiTitleEn = "Sega CD",
+            CommonsPhotoFile = "File:Sega-CD-Model2-Set.png"
         },
         ["sega32x"] = new()
         {
@@ -650,7 +927,8 @@ public class ConsoleInfoService
             Summary = "Progettata come ponte economico a 32-bit prima dell'uscita del Saturn, sfruttava gli stessi due processori SH-2 della futura console offrendo brillanti conversioni arcade come Virtua Racing e Space Harrier.",
             NotableGames = "Knuckles' Chaotix, Virtua Racing Deluxe, Star Wars Arcade, Kolibri, Doom (32X), Tempo.",
             WikiTitleIt = "Sega 32X",
-            WikiTitleEn = "32X"
+            WikiTitleEn = "32X",
+            CommonsPhotoFile = "File:Sega-Genesis-Model2-32X.png"
         },
         ["saturn"] = new()
         {
@@ -670,7 +948,8 @@ public class ConsoleInfoService
             Summary = "Macchina dall'architettura multi-processore complessa ma potentissima nel 2D e nelle conversioni arcade da scheda ST-V/Model 2: amata dai giocatori giapponesi e da tutti gli appassionati di picchiaduro, shoot 'em up e RPG.",
             NotableGames = "Nights into Dreams..., Panzer Dragoon Saga, Sega Rally Championship, Virtua Fighter 2, Radiant Silvergun, Guardian Heroes.",
             WikiTitleIt = "Sega Saturn",
-            WikiTitleEn = "Sega Saturn"
+            WikiTitleEn = "Sega Saturn",
+            CommonsPhotoFile = "File:Sega-Saturn-Console-Set-Mk2.png"
         },
         ["psx"] = new()
         {
@@ -690,7 +969,8 @@ public class ConsoleInfoService
             Summary = "Nata dopo l'accordo interrotto con Nintendo per il Super NES CD-ROM, la prima PlayStation di Ken Kutaragi portò il videogioco al grande pubblico adulto con il formato CD economico, la grafica 3D e il controller DualShock.",
             NotableGames = "Final Fantasy VII, Metal Gear Solid, Gran Turismo, Resident Evil 2, Castlevania: Symphony of the Night, Crash Bandicoot, Tekken 3.",
             WikiTitleIt = "PlayStation (console)",
-            WikiTitleEn = "PlayStation (console)"
+            WikiTitleEn = "PlayStation (console)",
+            CommonsPhotoFile = "File:PSX-Console-wController.png"
         },
         ["psp"] = new()
         {
@@ -710,7 +990,8 @@ public class ConsoleInfoService
             Summary = "Prima incursione portatile di Sony, concepita come un \"Walkman del XXI secolo\": portava esperienze 3D vicine alla PlayStation 2 su uno splendido schermo widescreen insieme a musica, film UMD e multiplayer wireless ad-hoc.",
             NotableGames = "God of War: Chains of Olympus, Crisis Core: Final Fantasy VII, Monster Hunter Freedom Unite, Persona 3 Portable, Lumines, Daxter.",
             WikiTitleIt = "PlayStation Portable",
-            WikiTitleEn = "PlayStation Portable"
+            WikiTitleEn = "PlayStation Portable",
+            CommonsPhotoFile = "File:PSP-1000.png"
         },
         ["atari2600"] = new()
         {
@@ -730,7 +1011,8 @@ public class ConsoleInfoService
             Summary = "La console che rese popolari le cartucce intercambiabili nei salotti di tutto il mondo. I programmatori dovevano sincronizzare il codice al pennello elettronico della TV con soli 128 byte di RAM, dando origine al gioco domestico moderno.",
             NotableGames = "Pitfall!, Space Invaders, Pac-Man, River Raid, Adventure, Yars' Revenge, Missile Command.",
             WikiTitleIt = "Atari 2600",
-            WikiTitleEn = "Atari 2600"
+            WikiTitleEn = "Atari 2600",
+            CommonsPhotoFile = "File:Atari-2600-Wood-4Sw-Set.png"
         },
         ["atari5200"] = new()
         {
@@ -750,7 +1032,8 @@ public class ConsoleInfoService
             Summary = "Basata sull'apprezzata architettura degli home computer Atari 400/800, offriva grafica e audio eccellenti per il 1982, pur venendo frenata dai fragili controller analogici non autocentranti e dall'assenza di retrocompatibilità con il 2600.",
             NotableGames = "Star Raiders, Centipede, Robotron: 2084, Ballblazer, Rescue on Fractalus!, Ms. Pac-Man.",
             WikiTitleIt = "Atari 5200",
-            WikiTitleEn = "Atari 5200"
+            WikiTitleEn = "Atari 5200",
+            CommonsPhotoFile = "File:Atari-5200-Console-Set.png"
         },
         ["atari7800"] = new()
         {
@@ -770,7 +1053,8 @@ public class ConsoleInfoService
             Summary = "Progettata da General Computer Corporation per competere con NES e Master System, poteva gestire un numero altissimo di sprite simultanei grazie al chip MARIA ed era interamente retrocompatibile con il catalogo Atari 2600.",
             NotableGames = "Food Fight, Xevious, Joust, Robotron: 2084, Ballblazer, Ninja Golf, Alien Brigade.",
             WikiTitleIt = "Atari 7800",
-            WikiTitleEn = "Atari 7800"
+            WikiTitleEn = "Atari 7800",
+            CommonsPhotoFile = "File:Atari-7800-Console-Set.png"
         },
         ["lynx"] = new()
         {
@@ -790,7 +1074,8 @@ public class ConsoleInfoService
             Summary = "Prima console portatile con schermo LCD a colori retroilluminato della storia! Progettata dai creatori dell'Amiga presso Epyx, offriva scaling hardware degli sprite, tasti reversibili per mancini e multiplayer fino a 17 console collegate.",
             NotableGames = "California Games, Blue Lightning, Chip's Challenge, Rygar, Todd's Adventures in Slime World, Klax.",
             WikiTitleIt = "Atari Lynx",
-            WikiTitleEn = "Atari Lynx"
+            WikiTitleEn = "Atari Lynx",
+            CommonsPhotoFile = "File:Atari-Lynx-I-Handheld.png"
         },
         ["intellivision"] = new()
         {
@@ -810,7 +1095,8 @@ public class ConsoleInfoService
             Summary = "Prima console domestica con CPU a 16-bit e grande rivale dell'Atari 2600: si distingueva per simulazioni sportive realistiche, titoli strategici complessi, i caratteristici controller con schedine overlay e il sintetizzatore vocale Intellivoice.",
             NotableGames = "Astrosmash, Utopia, Night Stalker, Tron: Deadly Discs, Baseball, B-17 Bomber, BurgerTime.",
             WikiTitleIt = "Intellivision",
-            WikiTitleEn = "Intellivision"
+            WikiTitleEn = "Intellivision",
+            CommonsPhotoFile = "File:Intellivision-Console-Set.png"
         },
         ["colecovision"] = new()
         {
@@ -830,7 +1116,8 @@ public class ConsoleInfoService
             Summary = "Lanciata nel 1982 con il porting fedele di Donkey Kong in bundle, stupì il pubblico offrendo conversioni da sala giochi di qualità nettamente superiore alla concorrenza di seconda generazione.",
             NotableGames = "Donkey Kong, Zaxxon, Lady Bug, Venture, Montezuma's Revenge, Smurf: Rescue in Gargamel's Castle.",
             WikiTitleIt = "ColecoVision",
-            WikiTitleEn = "ColecoVision"
+            WikiTitleEn = "ColecoVision",
+            CommonsPhotoFile = "File:ColecoVision-wController-L.png"
         },
         ["vectrex"] = new()
         {
@@ -850,7 +1137,8 @@ public class ConsoleInfoService
             Summary = "L'unica console domestica della storia dotata di schermo CRT vettoriale X-Y integrato: nessuna griglia di pixel, ma fasci di elettroni purissimi che disegnano linee nitidissime a qualsiasi risoluzione, colorate tramite mascherine fisiche.",
             NotableGames = "Mine Storm (integrato), Scramble, Berzerk, Armor Attack, Spike, Star Trek, Protector.",
             WikiTitleIt = "Vectrex",
-            WikiTitleEn = "Vectrex"
+            WikiTitleEn = "Vectrex",
+            CommonsPhotoFile = "File:Vectrex-Console-Set.png"
         },
         ["odyssey2"] = new()
         {
@@ -870,7 +1158,8 @@ public class ConsoleInfoService
             Summary = "Successore a microprocessore dello storico Odyssey del 1972: integrava una tastiera alfanumerica completa per giochi didattici, strategici e programmazione Basic, ottenendo grandissimo successo in Europa come Philips Videopac.",
             NotableGames = "K.C. Munchkin!, K.C.'s Krazy Chase!, Pick Axe Pete!, Quest for the Rings, Attack of the Timelord!.",
             WikiTitleIt = "Magnavox Odyssey²",
-            WikiTitleEn = "Magnavox Odyssey 2"
+            WikiTitleEn = "Magnavox Odyssey 2",
+            CommonsPhotoFile = "File:Magnavox-Odyssey-2-Console-Set.png"
         },
         ["pce"] = new()
         {
@@ -890,7 +1179,8 @@ public class ConsoleInfoService
             Summary = "Progettata da Hudson Soft per NEC, fu la prima console dell'era 16-bit a battere il Famicom nelle classifiche giapponesi per diversi mesi, distinguendosi per le minuscole cartucce HuCard e per leggendari shoot 'em up arcade-perfect.",
             NotableGames = "Bonk's Adventure, PC Kid, R-Type, Blazing Lazers, Military Madness, Neutopia, Splatterhouse.",
             WikiTitleIt = "PC Engine",
-            WikiTitleEn = "TurboGrafx-16"
+            WikiTitleEn = "TurboGrafx-16",
+            CommonsPhotoFile = "File:PC-Engine-Console-Set.png"
         },
         ["pcecd"] = new()
         {
@@ -910,7 +1200,8 @@ public class ConsoleInfoService
             Summary = "Nel dicembre 1988 divenne la prima console al mondo a utilizzare il formato CD-ROM, inaugurando dialoghi doppiati, filmati animati, colonne sonore orchestrali e capolavori come Castlevania: Rondo of Blood.",
             NotableGames = "Castlevania: Rondo of Blood (Dracula X), Ys Book I & II, Lords of Thunder, Gate of Thunder, Snatcher, Tengai Makyou II.",
             WikiTitleIt = "PC Engine",
-            WikiTitleEn = "TurboGrafx-16"
+            WikiTitleEn = "TurboGrafx-16",
+            CommonsPhotoFile = "File:PC-Engine-Duo-Console-Set.png"
         },
         ["pcfx"] = new()
         {
@@ -930,7 +1221,8 @@ public class ConsoleInfoService
             Summary = "Costruita con un insolito design a tower verticale, scelse di rinunciare al 3D poligonale per puntare interamente su animazioni stile anime a tutto schermo ad alta qualità (Motion JPEG) e giochi d'avventura giapponesi.",
             NotableGames = "Team Innocent, Zeroigar (Tyoushin Heiki Zeroigar), Kishin Douji Zenki FX, Der Langrisser FX, Battle Heat.",
             WikiTitleIt = "PC-FX",
-            WikiTitleEn = "PC-FX"
+            WikiTitleEn = "PC-FX",
+            CommonsPhotoFile = "File:PC-FX-Console-Set.png"
         },
         ["ngp"] = new()
         {
@@ -950,7 +1242,8 @@ public class ConsoleInfoService
             Summary = "Celeberrima per il fantastico microstick meccanico cliccabile a 8 vie — considerato tra i migliori comandi direzionali mai montati su una portatile — e per le deliziose riduzioni chibi dei picchiaduro arcade SNK.",
             NotableGames = "SNK vs. Capcom: The Match of the Millennium, Metal Slug: 1st & 2nd Mission, Sonic The Hedgehog Pocket Adventure, King of Fighters R-2.",
             WikiTitleIt = "Neo Geo Pocket",
-            WikiTitleEn = "Neo Geo Pocket Color"
+            WikiTitleEn = "Neo Geo Pocket Color",
+            CommonsPhotoFile = "File:Neo-Geo-Pocket-Color-Blue-Left.png"
         },
         ["wonderswan"] = new()
         {
@@ -970,7 +1263,8 @@ public class ConsoleInfoService
             Summary = "L'ultima console progettata dal leggendario creatore del Game Boy Gunpei Yokoi prima della sua scomparsa: leggerissima, dotata di doppio set di pulsanti per giocare sia in orizzontale che in verticale e capace di 30–40 ore con una sola pila AA.",
             NotableGames = "Final Fantasy I, II & IV, Gunpey, Judgement Silversword, Klonoa: Moonlight Museum, Digimon, Rockman & Forte.",
             WikiTitleIt = "WonderSwan",
-            WikiTitleEn = "WonderSwan"
+            WikiTitleEn = "WonderSwan",
+            CommonsPhotoFile = "File:WonderSwan-Color-Blue-Left.png"
         },
         ["arcade"] = new()
         {
@@ -990,7 +1284,8 @@ public class ConsoleInfoService
             Summary = "Le macchine originali da sala giochi hanno guidato per decenni la frontiera tecnologica dei videogiochi grazie a hardware dedicati senza compromessi, cabinati CRT PVM ad alta luminosità e controlli specializzati (joystick arcade, trackball, spinner, lightgun).",
             NotableGames = "Pac-Man, Ghosts'n Goblins, Street Fighter II, Metal Slug, Out Run, Asteroids, Tempest, DoDonPachi.",
             WikiTitleIt = "Videogioco arcade",
-            WikiTitleEn = "Arcade video game"
+            WikiTitleEn = "Arcade video game",
+            CommonsPhotoFile = "File:Donkey_Kong_arcade_at_the_QuakeCon_2005.png"
         }
     };
 }

@@ -27,6 +27,7 @@ public sealed record ConsoleHardwareSpec
     public string NotableGames { get; init; } = "";
     public string WikiTitleIt { get; init; } = "";
     public string WikiTitleEn { get; init; } = "";
+    public string CommonsPhotoFile { get; init; } = "";
 }
 
 /// <summary>
