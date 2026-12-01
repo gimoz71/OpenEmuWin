@@ -84,15 +84,29 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Center: Section Title + Count -->
+                    <!-- Center: Section Title + Console Info + Count -->
                     <Grid Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="HeaderTitleText" Grid.Column="0" Text="Tutti i Giochi" FontSize="14" FontWeight="SemiBold"
                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="HeaderCountText" Grid.Column="1" Text="0 giochi" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                        <Button x:Name="HeaderConsoleInfoBtn" Grid.Column="1" Width="22" Height="22" Margin="6,0,0,0"
+                                Style="{StaticResource GhostIconButtonStyle}" Visibility="Collapsed" VerticalAlignment="Center"
+                                ToolTip="Caratteristiche e storia della console" Click="HeaderConsoleInfo_Click">
+                            <Canvas Width="14" Height="14">
+                                <Ellipse Width="12" Height="12" Canvas.Left="1" Canvas.Top="1"
+                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.35"/>
+                                <Ellipse Width="1.6" Height="1.6" Canvas.Left="6.2" Canvas.Top="3.8"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Line X1="7" Y1="6.6" X2="7" Y2="10.2"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Canvas>
+                        </Button>
+                        <TextBlock x:Name="HeaderCountText" Grid.Column="2" Text="0 giochi" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
                                    VerticalAlignment="Center" Margin="8,1,0,0"/>
                     </Grid>
 

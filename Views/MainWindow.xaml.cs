@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     private bool _listSortDescending;
     private GameEntry? _inspectedGame;
     private GameInfoData? _inspectedGameData;
+    private ConsoleInfoWindow? _consoleInfoWindow;
     private CancellationTokenSource? _infoCts;
     private List<GameInfoScreenshot> _lightboxShots = new();
     private int _lightboxIndex;
@@ -343,6 +344,7 @@ public partial class MainWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             UIElement iconEl;
             var iconBmp = sys.LoadIconBitmap();
@@ -387,20 +389,80 @@ public partial class MainWindow : Window
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
 
+            var infoBtn = new Button
+            {
+                Width = 19,
+                Height = 19,
+                Margin = new Thickness(4, 0, 0, 0),
+                Style = (Style)FindResource("GhostIconButtonStyle"),
+                Content = CreateSidebarConsoleInfoIcon(),
+                ToolTip = $"Caratteristiche e storia di {sys.Name}",
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = rb.IsChecked == true ? Visibility.Visible : Visibility.Collapsed,
+                Opacity = rb.IsChecked == true ? 0.80 : 1.0
+            };
+            infoBtn.Click += (_, args) =>
+            {
+                args.Handled = true;
+                OpenConsoleInfoWindow(sys);
+            };
+            infoBtn.MouseEnter += (_, _) =>
+            {
+                infoBtn.Opacity = 1.0;
+                infoBtn.Foreground = Brushes.White;
+            };
+            infoBtn.MouseLeave += (_, _) =>
+            {
+                infoBtn.ClearValue(Button.ForegroundProperty);
+                if (!rb.IsMouseOver && rb.IsChecked == true)
+                    infoBtn.Opacity = 0.80;
+            };
+
+            void UpdateInfoBtnState()
+            {
+                if (rb.IsMouseOver)
+                {
+                    infoBtn.Visibility = Visibility.Visible;
+                    infoBtn.Opacity = 1.0;
+                }
+                else if (rb.IsChecked == true)
+                {
+                    infoBtn.Visibility = Visibility.Visible;
+                    infoBtn.Opacity = 0.80;
+                }
+                else
+                {
+                    infoBtn.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            rb.MouseEnter += (_, _) => UpdateInfoBtnState();
+            rb.MouseLeave += (_, _) => UpdateInfoBtnState();
+            rb.Checked += (_, _) => UpdateInfoBtnState();
+            rb.Unchecked += (_, _) => UpdateInfoBtnState();
+
+            var sysContextMenu = new ContextMenu();
+            var sysInfoItem = new MenuItem { Header = $"ℹ  Caratteristiche e storia di {sys.Name}..." };
+            sysInfoItem.Click += (_, _) => OpenConsoleInfoWindow(sys);
+            sysContextMenu.Items.Add(sysInfoItem);
+            rb.ContextMenu = sysContextMenu;
+
             var countText = new TextBlock
             {
                 Text = count > 0 ? count.ToString() : "",
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromRgb(135, 142, 156)),
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 2, 0)
+                Margin = new Thickness(5, 0, 2, 0)
             };
 
             Grid.SetColumn(iconEl, 0);
             Grid.SetColumn(nameText, 1);
-            Grid.SetColumn(countText, 2);
+            Grid.SetColumn(infoBtn, 2);
+            Grid.SetColumn(countText, 3);
             row.Children.Add(iconEl);
             row.Children.Add(nameText);
+            row.Children.Add(infoBtn);
             row.Children.Add(countText);
 
             rb.Content = row;
@@ -468,6 +530,7 @@ public partial class MainWindow : Window
         SaveStatesScroll.Visibility = Visibility.Collapsed;
         ScreenshotsScroll.Visibility = Visibility.Collapsed;
         EmptyStatePanel.Visibility = Visibility.Collapsed;
+        HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
 
         string query = SearchBox?.Text?.Trim() ?? "";
 
@@ -521,11 +584,13 @@ public partial class MainWindow : Window
 
         if (_currentNavMode == "favorites")
         {
+            HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
             HeaderTitleText.Text = "Preferiti";
             games = games.Where(g => g.IsFavorite);
         }
         else if (_currentNavMode == "recent")
         {
+            HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
             HeaderTitleText.Text = "Giocati di recente";
             games = games.Where(g => g.LastPlayed.HasValue);
         }
@@ -534,10 +599,21 @@ public partial class MainWindow : Window
             string sysId = _currentNavMode.Substring("system:".Length);
             var sys = ConsoleSystem.GetById(sysId);
             HeaderTitleText.Text = sys?.Name ?? sysId;
+            if (sys != null)
+            {
+                HeaderConsoleInfoBtn.Tag = sys.Id;
+                HeaderConsoleInfoBtn.ToolTip = $"Caratteristiche e storia di {sys.Name}";
+                HeaderConsoleInfoBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
+            }
             games = games.Where(g => g.SystemId == sysId);
         }
         else if (_currentNavMode.StartsWith("collection:"))
         {
+            HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
             string colId = _currentNavMode.Substring("collection:".Length);
             var col = App.Library.Collections.FirstOrDefault(c => c.Id == colId);
             HeaderTitleText.Text = col?.Name ?? "Collezione";
@@ -545,6 +621,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
             HeaderTitleText.Text = "Tutti i Giochi";
         }
 
@@ -1657,6 +1734,92 @@ public partial class MainWindow : Window
             ? _currentNavMode.Substring("system:".Length)
             : null;
         OpenPreferences(null, sysId);
+    }
+
+    private void HeaderConsoleInfo_Click(object sender, RoutedEventArgs e)
+    {
+        if (HeaderConsoleInfoBtn.Tag is string sysId)
+        {
+            var sys = ConsoleSystem.GetById(sysId);
+            if (sys != null)
+                OpenConsoleInfoWindow(sys);
+        }
+    }
+
+    private void OpenConsoleInfoWindow(ConsoleSystem sys)
+    {
+        if (_consoleInfoWindow != null)
+        {
+            _consoleInfoWindow.SelectConsole(sys);
+            if (_consoleInfoWindow.WindowState == WindowState.Minimized)
+                _consoleInfoWindow.WindowState = WindowState.Normal;
+            _consoleInfoWindow.Activate();
+            return;
+        }
+
+        var enabledOrdered = ConsoleSystem.AllSystems
+            .Where(s => App.Library.Settings.EnabledSystems.Contains(s.Id))
+            .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        var win = new ConsoleInfoWindow(sys, enabledOrdered) { Owner = this };
+        win.SelectConsoleRequested += sysId =>
+        {
+            foreach (var rb in ConsolesSidebarPanel.Children.OfType<RadioButton>())
+            {
+                if (rb.Tag as string == $"system:{sysId}")
+                {
+                    rb.IsChecked = true;
+                    break;
+                }
+            }
+        };
+        win.OpenControlsRequested += sysId => OpenPreferences("Controls", sysId);
+        win.Closed += (_, _) => _consoleInfoWindow = null;
+        _consoleInfoWindow = win;
+        win.Show();
+    }
+
+    private static UIElement CreateSidebarConsoleInfoIcon()
+    {
+        var canvas = new Canvas { Width = 14, Height = 14, IsHitTestVisible = false };
+        var strokeBrush = new SolidColorBrush(Color.FromRgb(218, 224, 236));
+        strokeBrush.Freeze();
+
+        var ring = new System.Windows.Shapes.Ellipse
+        {
+            Width = 12,
+            Height = 12,
+            Stroke = strokeBrush,
+            StrokeThickness = 1.25
+        };
+        Canvas.SetLeft(ring, 1);
+        Canvas.SetTop(ring, 1);
+        canvas.Children.Add(ring);
+
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 1.6,
+            Height = 1.6,
+            Fill = strokeBrush
+        };
+        Canvas.SetLeft(dot, 6.2);
+        Canvas.SetTop(dot, 3.6);
+        canvas.Children.Add(dot);
+
+        var stem = new System.Windows.Shapes.Line
+        {
+            X1 = 7,
+            Y1 = 6.4,
+            X2 = 7,
+            Y2 = 10.2,
+            Stroke = strokeBrush,
+            StrokeThickness = 1.35,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round
+        };
+        canvas.Children.Add(stem);
+        return canvas;
     }
 
     private void OpenPreferences(string? tab = null, string? controlsSystemId = null)

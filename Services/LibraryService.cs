@@ -66,6 +66,7 @@ public class LibraryService
 
     public BoxArtService BoxArt { get; private set; } = null!;
     public GameInfoService GameInfo { get; private set; } = null!;
+    public ConsoleInfoService ConsoleInfo { get; private set; } = null!;
     public bool IsPlayerSubprocess { get; set; }
     public event Action<GameEntry>? GameArtUpdated;
     public event Action<GameEntry>? GameMetadataUpdated;
@@ -108,6 +109,7 @@ public class LibraryService
         _settingsFile = Path.Combine(BaseDataDir, "settings.json");
         BoxArt = new BoxArtService(BaseDataDir);
         GameInfo = new GameInfoService(BaseDataDir, BoxArt, () => Screenshots.ToList());
+        ConsoleInfo = new ConsoleInfoService(BaseDataDir, BoxArt);
     }
 
     private string ToStoredPath(string? path)
@@ -1679,9 +1681,14 @@ public class LibraryService
 
             if (clearGameInfo)
             {
-                string infoDir = Path.Combine(BaseDataDir, "GameInfo");
-                if (Directory.Exists(infoDir))
+                foreach (var infoDir in new[]
                 {
+                    Path.Combine(BaseDataDir, "GameInfo"),
+                    Path.Combine(BaseDataDir, "Cache", "GameInfo"),
+                    Path.Combine(BaseDataDir, "Cache", "ConsoleInfo")
+                })
+                {
+                    if (!Directory.Exists(infoDir)) continue;
                     foreach (var f in Directory.EnumerateFiles(infoDir, "*", SearchOption.AllDirectories))
                     {
                         if (ct.IsCancellationRequested) break;
