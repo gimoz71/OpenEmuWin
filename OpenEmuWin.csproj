@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>OpenEmuWin</AssemblyName>
+    <RootNamespace>OpenEmuWin</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>OpenEmu for Windows</Product>
+    <Description>Multi-console retro game library and Libretro frontend for Windows inspired by OpenEmu.</Description>
+    <Copyright>Copyright (c) 2026</Copyright>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Shaders\*.ps" />
+    <Resource Include="Assets\AppIcon.ico" />
+    <Resource Include="Assets\ConsoleIcons\*.png" />
+    <Resource Include="Assets\ConsoleControllers\*.png" />
+    <Resource Include="Assets\ConsoleControllers\layouts.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Native\LibretroShim.dll" LogicalName="OpenEmuWin.Native.LibretroShim.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="SharpCompress" Version="0.38.0" />
+  </ItemGroup>
+
+</Project>

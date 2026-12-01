@@ -1,0 +1,812 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OpenEmuWin.Models;
+
+namespace OpenEmuWin.Services;
+
+public readonly record struct ScanProgress(string Phase, int Done, int Total, int Added, string CurrentItem, bool IsIndeterminate = false);
+
+public class LibraryData
+{
+    public List<GameEntry> Games { get; set; } = new();
+    public List<SaveStateEntry> SaveStates { get; set; } = new();
+    public List<ScreenshotEntry> Screenshots { get; set; } = new();
+    public List<CollectionEntry> Collections { get; set; } = new();
+}
+
+public class LibraryService
+{
+    public string BaseDataDir { get; }
+    public string RomsDir { get; }
+    public string SaveStatesDir { get; }
+    public string BatterySavesDir { get; }
+    public string ScreenshotsDir { get; }
+    public string SystemBiosDir { get; }
+
+    private readonly string _libraryFile;
+    private readonly string _settingsFile;
+    private readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
+
+    public ObservableCollection<GameEntry> Games { get; } = new();
+    public ObservableCollection<SaveStateEntry> SaveStates { get; } = new();
+    public ObservableCollection<ScreenshotEntry> Screenshots { get; } = new();
+    public ObservableCollection<CollectionEntry> Collections { get; } = new();
+    public AppSettings Settings { get; private set; } = new();
+
+    public BoxArtService BoxArt { get; }
+    public event Action<GameEntry>? GameArtUpdated;
+    public event Action<GameEntry>? GameMetadataUpdated;
+
+    private Timer? _saveDebounceTimer;
+    private readonly object _saveLock = new();
+
+    public LibraryService()
+    {
+        BaseDataDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OpenEmuWin");
+
+        RomsDir = Path.Combine(BaseDataDir, "Game Library");
+        SaveStatesDir = Path.Combine(BaseDataDir, "Save States");
+        BatterySavesDir = Path.Combine(BaseDataDir, "Battery Saves");
+        ScreenshotsDir = Path.Combine(BaseDataDir, "Screenshots");
+        SystemBiosDir = Path.Combine(BaseDataDir, "BIOS");
+
+        Directory.CreateDirectory(BaseDataDir);
+        Directory.CreateDirectory(RomsDir);
+        Directory.CreateDirectory(SaveStatesDir);
+        Directory.CreateDirectory(BatterySavesDir);
+        Directory.CreateDirectory(ScreenshotsDir);
+        Directory.CreateDirectory(SystemBiosDir);
+
+        _libraryFile = Path.Combine(BaseDataDir, "library.json");
+        _settingsFile = Path.Combine(BaseDataDir, "settings.json");
+
+        BoxArt = new BoxArtService(BaseDataDir);
+
+        Load();
+    }
+
+    public void Load()
+    {
+        if (File.Exists(_settingsFile))
+        {
+            try
+            {
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile));
+                if (loaded != null) Settings = loaded;
+            }
+            catch { }
+        }
+
+        if (File.Exists(_libraryFile))
+        {
+            try
+            {
+                var data = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile));
+                if (data != null)
+                {
+                    Games.Clear();
+                    foreach (var g in data.Games.Where(g => !IsJunkFile(g.RomPath))) Games.Add(g);
+
+                    SaveStates.Clear();
+                    foreach (var s in data.SaveStates) SaveStates.Add(s);
+
+                    Screenshots.Clear();
+                    foreach (var sc in data.Screenshots) Screenshots.Add(sc);
+
+                    Collections.Clear();
+                    foreach (var c in data.Collections) Collections.Add(c);
+                }
+            }
+            catch { }
+        }
+    }
+
+    public void Save()
+    {
+        var disp = Application.Current?.Dispatcher;
+        if (disp != null && !disp.CheckAccess())
+        {
+            disp.Invoke(Save);
+            return;
+        }
+
+        lock (_saveLock)
+        {
+            _saveDebounceTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+            var data = new LibraryData
+            {
+                Games = Games.ToList(),
+                SaveStates = SaveStates.ToList(),
+                Screenshots = Screenshots.ToList(),
+                Collections = Collections.ToList()
+            };
+            File.WriteAllText(_libraryFile, JsonSerializer.Serialize(data, _jsonOptions));
+            File.WriteAllText(_settingsFile, JsonSerializer.Serialize(Settings, _jsonOptions));
+        }
+    }
+
+    public void ScheduleSave()
+    {
+        lock (_saveLock)
+        {
+            _saveDebounceTimer ??= new Timer(_ =>
+            {
+                try { Save(); } catch { }
+            }, null, Timeout.Infinite, Timeout.Infinite);
+            _saveDebounceTimer.Change(1200, Timeout.Infinite);
+        }
+    }
+
+    public string GetSramPath(GameEntry game) =>
+        Path.Combine(BatterySavesDir, game.SystemId, $"{game.Id}.srm");
+
+    private readonly System.Threading.SemaphoreSlim _artGate = new(4);
+
+    private static readonly HashSet<string> ArcadeBiosOnlyNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "neogeo", "qsound", "pgm", "skns", "cpzn1", "cpzn2", "ym2608",
+        "namco51", "namco52", "namco54", "midssio", "decocass", "isgsm",
+        "taitogn", "sys573", "naomi", "awbios", "chihiro", "hikaru",
+        "acpsx", "galgbios", "coh1000a", "bubsys", "cchip", "crysbios",
+        "konamigx", "konamigv", "megatech", "nss", "playch10", "stvbios",
+        "taitofx1", "tps", "zn1", "zn2"
+    };
+
+    private static bool IsArcadeBiosArchive(string filePath) =>
+        ArcadeBiosOnlyNames.Contains(Path.GetFileNameWithoutExtension(filePath));
+
+    private static bool IsLikelyArcadeArchive(string archivePath)
+    {
+        if (IsArcadeBiosArchive(archivePath)) return false;
+        try
+        {
+            int romParts = 0;
+            string ext = Path.GetExtension(archivePath).ToLowerInvariant();
+            if (ext == ".zip")
+            {
+                using var zip = ZipFile.OpenRead(archivePath);
+                foreach (var entry in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name) || IsJunkFile(entry.FullName)) continue;
+                    string entryExt = Path.GetExtension(entry.Name).ToLowerInvariant();
+                    if (ConsoleSystem.DetectExt(entryExt, archivePath) != null) return false;
+                    if (entryExt is not (".txt" or ".nfo" or ".diz" or ".md" or ".jpg" or ".png" or ".url"))
+                        romParts++;
+                }
+            }
+            else if (ext == ".7z")
+            {
+                using var arc = SharpCompress.Archives.ArchiveFactory.Open(archivePath);
+                foreach (var entry in arc.Entries)
+                {
+                    if (entry.IsDirectory || entry.Key == null || IsJunkFile(entry.Key)) continue;
+                    string entryExt = Path.GetExtension(entry.Key).ToLowerInvariant();
+                    if (ConsoleSystem.DetectExt(entryExt, archivePath) != null) return false;
+                    if (entryExt is not (".txt" or ".nfo" or ".diz" or ".md" or ".jpg" or ".png" or ".url"))
+                        romParts++;
+                }
+            }
+            return romParts >= 2;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<List<GameEntry>> ImportFilesAsync(
+        IEnumerable<string> paths,
+        string? forcedSystemId = null,
+        bool respectRemoved = false,
+        IProgress<ScanProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        var imported = new List<GameEntry>();
+        var knownPaths = new HashSet<string>(Games.Select(g => g.RomPath), StringComparer.OrdinalIgnoreCase);
+        var knownArchives = new HashSet<string>(
+            Games.Where(g => g.SourceArchive != null).Select(g => g.SourceArchive!), StringComparer.OrdinalIgnoreCase);
+        var removed = new HashSet<string>(Settings.RemovedRomPaths, StringComparer.OrdinalIgnoreCase);
+        var forced = forcedSystemId != null ? ConsoleSystem.GetById(forcedSystemId) : null;
+
+        var candidates = new List<string>();
+        foreach (var p in paths)
+        {
+            if (ct.IsCancellationRequested) break;
+            progress?.Report(new ScanProgress("Ricerca file ROM...", 0, 0, 0, Path.GetFileName(p) ?? p, IsIndeterminate: true));
+            if (Directory.Exists(p)) candidates.AddRange(EnumerateFilesSafe(p, ct));
+            else candidates.Add(p);
+        }
+
+        int total = candidates.Count;
+        long lastReportMs = 0;
+
+        for (int i = 0; i < total; i++)
+        {
+            if (ct.IsCancellationRequested) break;
+            string rawPath = candidates[i];
+            int prevAdded = imported.Count;
+
+            if (File.Exists(rawPath) && !IsJunkFile(rawPath))
+            {
+                // Explicitly imported files are no longer "removed"
+                if (!respectRemoved) Settings.RemovedRomPaths.RemoveAll(r => string.Equals(r, rawPath, StringComparison.OrdinalIgnoreCase));
+
+                string ext = Path.GetExtension(rawPath).ToLowerInvariant();
+                var toAdd = new List<(string path, ConsoleSystem sys, string? archive)>();
+
+                ConsoleSystem? system = forced ?? ConsoleSystem.Detect(rawPath);
+                bool isArchive = ext == ".zip" || ext == ".7z";
+
+                if (isArchive && system != null && system.KeepArchive)
+                {
+                    if (!(respectRemoved && system.Id == "arcade" && IsArcadeBiosArchive(rawPath)))
+                        toAdd.Add((rawPath, system, null));          // arcade romset: the zip/7z IS the rom
+                }
+                else if (isArchive)
+                {
+                    if (!knownArchives.Contains(rawPath) && !knownPaths.Contains(rawPath))
+                    {
+                        try
+                        {
+                            var extracted = ExtractArchive(rawPath, forced);
+                            if (extracted.Count > 0)
+                            {
+                                foreach (var r in extracted) toAdd.Add((r.path, r.sys, rawPath));
+                            }
+                            else if (forced == null && IsLikelyArcadeArchive(rawPath))
+                            {
+                                var arcadeSys = ConsoleSystem.GetById("arcade");
+                                if (arcadeSys != null) toAdd.Add((rawPath, arcadeSys, null));
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                else if (system != null && (forced != null || system.Extensions.Contains(ext)))
+                {
+                    // Avoid duplicate library entry when a .img accompanies a .ccd or .cue disc sheet in the same folder
+                    bool skipImgCompanion = false;
+                    if (forced == null && ext == ".img" && system.Id == "psx")
+                    {
+                        string stem = Path.Combine(Path.GetDirectoryName(rawPath) ?? "", Path.GetFileNameWithoutExtension(rawPath));
+                        if (File.Exists(stem + ".ccd") || File.Exists(stem + ".cue"))
+                            skipImgCompanion = true;
+                    }
+                    if (!skipImgCompanion)
+                        toAdd.Add((rawPath, system, null));
+                }
+
+                foreach (var (finalRomPath, sys, archive) in toAdd)
+                {
+                    if (knownPaths.Contains(finalRomPath)) continue;
+                    if (respectRemoved && removed.Contains(finalRomPath)) continue;
+                    knownPaths.Add(finalRomPath);
+
+                    var entry = new GameEntry
+                    {
+                        SystemId = sys.Id,
+                        RomPath = finalRomPath,
+                        SourceArchive = archive,
+                        Title = CleanRomTitle(Path.GetFileNameWithoutExtension(finalRomPath)),
+                        Crc32 = ComputeQuickCrc32(finalRomPath),
+                        DateAdded = DateTime.Now
+                    };
+
+                    if (!Settings.EnabledSystems.Contains(sys.Id))
+                        Settings.EnabledSystems.Add(sys.Id);
+
+                    Application.Current.Dispatcher.Invoke(() => Games.Add(entry));
+                    imported.Add(entry);
+
+                    if (Settings.AutoFetchBoxArt)
+                        _ = FetchArtLaterAsync(entry);
+                }
+            }
+
+            if (progress != null)
+            {
+                long nowMs = Environment.TickCount64;
+                if (i == 0 || i + 1 == total || imported.Count != prevAdded || nowMs - lastReportMs >= 40)
+                {
+                    lastReportMs = nowMs;
+                    progress.Report(new ScanProgress("Scansione ROM", i + 1, total, imported.Count, Path.GetFileName(rawPath)));
+                }
+            }
+        }
+
+        if (imported.Count > 0 || !respectRemoved)
+            Save();
+
+        return imported;
+    }
+
+    private async Task FetchArtLaterAsync(GameEntry entry)
+    {
+        await _artGate.WaitAsync();
+        try
+        {
+            if (!entry.HasCanonicalTitle)
+            {
+                var resolvedTitle = await BoxArt.ResolveCanonicalTitleAsync(entry);
+                if (!string.IsNullOrWhiteSpace(resolvedTitle))
+                {
+                    Application.Current?.Dispatcher.Invoke(() =>
+                    {
+                        entry.Title = resolvedTitle;
+                        entry.HasCanonicalTitle = true;
+                        GameMetadataUpdated?.Invoke(entry);
+                    });
+                }
+            }
+
+            var res = await BoxArt.FetchBoxArtAsync(entry);
+            Application.Current?.Dispatcher.Invoke(() =>
+            {
+                entry.CoverFetchAttempted = true;
+                if (!entry.HasCanonicalTitle && !string.IsNullOrWhiteSpace(res.ResolvedTitle))
+                {
+                    entry.Title = res.ResolvedTitle;
+                    entry.HasCanonicalTitle = true;
+                    GameMetadataUpdated?.Invoke(entry);
+                }
+                if (res.LocalPath != null)
+                {
+                    entry.CoverArtPath = res.LocalPath;
+                    entry.CoverSource = res.SourceName;
+                    GameArtUpdated?.Invoke(entry);
+                }
+            });
+            ScheduleSave();
+        }
+        catch { }
+        finally { _artGate.Release(); }
+    }
+
+    /// <summary>
+    /// Resolves clean official titles for games whose Title hasn't been resolved yet.
+    /// </summary>
+    public async Task<int> ResolveMissingTitlesAsync(
+        IProgress<(int done, int total)>? progress = null,
+        CancellationToken ct = default)
+    {
+        var targets = Games.Where(g => !g.HasCanonicalTitle).ToList();
+        if (targets.Count == 0) return 0;
+
+        var systems = targets
+            .Select(g => ConsoleSystem.GetById(g.SystemId))
+            .Where(s => s != null)
+            .Cast<ConsoleSystem>()
+            .ToList();
+
+        await BoxArt.OpenVgdb.EnsureInitializedAsync(ct);
+        await Task.WhenAll(systems.DistinctBy(s => s.Id).Select(s => BoxArt.RomIdentifier.EnsureDatLoadedAsync(s, ct)));
+
+        int total = targets.Count;
+        int done = 0;
+        int updated = 0;
+        using var gate = new SemaphoreSlim(8);
+
+        var tasks = targets.Select(async game =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var resolved = await BoxArt.ResolveCanonicalTitleAsync(game, ct);
+                Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    if (!string.IsNullOrWhiteSpace(resolved) && !string.Equals(game.Title, resolved, StringComparison.Ordinal))
+                    {
+                        game.Title = resolved;
+                        Interlocked.Increment(ref updated);
+                    }
+                    game.HasCanonicalTitle = true;
+                    GameMetadataUpdated?.Invoke(game);
+                });
+            }
+            catch { }
+            finally
+            {
+                int cur = Interlocked.Increment(ref done);
+                progress?.Report((cur, total));
+                if (cur % 25 == 0) ScheduleSave();
+                gate.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks);
+        Save();
+        return updated;
+    }
+
+    /// <summary>
+    /// Downloads covers for all games missing artwork (either unattempted or all missing on retry).
+    /// Pre-warms OpenVGDB, No-Intro DATs, and GitHub tree caches once per console.
+    /// </summary>
+    public async Task<(int found, int total)> FetchMissingBoxArtAsync(
+        bool retryPreviouslyAttempted,
+        IProgress<(int done, int total, int found)>? progress = null,
+        CancellationToken ct = default)
+    {
+        var targets = Games
+            .Where(g => !g.HasCoverArt && (retryPreviouslyAttempted || !g.CoverFetchAttempted))
+            .ToList();
+
+        if (targets.Count == 0)
+            return (0, 0);
+
+        var systems = targets
+            .Select(g => ConsoleSystem.GetById(g.SystemId))
+            .Where(s => s != null)
+            .Cast<ConsoleSystem>()
+            .ToList();
+
+        await BoxArt.WarmUpCachesForSystemsAsync(systems, ct);
+
+        int total = targets.Count;
+        int done = 0;
+        int found = 0;
+        using var gate = new SemaphoreSlim(6);
+
+        var tasks = targets.Select(async game =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var res = await BoxArt.FetchBoxArtAsync(game, forceRefresh: retryPreviouslyAttempted, ct);
+                bool hasArt = res.LocalPath != null;
+
+                Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    game.CoverFetchAttempted = true;
+                    if (!game.HasCanonicalTitle && !string.IsNullOrWhiteSpace(res.ResolvedTitle))
+                    {
+                        game.Title = res.ResolvedTitle;
+                        game.HasCanonicalTitle = true;
+                        GameMetadataUpdated?.Invoke(game);
+                    }
+                    if (hasArt)
+                    {
+                        game.CoverArtPath = res.LocalPath;
+                        game.CoverSource = res.SourceName;
+                        GameArtUpdated?.Invoke(game);
+                    }
+                });
+
+                if (hasArt) Interlocked.Increment(ref found);
+                int curDone = Interlocked.Increment(ref done);
+                progress?.Report((curDone, total, Volatile.Read(ref found)));
+                if (curDone % 15 == 0) ScheduleSave();
+            }
+            catch
+            {
+                int curDone = Interlocked.Increment(ref done);
+                progress?.Report((curDone, total, Volatile.Read(ref found)));
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks);
+        Save();
+        return (found, total);
+    }
+
+    private List<(string path, ConsoleSystem sys)> ExtractArchive(string archivePath, ConsoleSystem? forced)
+    {
+        var result = new List<(string, ConsoleSystem)>();
+        string baseName = Path.GetFileNameWithoutExtension(archivePath);
+        string ext = Path.GetExtension(archivePath).ToLowerInvariant();
+        var psx = ConsoleSystem.GetById("psx");
+
+        static int ReadUpTo(Stream s, byte[] buf)
+        {
+            int total = 0;
+            while (total < buf.Length)
+            {
+                int n = s.Read(buf, total, buf.Length - total);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total;
+        }
+
+        void ProcessEntry(string entryName, Func<Stream> openStream, bool hasDiscSheet)
+        {
+            if (IsJunkFile(entryName)) return;
+            string e = Path.GetExtension(entryName).ToLowerInvariant();
+            string fileName = Path.GetFileName(entryName);
+
+            bool isDiscCompanion = hasDiscSheet && e is ".bin" or ".img" or ".sub";
+            ConsoleSystem? s = isDiscCompanion
+                ? (forced ?? psx)
+                : (forced ?? ConsoleSystem.DetectExt(e, archivePath));
+
+            if (e == ".iso" && s == null)
+            {
+                using var src = openStream();
+                byte[] header = new byte[48 * 1024];
+                int headerLen = ReadUpTo(src, header);
+                s = ConsoleSystem.DetectIsoBytes(header.AsSpan(0, headerLen));
+                if (s == null || !s.Extensions.Contains(e)) return;
+
+                string dest = BuildExtractPath(s, baseName, fileName);
+                if (!File.Exists(dest))
+                {
+                    using var dst = File.Create(dest);
+                    dst.Write(header, 0, headerLen);
+                    src.CopyTo(dst);
+                }
+                result.Add((dest, s));
+                return;
+            }
+
+            if (s == null || (!isDiscCompanion && !s.Extensions.Contains(e))) return;
+
+            string outPath = BuildExtractPath(s, baseName, fileName);
+            if (!File.Exists(outPath))
+            {
+                using var src = openStream();
+                using var dst = File.Create(outPath);
+                src.CopyTo(dst);
+            }
+
+            // Keep companion track files extracted on disk alongside .cue/.ccd, but register only the sheet
+            if (!isDiscCompanion)
+                result.Add((outPath, s));
+        }
+
+        string BuildExtractPath(ConsoleSystem s, string arcBase, string fileName)
+        {
+            string dir = Path.Combine(RomsDir, "_extracted", s.Id, arcBase);
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, fileName);
+        }
+
+        if (ext == ".zip")
+        {
+            using var zip = ZipFile.OpenRead(archivePath);
+            bool hasDiscSheet = zip.Entries.Any(en =>
+                !string.IsNullOrEmpty(en.Name) && !IsJunkFile(en.FullName) &&
+                Path.GetExtension(en.Name).ToLowerInvariant() is ".cue" or ".ccd");
+            foreach (var entry in zip.Entries)
+            {
+                if (string.IsNullOrEmpty(entry.Name)) continue;
+                ProcessEntry(entry.FullName, () => entry.Open(), hasDiscSheet);
+            }
+        }
+        else
+        {
+            using var arc = SharpCompress.Archives.ArchiveFactory.Open(archivePath);
+            var entries = arc.Entries.Where(en => !en.IsDirectory && en.Key != null).ToList();
+            bool hasDiscSheet = entries.Any(en =>
+                !IsJunkFile(en.Key!) &&
+                Path.GetExtension(en.Key!).ToLowerInvariant() is ".cue" or ".ccd");
+            foreach (var entry in entries)
+            {
+                ProcessEntry(entry.Key!, () => entry.OpenEntryStream(), hasDiscSheet);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>macOS resource-fork files (._name), .DS_Store and __MACOSX contents are not ROMs.</summary>
+    private static bool IsJunkFile(string path)
+    {
+        var name = Path.GetFileName(path);
+        return name.StartsWith("._") || name.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("__MACOSX", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Recursively lists files, skipping folders that can't be read.</summary>
+    private static List<string> EnumerateFilesSafe(string folder, CancellationToken ct = default)
+    {
+        var opts = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.System
+        };
+        var result = new List<string>();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(folder, "*", opts))
+            {
+                if (ct.IsCancellationRequested) break;
+                if (IsJunkFile(f)) continue;
+                var ext = Path.GetExtension(f).ToLowerInvariant();
+                if (ConsoleSystem.Detect(f) != null || ext is ".zip" or ".7z")
+                    result.Add(f);
+            }
+        }
+        catch { }
+        return result;
+    }
+
+    /// <summary>Scans all configured ROM folders (and the default library folder) including subfolders.
+    /// Returns the number of newly added games.</summary>
+    public async Task<int> ScanFoldersAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
+    {
+        var folders = Settings.RomFolders
+            .Append(RomsDir)
+            .Where(Directory.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (folders.Count == 0) return 0;
+
+        int before = Games.Count;
+        await ImportFilesAsync(folders, null, respectRemoved: true, progress, ct);
+        return Games.Count - before;
+    }
+
+    public (string id, string statePath) PrepareSaveStatePaths(GameEntry game)
+    {
+        string id = Guid.NewGuid().ToString("N");
+        string dir = Path.Combine(SaveStatesDir, game.SystemId, game.Id);
+        Directory.CreateDirectory(dir);
+        return (id, Path.Combine(dir, $"{id}.state"));
+    }
+
+    public SaveStateEntry CommitSaveStateRecord(
+        GameEntry game,
+        string id,
+        string statePath,
+        string name,
+        (byte[] bgra, int width, int height)? frame)
+    {
+        string dir = Path.GetDirectoryName(statePath)!;
+        string? thumbPath = null;
+
+        if (frame.HasValue)
+        {
+            thumbPath = Path.Combine(dir, $"{id}.png");
+            SaveBgraAsPng(frame.Value.bgra, frame.Value.width, frame.Value.height, thumbPath);
+        }
+
+        var entry = new SaveStateEntry
+        {
+            Id = id,
+            GameId = game.Id,
+            GameTitle = game.Title,
+            SystemId = game.SystemId,
+            Name = name,
+            StatePath = statePath,
+            ThumbnailPath = thumbPath,
+            CreatedAt = DateTime.Now
+        };
+
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            SaveStates.Insert(0, entry);
+            Save();
+        });
+
+        return entry;
+    }
+
+    public SaveStateEntry CreateSaveStateRecord(GameEntry game, string name, (byte[] bgra, int width, int height)? frame)
+    {
+        var (id, statePath) = PrepareSaveStatePaths(game);
+        return CommitSaveStateRecord(game, id, statePath, name, frame);
+    }
+
+    public ScreenshotEntry? SaveScreenshot(GameEntry game, (byte[] bgra, int width, int height)? frame)
+    {
+        if (!frame.HasValue) return null;
+
+        string id = Guid.NewGuid().ToString("N");
+        string safeTitle = Regex.Replace(game.Title, @"[^a-zA-Z0-9_\-\s]", "").Trim();
+        if (string.IsNullOrEmpty(safeTitle)) safeTitle = "Screenshot";
+        string path = Path.Combine(ScreenshotsDir, $"{safeTitle}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+
+        SaveBgraAsPng(frame.Value.bgra, frame.Value.width, frame.Value.height, path);
+
+        var entry = new ScreenshotEntry
+        {
+            Id = id,
+            GameId = game.Id,
+            GameTitle = game.Title,
+            SystemId = game.SystemId,
+            ImagePath = path,
+            CreatedAt = DateTime.Now
+        };
+
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            Screenshots.Insert(0, entry);
+            Save();
+        });
+
+        return entry;
+    }
+
+    public void RemoveGame(GameEntry game)
+    {
+        Games.Remove(game);
+        if (!Settings.RemovedRomPaths.Contains(game.RomPath, StringComparer.OrdinalIgnoreCase))
+            Settings.RemovedRomPaths.Add(game.RomPath);
+        Save();
+    }
+
+    public void RemoveSaveState(SaveStateEntry state)
+    {
+        SaveStates.Remove(state);
+        try { if (File.Exists(state.StatePath)) File.Delete(state.StatePath); } catch { }
+        try { if (!string.IsNullOrEmpty(state.ThumbnailPath) && File.Exists(state.ThumbnailPath)) File.Delete(state.ThumbnailPath); } catch { }
+        Save();
+    }
+
+    public CollectionEntry AddCollection(string name)
+    {
+        var col = new CollectionEntry { Name = name.Trim() };
+        Collections.Add(col);
+        Save();
+        return col;
+    }
+
+    public void RemoveCollection(CollectionEntry col)
+    {
+        Collections.Remove(col);
+        foreach (var g in Games)
+            g.CollectionIds.Remove(col.Id);
+        Save();
+    }
+
+    public static void SaveBgraAsPng(byte[] bgra, int width, int height, string filePath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+        var bmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write);
+        encoder.Save(fs);
+    }
+
+    private static string CleanRomTitle(string raw) =>
+        BoxArtService.FormatDisplayTitle(raw);
+
+    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(n => { uint c = (uint)n; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1; return c; }).ToArray();
+
+    private static string ComputeQuickCrc32(string filePath)
+    {
+        try
+        {
+            uint crc = 0xFFFFFFFF;
+            using var fs = File.OpenRead(filePath);
+            bool fullFile = fs.Length <= 64L * 1024 * 1024;
+            byte[] buf = new byte[65536];
+            int read;
+            long total = 0;
+            // Full CRC32 for cartridge ROMs <= 64 MB; cap huge disc ISOs at 2 MB
+            while ((fullFile || total < 2 * 1024 * 1024) && (read = fs.Read(buf, 0, buf.Length)) > 0)
+            {
+                total += read;
+                for (int i = 0; i < read; i++)
+                {
+                    crc = CrcTable[(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
+                }
+            }
+            return (~crc).ToString("X8");
+        }
+        catch
+        {
+            return "00000000";
+        }
+    }
+}
+

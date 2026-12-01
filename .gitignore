@@ -1,0 +1,30 @@
+## .NET / Visual Studio / IDE
+bin/
+obj/
+publish/
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.tmp
+*.log
+
+## Native C build intermediates (keep Native/LibretroShim.dll tracked for zero-setup dotnet build)
+Native/*.obj
+Native/*.lib
+Native/*.exp
+Native/*.pdb
+
+## Keep precompiled HLSL shaders tracked (rebuildable via scripts/build.ps1 -RebuildShaders)
+!Shaders/*.ps
+!Native/LibretroShim.dll
+
+## OS / Misc
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+._*

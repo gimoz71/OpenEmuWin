@@ -1,0 +1,1314 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using OpenEmuWin.Models;
+using OpenEmuWin.Services;
+
+namespace OpenEmuWin.Views;
+
+public partial class MainWindow : Window
+{
+    private string _currentNavMode = "all"; // "all", "savestates", "screenshots", "system:<id>", "collection:<id>"
+    private bool _isFullscreen;
+    private bool _isScanning;
+    private CancellationTokenSource? _scanCts;
+    private WindowStyle _prevWindowStyle;
+    private WindowState _prevWindowState;
+    private readonly Dictionary<string, (Border artBox, Grid artGrid, Border playOverlay, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        ZoomSlider.Value = App.Library.Settings.CoverZoom;
+
+        GameCanvas.StopRequested += OnGameStopRequested;
+        GameCanvas.FullscreenToggleRequested += ToggleFullscreen;
+        GameCanvas.OpenControlsRequested += sysId => OpenPreferences("Controls", sysId);
+        App.Library.GameArtUpdated += OnGameArtUpdated;
+        App.Library.GameMetadataUpdated += OnGameMetadataUpdated;
+
+        RebuildSidebar();
+        RefreshCurrentView();
+
+        Loaded += async (_, _) => await RunStartupScanAsync();
+    }
+
+    private void OnGameMetadataUpdated(GameEntry game)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnGameMetadataUpdated(game));
+            return;
+        }
+
+        if (_cardArtMap.TryGetValue(game.Id, out var slot))
+            slot.titleBlock.Text = game.Title;
+    }
+
+    private void OnGameArtUpdated(GameEntry game)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnGameArtUpdated(game));
+            return;
+        }
+
+        if (!_cardArtMap.TryGetValue(game.Id, out var slot))
+            return;
+
+        slot.titleBlock.Text = game.Title;
+        if (!game.HasCoverArt) return;
+
+        var bmp = LoadBitmapSafe(game.CoverArtPath!);
+        if (bmp == null) return;
+
+        double aspect = bmp.PixelHeight > 0 ? (double)bmp.PixelWidth / bmp.PixelHeight : 0.72;
+        var (boxW, boxH) = FitCoverAspect(aspect, slot.slotWidth, slot.slotHeight);
+        slot.artBox.Width = boxW;
+        slot.artBox.Height = boxH;
+
+        slot.artGrid.Background = Brushes.Transparent;
+        slot.artGrid.Children.Clear();
+        var img = new Image
+        {
+            Source = bmp,
+            Stretch = Stretch.Uniform
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        slot.artGrid.Children.Add(img);
+        slot.artGrid.Children.Add(slot.playOverlay);
+    }
+
+    private void BeginScanUi(string status)
+    {
+        _isScanning = true;
+        ScanLibraryBtn.IsEnabled = false;
+        ScanLibraryBtn.Content = "Scansione...";
+        ScanStatusDot.Fill = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+        ScanStatusText.Text = status;
+        ScanDetailText.Text = "";
+        ScanDetailText.Visibility = Visibility.Collapsed;
+        ScanProgressBar.IsIndeterminate = true;
+        ScanProgressBar.Value = 0;
+        ScanProgressBar.Visibility = Visibility.Visible;
+        CancelScanBtn.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateScanUi(string status, string? detail, double? percent, bool indeterminate)
+    {
+        if (!_isScanning) return;
+        ScanStatusText.Text = status;
+        if (!string.IsNullOrWhiteSpace(detail))
+        {
+            ScanDetailText.Text = detail;
+            ScanDetailText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ScanDetailText.Visibility = Visibility.Collapsed;
+        }
+        ScanProgressBar.IsIndeterminate = indeterminate;
+        if (percent.HasValue)
+            ScanProgressBar.Value = Math.Clamp(percent.Value, 0, 100);
+    }
+
+    private void EndScanUi(string finalStatus)
+    {
+        _isScanning = false;
+        ScanLibraryBtn.IsEnabled = true;
+        ScanLibraryBtn.Content = "↻ Scansiona";
+        ScanProgressBar.Visibility = Visibility.Collapsed;
+        ScanProgressBar.IsIndeterminate = false;
+        ScanDetailText.Visibility = Visibility.Collapsed;
+        CancelScanBtn.Visibility = Visibility.Collapsed;
+        ScanStatusDot.Fill = new SolidColorBrush(Color.FromRgb(76, 195, 138));
+        ScanStatusText.Text = finalStatus;
+    }
+
+    public Task RunStartupScanAsync() => RunLibraryScanAsync(App.Library.Settings.ScanOnStartup);
+
+    private async void ScanLibrary_Click(object sender, RoutedEventArgs e) => await RunLibraryScanAsync(true);
+
+    private void CancelScan_Click(object sender, RoutedEventArgs e)
+    {
+        _scanCts?.Cancel();
+        ScanStatusText.Text = "Interruzione...";
+    }
+
+    public async Task RunLibraryScanAsync(bool includeFolderScan)
+    {
+        if (_isScanning) return;
+
+        _scanCts?.Dispose();
+        _scanCts = new CancellationTokenSource();
+        var ct = _scanCts.Token;
+
+        int added = 0;
+        bool canceled = false;
+        string? errorMsg = null;
+
+        BeginScanUi(includeFolderScan ? "Scansione cartelle ROM..." : "Aggiornamento libreria...");
+        try
+        {
+            if (includeFolderScan)
+            {
+                var scanProgress = new Progress<ScanProgress>(p =>
+                {
+                    if (p.IsIndeterminate || p.Total <= 0)
+                    {
+                        UpdateScanUi(p.Phase, p.CurrentItem, null, true);
+                    }
+                    else
+                    {
+                        double pct = (double)p.Done * 100.0 / p.Total;
+                        string addedPart = p.Added > 0 ? $" • +{p.Added}" : "";
+                        UpdateScanUi($"{p.Phase}: {p.Done}/{p.Total}{addedPart}", p.CurrentItem, pct, false);
+                    }
+                });
+
+                added = await Task.Run(() => App.Library.ScanFoldersAsync(scanProgress, ct), ct);
+                if (added > 0)
+                {
+                    RebuildSidebar();
+                    RefreshCurrentView();
+                }
+            }
+
+            if (!ct.IsCancellationRequested)
+            {
+                var titleProgress = new Progress<(int done, int total)>(p =>
+                {
+                    double pct = p.total > 0 ? (double)p.done * 100.0 / p.total : 0;
+                    UpdateScanUi($"Aggiornamento titoli: {p.done}/{p.total}", null, pct, p.total <= 0);
+                });
+                int updatedTitles = await Task.Run(() => App.Library.ResolveMissingTitlesAsync(titleProgress, ct), ct);
+                if (updatedTitles > 0)
+                    RefreshCurrentView();
+            }
+
+            if (!ct.IsCancellationRequested && App.Library.Settings.AutoFetchBoxArt)
+            {
+                var artProgress = new Progress<(int done, int total, int found)>(p =>
+                {
+                    double pct = p.total > 0 ? (double)p.done * 100.0 / p.total : 0;
+                    UpdateScanUi($"Copertine: {p.done}/{p.total} ({p.found} trovate)", null, pct, p.total <= 0);
+                });
+                await Task.Run(() => App.Library.FetchMissingBoxArtAsync(false, artProgress, ct), ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+        catch (Exception ex)
+        {
+            errorMsg = ex.Message;
+        }
+        finally
+        {
+            if (ct.IsCancellationRequested) canceled = true;
+            _scanCts?.Dispose();
+            _scanCts = null;
+
+            string finalStatus;
+            if (errorMsg != null)
+                finalStatus = $"Errore scansione: {errorMsg}";
+            else if (canceled)
+                finalStatus = "Scansione interrotta";
+            else if (added > 0)
+                finalStatus = $"Trovati {added} nuovi giochi • {App.Library.Games.Count} totali";
+            else if (App.Library.Games.Count > 0)
+                finalStatus = $"Libreria pronta • {App.Library.Games.Count} giochi";
+            else
+                finalStatus = "Libreria pronta";
+
+            EndScanUi(finalStatus);
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _scanCts?.Cancel();
+        GameCanvas.StopGame();
+        App.Library.Save();
+        base.OnClosed(e);
+    }
+
+    private void RebuildSidebar()
+    {
+        ConsolesSidebarPanel.Children.Clear();
+
+        foreach (var sys in ConsoleSystem.AllSystems)
+        {
+            if (!App.Library.Settings.EnabledSystems.Contains(sys.Id))
+                continue;
+
+            int count = App.Library.Games.Count(g => g.SystemId == sys.Id);
+
+            var rb = new RadioButton
+            {
+                GroupName = "SidebarNav",
+                Style = (Style)FindResource("SidebarItemStyle"),
+                Tag = $"system:{sys.Id}",
+                IsChecked = _currentNavMode == $"system:{sys.Id}"
+            };
+
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            UIElement iconEl;
+            var iconBmp = sys.LoadIconBitmap();
+            if (iconBmp != null)
+            {
+                var img = new Image
+                {
+                    Source = iconBmp,
+                    Width = 18,
+                    Height = 18,
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                iconEl = img;
+            }
+            else
+            {
+                var badge = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(sys.AccentColor)),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(4, 1, 4, 1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                badge.Child = new TextBlock
+                {
+                    Text = sys.IconGlyph,
+                    FontSize = 9,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.White
+                };
+                iconEl = badge;
+            }
+
+            var nameText = new TextBlock
+            {
+                Text = sys.Name,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            var countText = new TextBlock
+            {
+                Text = count > 0 ? count.ToString() : "",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(135, 142, 156)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 2, 0)
+            };
+
+            Grid.SetColumn(iconEl, 0);
+            Grid.SetColumn(nameText, 1);
+            Grid.SetColumn(countText, 2);
+            row.Children.Add(iconEl);
+            row.Children.Add(nameText);
+            row.Children.Add(countText);
+
+            rb.Content = row;
+            rb.Checked += NavLibraryItem_Checked;
+            ConsolesSidebarPanel.Children.Add(rb);
+        }
+
+        CollectionsSidebarPanel.Children.Clear();
+        foreach (var col in App.Library.Collections)
+        {
+            var rb = new RadioButton
+            {
+                GroupName = "SidebarNav",
+                Style = (Style)FindResource("SidebarItemStyle"),
+                Tag = $"collection:{col.Id}",
+                IsChecked = _currentNavMode == $"collection:{col.Id}"
+            };
+
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            sp.Children.Add(new TextBlock { Text = "★", Foreground = new SolidColorBrush(Color.FromRgb(245, 197, 66)), Width = 22 });
+            sp.Children.Add(new TextBlock { Text = col.Name });
+            rb.Content = sp;
+            rb.Checked += NavLibraryItem_Checked;
+
+            var cm = new ContextMenu();
+            var del = new MenuItem { Header = "Elimina collezione" };
+            del.Click += (_, _) =>
+            {
+                App.Library.RemoveCollection(col);
+                if (_currentNavMode == $"collection:{col.Id}")
+                {
+                    _currentNavMode = "all";
+                    NavAllGames.IsChecked = true;
+                }
+                RebuildSidebar();
+                RefreshCurrentView();
+            };
+            cm.Items.Add(del);
+            rb.ContextMenu = cm;
+
+            CollectionsSidebarPanel.Children.Add(rb);
+        }
+    }
+
+    private void NavLibraryItem_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton rb && rb.Tag is string tag)
+        {
+            _currentNavMode = tag;
+            RefreshCurrentView();
+        }
+    }
+
+    private void RefreshCurrentView()
+    {
+        if (GamesGridScroll == null) return;
+
+        GamesGridScroll.Visibility = Visibility.Collapsed;
+        GamesListView.Visibility = Visibility.Collapsed;
+        SaveStatesScroll.Visibility = Visibility.Collapsed;
+        ScreenshotsScroll.Visibility = Visibility.Collapsed;
+        EmptyStatePanel.Visibility = Visibility.Collapsed;
+
+        string query = SearchBox?.Text?.Trim() ?? "";
+
+        if (_currentNavMode == "savestates")
+        {
+            HeaderTitleText.Text = "Stati Salvati";
+            var items = App.Library.SaveStates
+                .Where(s => string.IsNullOrEmpty(query) ||
+                            s.GameTitle.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                            s.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            HeaderCountText.Text = $"{items.Count} salvataggi";
+
+            if (items.Count == 0)
+            {
+                ShowEmptyState("Nessuno stato salvato", "Premi F5 o usa il pulsante Salva nell'HUD durante una partita.");
+            }
+            else
+            {
+                SaveStatesScroll.Visibility = Visibility.Visible;
+                RenderSaveStates(items);
+            }
+            return;
+        }
+
+        if (_currentNavMode == "screenshots")
+        {
+            HeaderTitleText.Text = "Screenshot";
+            var items = App.Library.Screenshots
+                .Where(s => string.IsNullOrEmpty(query) ||
+                            s.GameTitle.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            HeaderCountText.Text = $"{items.Count} immagini";
+
+            if (items.Count == 0)
+            {
+                ShowEmptyState("Nessuno screenshot", "Premi F12 o usa l'icona fotocamera nell'HUD durante il gioco.");
+            }
+            else
+            {
+                ScreenshotsScroll.Visibility = Visibility.Visible;
+                RenderScreenshots(items);
+            }
+            return;
+        }
+
+        // Games view (All, specific console, or collection)
+        IEnumerable<GameEntry> games = App.Library.Games;
+
+        if (_currentNavMode.StartsWith("system:"))
+        {
+            string sysId = _currentNavMode.Substring("system:".Length);
+            var sys = ConsoleSystem.GetById(sysId);
+            HeaderTitleText.Text = sys?.Name ?? sysId;
+            games = games.Where(g => g.SystemId == sysId);
+        }
+        else if (_currentNavMode.StartsWith("collection:"))
+        {
+            string colId = _currentNavMode.Substring("collection:".Length);
+            var col = App.Library.Collections.FirstOrDefault(c => c.Id == colId);
+            HeaderTitleText.Text = col?.Name ?? "Collezione";
+            games = games.Where(g => g.CollectionIds.Contains(colId));
+        }
+        else
+        {
+            HeaderTitleText.Text = "Tutti i Giochi";
+        }
+
+        if (!string.IsNullOrEmpty(query))
+        {
+            games = games.Where(g =>
+                g.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                g.SystemName.Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var list = games.OrderBy(g => g.Title).ToList();
+        HeaderCountText.Text = list.Count == 1 ? "1 gioco" : $"{list.Count} giochi";
+
+        if (list.Count == 0)
+        {
+            ShowEmptyState("Trascina qui le tue ROM",
+                "Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.\nOpenEmu scarica automaticamente copertine e core.");
+            return;
+        }
+
+        if (ListViewBtn.IsChecked == true)
+        {
+            GamesListView.Visibility = Visibility.Visible;
+            GamesListView.ItemsSource = list;
+        }
+        else
+        {
+            GamesGridScroll.Visibility = Visibility.Visible;
+            RenderGameCards(list);
+        }
+    }
+
+    private void ShowEmptyState(string title, string subtitle)
+    {
+        EmptyTitleText.Text = title;
+        EmptySubText.Text = subtitle;
+        EmptyStatePanel.Visibility = Visibility.Visible;
+    }
+
+    internal static (double slotWidth, double slotHeight) ComputeCoverSlotSize(double zoom, string navMode)
+    {
+        if (navMode.StartsWith("system:", StringComparison.Ordinal))
+        {
+            var sys = ConsoleSystem.GetById(navMode["system:".Length..]);
+            if (sys != null)
+            {
+                if (sys.BoxAspectRatio > 1.15)
+                    return (zoom * 1.32, zoom * 0.98);
+                if (sys.BoxAspectRatio >= 0.90)
+                    return (zoom * 1.05, zoom * 1.05);
+                return (zoom * 0.96, zoom * 1.28);
+            }
+        }
+        return (zoom * 1.16, zoom * 1.18);
+    }
+
+    internal static (double width, double height) FitCoverAspect(double aspect, double slotWidth, double slotHeight)
+    {
+        double clamped = Math.Clamp(aspect, 0.48, 2.15);
+        if (clamped >= slotWidth / slotHeight)
+            return (slotWidth, Math.Max(48, slotWidth / clamped));
+        return (Math.Max(48, slotHeight * clamped), slotHeight);
+    }
+
+    private void RenderGameCards(List<GameEntry> games)
+    {
+        GamesWrapPanel.Children.Clear();
+        _cardArtMap.Clear();
+        var (slotWidth, slotHeight) = ComputeCoverSlotSize(ZoomSlider.Value, _currentNavMode);
+
+        foreach (var game in games)
+        {
+            var card = new Border
+            {
+                Width = slotWidth,
+                Margin = new Thickness(10, 10, 10, 16),
+                Cursor = Cursors.Hand,
+                Background = Brushes.Transparent
+            };
+
+            var stack = new StackPanel();
+
+            var shelfSlot = new Grid
+            {
+                Width = slotWidth,
+                Height = slotHeight
+            };
+
+            var bmp = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!) : null;
+            double aspect = bmp != null && bmp.PixelHeight > 0
+                ? (double)bmp.PixelWidth / bmp.PixelHeight
+                : (ConsoleSystem.GetById(game.SystemId)?.BoxAspectRatio ?? 0.72);
+            var (boxW, boxH) = FitCoverAspect(aspect, slotWidth, slotHeight);
+
+            // Box art container sized to the image's true aspect ratio, anchored to shelf bottom
+            var artBox = new Border
+            {
+                Width = boxW,
+                Height = boxH,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62)),
+                BorderThickness = new Thickness(1),
+                ClipToBounds = true
+            };
+            artBox.Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 14,
+                ShadowDepth = 4,
+                Opacity = 0.55,
+                Color = Colors.Black
+            };
+
+            var artGrid = new Grid();
+
+            if (bmp != null)
+            {
+                var img = new Image
+                {
+                    Source = bmp,
+                    Stretch = Stretch.Uniform
+                };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                artGrid.Children.Add(img);
+            }
+            else
+            {
+                // Sleek OpenEmu-inspired generated cartridge cover when box art isn't available yet
+                var accent = (Color)ColorConverter.ConvertFromString(game.SystemAccent);
+                var grad = new LinearGradientBrush(
+                    Color.FromRgb((byte)(accent.R / 3), (byte)(accent.G / 3), (byte)(accent.B / 3)),
+                    Color.FromRgb(20, 22, 28),
+                    90);
+                artGrid.Background = grad;
+
+                var placeholderStack = new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(12)
+                };
+                var sysPill = new Border
+                {
+                    Background = new SolidColorBrush(accent),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(7, 2, 7, 2),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, 10)
+                };
+                sysPill.Child = new TextBlock
+                {
+                    Text = game.SystemShortName,
+                    FontSize = 10,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.White
+                };
+                placeholderStack.Children.Add(sysPill);
+                placeholderStack.Children.Add(new TextBlock
+                {
+                    Text = game.Title,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(230, 234, 242))
+                });
+                artGrid.Children.Add(placeholderStack);
+            }
+
+            // Hover Play Overlay
+            var playOverlay = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(145, 10, 12, 18)),
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+            var playCircle = new Border
+            {
+                Width = 46,
+                Height = 46,
+                CornerRadius = new CornerRadius(23),
+                Background = new SolidColorBrush(Color.FromArgb(230, 30, 120, 240)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            playCircle.Child = new TextBlock
+            {
+                Text = "▶",
+                FontSize = 18,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(3, 0, 0, 0)
+            };
+            playOverlay.Child = playCircle;
+            artGrid.Children.Add(playOverlay);
+
+            artBox.Child = artGrid;
+            shelfSlot.Children.Add(artBox);
+            stack.Children.Add(shelfSlot);
+
+            // Title below box art
+            var titleBlock = new TextBlock
+            {
+                Text = game.Title,
+                FontSize = 12,
+                FontWeight = FontWeights.Medium,
+                Foreground = new SolidColorBrush(Color.FromRgb(232, 235, 242)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(2, 8, 2, 1)
+            };
+            stack.Children.Add(titleBlock);
+            _cardArtMap[game.Id] = (artBox, artGrid, playOverlay, titleBlock, slotWidth, slotHeight);
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = game.SystemShortName,
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(130, 136, 150)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+
+            card.Child = stack;
+
+            card.MouseEnter += (_, _) =>
+            {
+                playOverlay.Opacity = 1;
+                artBox.BorderBrush = (Brush)FindResource("AccentBlueBrush");
+            };
+            card.MouseLeave += (_, _) =>
+            {
+                playOverlay.Opacity = 0;
+                artBox.BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62));
+            };
+
+            card.MouseLeftButtonDown += async (_, args) =>
+            {
+                if (args.ClickCount == 2)
+                    await LaunchGameAsync(game);
+            };
+
+            card.ContextMenu = BuildGameContextMenu(game);
+            GamesWrapPanel.Children.Add(card);
+        }
+    }
+
+    private ContextMenu BuildGameContextMenu(GameEntry game)
+    {
+        var cm = new ContextMenu();
+
+        var play = new MenuItem { Header = "▶  Gioca", FontWeight = FontWeights.SemiBold };
+        play.Click += async (_, _) => await LaunchGameAsync(game);
+        cm.Items.Add(play);
+
+        cm.Items.Add(new Separator());
+
+        var renameItem = new MenuItem { Header = "Rinomina gioco..." };
+        renameItem.Click += (_, _) => PromptRenameGame(game);
+        cm.Items.Add(renameItem);
+
+        var setArt = new MenuItem { Header = "Imposta copertina personalizzata..." };
+        setArt.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Seleziona immagine copertina",
+                Filter = "Immagini|*.png;*.jpg;*.jpeg;*.webp"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                App.Library.BoxArt.SetCustomBoxArt(game, dlg.FileName);
+                App.Library.Save();
+                RefreshCurrentView();
+            }
+        };
+        cm.Items.Add(setArt);
+
+        var refetchArt = new MenuItem { Header = "Scarica nuovamente copertina" };
+        refetchArt.Click += async (_, _) =>
+        {
+            game.CoverArtPath = null;
+            game.CoverSource = null;
+            var res = await App.Library.BoxArt.FetchBoxArtAsync(game, forceRefresh: true);
+            game.CoverFetchAttempted = true;
+            if (res.LocalPath != null)
+            {
+                game.CoverArtPath = res.LocalPath;
+                game.CoverSource = res.SourceName;
+            }
+            App.Library.Save();
+            RefreshCurrentView();
+        };
+        cm.Items.Add(refetchArt);
+
+        if (App.Library.Collections.Count > 0)
+        {
+            var addToCol = new MenuItem { Header = "Aggiungi a collezione" };
+            foreach (var col in App.Library.Collections)
+            {
+                var sub = new MenuItem { Header = col.Name };
+                sub.Click += (_, _) =>
+                {
+                    if (!game.CollectionIds.Contains(col.Id))
+                    {
+                        game.CollectionIds.Add(col.Id);
+                        App.Library.Save();
+                    }
+                };
+                addToCol.Items.Add(sub);
+            }
+            cm.Items.Add(addToCol);
+        }
+
+        var showExplorer = new MenuItem { Header = "Mostra file ROM in Esplora File" };
+        showExplorer.Click += (_, _) =>
+        {
+            if (File.Exists(game.RomPath))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{game.RomPath}\"") { UseShellExecute = true });
+        };
+        cm.Items.Add(showExplorer);
+
+        cm.Items.Add(new Separator());
+
+        var remove = new MenuItem { Header = "Rimuovi dalla libreria", Foreground = new SolidColorBrush(Color.FromRgb(255, 110, 110)) };
+        remove.Click += (_, _) =>
+        {
+            App.Library.RemoveGame(game);
+            RebuildSidebar();
+            RefreshCurrentView();
+        };
+        cm.Items.Add(remove);
+
+        return cm;
+    }
+
+    private void RenderSaveStates(List<SaveStateEntry> states)
+    {
+        SaveStatesWrapPanel.Children.Clear();
+        foreach (var state in states)
+        {
+            var card = new Border
+            {
+                Width = 220,
+                Margin = new Thickness(10),
+                Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Cursor = Cursors.Hand,
+                Padding = new Thickness(8)
+            };
+
+            var stack = new StackPanel();
+            var thumbBorder = new Border
+            {
+                Height = 135,
+                CornerRadius = new CornerRadius(5),
+                Background = Brushes.Black,
+                ClipToBounds = true
+            };
+            if (!string.IsNullOrEmpty(state.ThumbnailPath) && File.Exists(state.ThumbnailPath))
+            {
+                thumbBorder.Child = new Image
+                {
+                    Source = LoadBitmapSafe(state.ThumbnailPath),
+                    Stretch = Stretch.UniformToFill
+                };
+            }
+            stack.Children.Add(thumbBorder);
+            stack.Children.Add(new TextBlock
+            {
+                Text = state.GameTitle,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 8, 0, 2)
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"{state.Name}  •  {state.CreatedAtDisplay}",
+                FontSize = 11,
+                Foreground = (Brush)FindResource("TextSecondaryBrush")
+            });
+
+            card.Child = stack;
+
+            card.MouseLeftButtonDown += async (_, args) =>
+            {
+                if (args.ClickCount == 2)
+                {
+                    var game = App.Library.Games.FirstOrDefault(g => g.Id == state.GameId);
+                    if (game != null)
+                        await LaunchGameAsync(game, state.StatePath);
+                }
+            };
+
+            var cm = new ContextMenu();
+            var loadItem = new MenuItem { Header = "▶  Riprendi da questo stato" };
+            loadItem.Click += async (_, _) =>
+            {
+                var game = App.Library.Games.FirstOrDefault(g => g.Id == state.GameId);
+                if (game != null) await LaunchGameAsync(game, state.StatePath);
+            };
+            var delItem = new MenuItem { Header = "Elimina stato" };
+            delItem.Click += (_, _) =>
+            {
+                App.Library.RemoveSaveState(state);
+                RefreshCurrentView();
+            };
+            cm.Items.Add(loadItem);
+            cm.Items.Add(delItem);
+            card.ContextMenu = cm;
+
+            SaveStatesWrapPanel.Children.Add(card);
+        }
+    }
+
+    private void RenderScreenshots(List<ScreenshotEntry> shots)
+    {
+        ScreenshotsWrapPanel.Children.Clear();
+        foreach (var shot in shots)
+        {
+            if (!File.Exists(shot.ImagePath)) continue;
+
+            var card = new Border
+            {
+                Width = 230,
+                Margin = new Thickness(10),
+                Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Cursor = Cursors.Hand,
+                Padding = new Thickness(8)
+            };
+
+            var stack = new StackPanel();
+            var imgBorder = new Border
+            {
+                Height = 140,
+                CornerRadius = new CornerRadius(5),
+                Background = Brushes.Black,
+                ClipToBounds = true
+            };
+            imgBorder.Child = new Image
+            {
+                Source = LoadBitmapSafe(shot.ImagePath),
+                Stretch = Stretch.UniformToFill
+            };
+            stack.Children.Add(imgBorder);
+            stack.Children.Add(new TextBlock
+            {
+                Text = shot.GameTitle,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12,
+                Margin = new Thickness(0, 7, 0, 1),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = shot.CreatedAtDisplay,
+                FontSize = 11,
+                Foreground = (Brush)FindResource("TextSecondaryBrush")
+            });
+
+            card.Child = stack;
+            card.MouseLeftButtonDown += (_, args) =>
+            {
+                if (args.ClickCount == 2)
+                    Process.Start(new ProcessStartInfo(shot.ImagePath) { UseShellExecute = true });
+            };
+            ScreenshotsWrapPanel.Children.Add(card);
+        }
+    }
+
+    private async Task LaunchGameAsync(GameEntry game, string? initialSaveStatePath = null)
+    {
+        var system = ConsoleSystem.GetById(game.SystemId);
+        if (system == null) return;
+
+        if (!File.Exists(game.RomPath))
+        {
+            MessageBox.Show(this, $"File ROM non trovato:\n{game.RomPath}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        string coreDll;
+        if (system.UnsupportedReason != null)
+        {
+            MessageBox.Show(this, system.UnsupportedReason, "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var missingBios = system.RequiredBios
+            .Where(b => !File.Exists(Path.Combine(App.Library.SystemBiosDir, b))).ToList();
+        if (missingBios.Count > 0)
+        {
+            var ans = MessageBox.Show(this,
+                $"{system.Name} richiede questi file BIOS, non trovati:\n\n  {string.Join("\n  ", missingBios)}\n\n" +
+                $"Copiali nella cartella BIOS (devono avere esattamente questo nome).\nVuoi aprire la cartella ora?",
+                "BIOS mancante", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (ans == MessageBoxResult.Yes)
+                Process.Start(new ProcessStartInfo("explorer.exe", App.Library.SystemBiosDir) { UseShellExecute = true });
+            return;
+        }
+
+        var activeCore = system.GetEffectiveCore(App.Library.Settings);
+
+        try
+        {
+            if (!App.Cores.IsCoreInstalled(activeCore))
+            {
+                LoadingOverlay.Visibility = Visibility.Visible;
+                LoadingTitleText.Text = $"Download core {activeCore.Name}";
+                LoadingSubText.Text = $"Primo avvio di {system.Name}: scaricamento automatico...";
+                LoadingProgress.Value = 5;
+
+                var progress = new Progress<(double pct, string msg)>(p =>
+                {
+                    LoadingProgress.Value = p.pct;
+                    LoadingSubText.Text = p.msg;
+                });
+                coreDll = await App.Cores.EnsureCoreInstalledAsync(activeCore, progress);
+            }
+            else
+            {
+                coreDll = App.Cores.GetCoreDllPath(activeCore);
+            }
+
+            if (!App.Cores.AreCoreAssetsInstalled(system, App.Library.SystemBiosDir))
+            {
+                LoadingOverlay.Visibility = Visibility.Visible;
+                LoadingTitleText.Text = $"Risorse di sistema {system.Name}";
+                LoadingSubText.Text = "Scaricamento file di sistema necessari...";
+                LoadingProgress.Value = 5;
+
+                var assetProgress = new Progress<(double pct, string msg)>(p =>
+                {
+                    LoadingProgress.Value = p.pct;
+                    LoadingSubText.Text = p.msg;
+                });
+                await App.Cores.EnsureCoreAssetsInstalledAsync(system, App.Library.SystemBiosDir, assetProgress);
+            }
+        }
+        catch (Exception ex)
+        {
+            LoadingOverlay.Visibility = Visibility.Collapsed;
+            MessageBox.Show(this, $"Impossibile scaricare il core {activeCore.Name}:\n{ex.Message}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        finally
+        {
+            LoadingOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        try
+        {
+            LoadingOverlay.Visibility = Visibility.Visible;
+            LoadingTitleText.Text = $"Avvio di {game.Title}";
+            LoadingSubText.Text = $"Caricamento con {activeCore.Name}...";
+            LoadingProgress.IsIndeterminate = true;
+
+            await GameCanvas.StartGameAsync(game, system, coreDll, initialSaveStatePath, activeCore.CoreOptions);
+
+            LibraryShell.Visibility = Visibility.Collapsed;
+            GameCanvas.Visibility = Visibility.Visible;
+            Title = $"{game.Title} — OpenEmu";
+            GameCanvas.RestoreFocus();
+        }
+        catch (Exception ex)
+        {
+            GameCanvas.StopGame();
+            GameCanvas.Visibility = Visibility.Collapsed;
+            LibraryShell.Visibility = Visibility.Visible;
+            Title = "OpenEmu";
+            string extraHint = system.Id == "arcade"
+                ? $"\n\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile con {activeCore.Name} e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
+                : "";
+            MessageBox.Show(this, $"Errore durante l'avvio di {game.Title}:\n{ex.Message}{extraHint}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            LoadingProgress.IsIndeterminate = false;
+            LoadingOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnGameStopRequested()
+    {
+        if (_isFullscreen) ToggleFullscreen();
+        GameCanvas.Visibility = Visibility.Collapsed;
+        LibraryShell.Visibility = Visibility.Visible;
+        Title = "OpenEmu";
+        RefreshCurrentView();
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullscreen)
+        {
+            _prevWindowStyle = WindowStyle;
+            _prevWindowState = WindowState;
+            WindowStyle = WindowStyle.None;
+            WindowState = WindowState.Maximized;
+            _isFullscreen = true;
+        }
+        else
+        {
+            WindowStyle = _prevWindowStyle;
+            WindowState = _prevWindowState;
+            _isFullscreen = false;
+        }
+    }
+
+    private async void AddRoms_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Importa ROM in OpenEmu",
+            Multiselect = true,
+            Filter = "Tutte le ROM supportate|*.nes;*.sfc;*.smc;*.gba;*.gb;*.gbc;*.md;*.gen;*.smd;*.sms;*.gg;*.nds;*.cue;*.chd;*.pbp;*.m3u;*.img;*.ccd;*.a26;*.int;*.col;*.cv;*.vec;*.gam;*.z64;*.n64;*.v64;*.iso;*.cso;*.zip;*.7z|Tutti i file|*.*"
+        };
+
+        if (dlg.ShowDialog() == true)
+        {
+            await ImportAndRefreshAsync(dlg.FileNames);
+        }
+    }
+
+    private async Task ImportAndRefreshAsync(string[] files)
+    {
+        string? forcedSystem = _currentNavMode.StartsWith("system:")
+            ? _currentNavMode.Substring("system:".Length)
+            : null;
+
+        bool manageUi = !_isScanning;
+        CancellationTokenSource? localCts = null;
+        if (manageUi)
+        {
+            _scanCts?.Dispose();
+            localCts = new CancellationTokenSource();
+            _scanCts = localCts;
+            BeginScanUi("Importazione ROM...");
+        }
+
+        var importProgress = new Progress<ScanProgress>(p =>
+        {
+            if (!manageUi) return;
+            if (p.IsIndeterminate || p.Total <= 0)
+                UpdateScanUi(p.Phase, p.CurrentItem, null, true);
+            else
+                UpdateScanUi($"Importazione: {p.Done}/{p.Total}", p.CurrentItem, (double)p.Done * 100.0 / p.Total, false);
+        });
+
+        List<GameEntry> added = new();
+        var ct = localCts?.Token ?? CancellationToken.None;
+        try
+        {
+            added = await Task.Run(() => App.Library.ImportFilesAsync(files, forcedSystem, false, importProgress, ct));
+            RebuildSidebar();
+            RefreshCurrentView();
+
+            if (added.Count > 0)
+            {
+                _ = Task.Delay(2600).ContinueWith(_ => Dispatcher.BeginInvoke(RefreshCurrentView));
+            }
+        }
+        finally
+        {
+            if (manageUi)
+            {
+                if (ReferenceEquals(_scanCts, localCts))
+                    _scanCts = null;
+                localCts?.Dispose();
+
+                string msg = ct.IsCancellationRequested
+                    ? "Importazione interrotta"
+                    : (added.Count > 0
+                        ? $"Importati {added.Count} giochi • {App.Library.Games.Count} totali"
+                        : "Nessuna nuova ROM trovata");
+                EndScanUi(msg);
+            }
+        }
+    }
+
+    private void Window_PreviewDragEnter(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) && GameCanvas.Visibility != Visibility.Visible)
+        {
+            DragOverlay.Visibility = Visibility.Visible;
+            e.Effects = DragDropEffects.Copy;
+        }
+    }
+
+    private void Window_PreviewDragLeave(object sender, DragEventArgs e)
+    {
+        DragOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private async void Window_Drop(object sender, DragEventArgs e)
+    {
+        DragOverlay.Visibility = Visibility.Collapsed;
+        if (GameCanvas.Visibility == Visibility.Visible) return;
+
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+            if (files != null && files.Length > 0)
+                await ImportAndRefreshAsync(files);
+        }
+    }
+
+    private void OpenPreferences_Click(object sender, RoutedEventArgs e)
+    {
+        string? sysId = _currentNavMode.StartsWith("system:")
+            ? _currentNavMode.Substring("system:".Length)
+            : null;
+        OpenPreferences(null, sysId);
+    }
+
+    private void OpenPreferences(string? tab = null, string? controlsSystemId = null)
+    {
+        var pref = new PreferencesWindow(tab, controlsSystemId) { Owner = this };
+        pref.SettingsUpdated += () =>
+        {
+            RebuildSidebar();
+            RefreshCurrentView();
+            GameCanvas.RefreshInputProfile();
+            GameCanvas.RefreshVideoFilter();
+        };
+        pref.ShowDialog();
+        if (GameCanvas.Visibility == Visibility.Visible)
+            GameCanvas.RestoreFocus();
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        GameCanvas.ClearInputState();
+        base.OnDeactivated(e);
+    }
+
+    private void AddCollection_Click(object sender, RoutedEventArgs e)
+    {
+        // Minimal clean prompt window in OpenEmu dark style
+        var prompt = new Window
+        {
+            Title = "Nuova Collezione",
+            Width = 340,
+            Height = 145,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (Brush)FindResource("BgWindowBrush")
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = "Nome della collezione:", Margin = new Thickness(0, 0, 0, 8), FontSize = 12.5 });
+        var tb = new TextBox { Style = (Style)FindResource("SearchBoxStyle"), Height = 30 };
+        panel.Children.Add(tb);
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var ok = new Button { Content = "Crea", Style = (Style)FindResource("AccentButtonStyle"), IsDefault = true };
+        ok.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(tb.Text))
+            {
+                App.Library.AddCollection(tb.Text);
+                RebuildSidebar();
+                prompt.Close();
+            }
+        };
+        btns.Children.Add(ok);
+        panel.Children.Add(btns);
+        prompt.Content = panel;
+        tb.Focus();
+        prompt.ShowDialog();
+    }
+
+    private void PromptRenameGame(GameEntry game)
+    {
+        var prompt = new Window
+        {
+            Title = "Rinomina Gioco",
+            Width = 380,
+            Height = 150,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (Brush)FindResource("BgWindowBrush")
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = "Titolo visualizzato:", Margin = new Thickness(0, 0, 0, 8), FontSize = 12.5 });
+        var tb = new TextBox { Style = (Style)FindResource("SearchBoxStyle"), Height = 32, Text = game.Title };
+        tb.SelectAll();
+        panel.Children.Add(tb);
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var ok = new Button { Content = "Salva", Style = (Style)FindResource("AccentButtonStyle"), IsDefault = true };
+        ok.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(tb.Text))
+            {
+                game.Title = tb.Text.Trim();
+                game.HasCanonicalTitle = true;
+                App.Library.Save();
+                OnGameMetadataUpdated(game);
+                prompt.Close();
+            }
+        };
+        btns.Children.Add(ok);
+        panel.Children.Add(btns);
+        prompt.Content = panel;
+        tb.Focus();
+        prompt.ShowDialog();
+    }
+
+    private void ViewMode_Changed(object sender, RoutedEventArgs e) => RefreshCurrentView();
+
+    private void ZoomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (App.Library == null) return;
+        App.Library.Settings.CoverZoom = e.NewValue;
+        RefreshCurrentView();
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        RefreshCurrentView();
+    }
+
+    private async void GamesListView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (GamesListView.SelectedItem is GameEntry game)
+            await LaunchGameAsync(game);
+    }
+
+    private static BitmapImage? LoadBitmapSafe(string path)
+    {
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

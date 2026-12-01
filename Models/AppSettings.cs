@@ -1,0 +1,121 @@
+﻿using System.Collections.Generic;
+using System.Windows.Input;
+
+namespace OpenEmuWin.Models;
+
+/// <summary>
+/// RetroPad logical button IDs matching libretro.h RETRO_DEVICE_ID_JOYPAD_*
+/// </summary>
+public enum RetroButton : uint
+{
+    B = 0,
+    Y = 1,
+    Select = 2,
+    Start = 3,
+    Up = 4,
+    Down = 5,
+    Left = 6,
+    Right = 7,
+    A = 8,
+    X = 9,
+    L = 10,
+    R = 11,
+    L2 = 12,
+    R2 = 13,
+    L3 = 14,
+    R3 = 15
+}
+
+public class InputMappingProfile
+{
+    public Dictionary<RetroButton, Key> KeyboardMap { get; set; } = DefaultKeyboardMap();
+    public Dictionary<RetroButton, string> GamepadMap { get; set; } = DefaultGamepadMap();
+
+    public static Dictionary<RetroButton, Key> DefaultKeyboardMap() => new()
+    {
+        [RetroButton.Up] = Key.Up,
+        [RetroButton.Down] = Key.Down,
+        [RetroButton.Left] = Key.Left,
+        [RetroButton.Right] = Key.Right,
+        [RetroButton.A] = Key.X,
+        [RetroButton.B] = Key.Z,
+        [RetroButton.X] = Key.S,
+        [RetroButton.Y] = Key.A,
+        [RetroButton.L] = Key.Q,
+        [RetroButton.R] = Key.W,
+        [RetroButton.L2] = Key.D1,
+        [RetroButton.R2] = Key.D2,
+        [RetroButton.Start] = Key.Enter,
+        [RetroButton.Select] = Key.RightShift,
+    };
+
+    public static Dictionary<RetroButton, string> DefaultGamepadMap() => new()
+    {
+        [RetroButton.Up] = "AxisY-",
+        [RetroButton.Down] = "AxisY+",
+        [RetroButton.Left] = "AxisX-",
+        [RetroButton.Right] = "AxisX+",
+        [RetroButton.B] = "Btn0",
+        [RetroButton.A] = "Btn1",
+        [RetroButton.Y] = "Btn2",
+        [RetroButton.X] = "Btn3",
+        [RetroButton.L] = "Btn4",
+        [RetroButton.R] = "Btn5",
+        [RetroButton.L2] = "Btn6",
+        [RetroButton.R2] = "Btn7",
+        [RetroButton.Select] = "Btn8",
+        [RetroButton.Start] = "Btn9",
+    };
+}
+
+public class AppSettings
+{
+    public List<string> EnabledSystems { get; set; } = new()
+    {
+        "nes", "snes", "gba", "gb", "genesis", "sms", "nds", "psx", "arcade"
+    };
+
+    public List<string> RomFolders { get; set; } = new();
+    public bool ScanOnStartup { get; set; } = true;
+    public List<string> RemovedRomPaths { get; set; } = new();
+    public Dictionary<string, string> SelectedCores { get; set; } = new();
+
+    public VideoFilterMode VideoFilter { get; set; } = VideoFilterMode.CrtScanlines;
+    public Dictionary<string, VideoFilterMode> SystemVideoFilters { get; set; } = new();
+    public VectorDisplayStyle VectorStyle { get; set; } = VectorDisplayStyle.VectorCrtP4;
+    public bool MaintainAspectRatio { get; set; } = true;
+    public bool IntegerScaling { get; set; } = false;
+    public bool AutoSaveOnExit { get; set; } = true;
+    public bool AutoFetchBoxArt { get; set; } = true;
+    public double Volume { get; set; } = 0.85;
+    public double CoverZoom { get; set; } = 165.0;
+    public Dictionary<string, InputMappingProfile> SystemControls { get; set; } = new();
+
+    public VideoFilterMode GetVideoFilterFor(ConsoleSystem? system)
+    {
+        if (system == null) return VideoFilter;
+        if (SystemVideoFilters != null && SystemVideoFilters.TryGetValue(system.Id, out var mode))
+            return mode;
+        return system.DefaultVideoFilter;
+    }
+
+    public void SetVideoFilterFor(string systemId, VideoFilterMode mode)
+    {
+        SystemVideoFilters ??= new();
+        SystemVideoFilters[systemId] = mode;
+    }
+
+    public InputMappingProfile GetControlsFor(string systemId)
+    {
+        if (!SystemControls.TryGetValue(systemId, out var profile))
+        {
+            profile = new InputMappingProfile();
+            SystemControls[systemId] = profile;
+        }
+        if (profile.KeyboardMap == null || profile.KeyboardMap.Count == 0)
+            profile.KeyboardMap = InputMappingProfile.DefaultKeyboardMap();
+        if (profile.GamepadMap == null || profile.GamepadMap.Count == 0)
+            profile.GamepadMap = InputMappingProfile.DefaultGamepadMap();
+        return profile;
+    }
+}

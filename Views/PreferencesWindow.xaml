@@ -1,0 +1,280 @@
+<Window x:Class="OpenEmuWin.Views.PreferencesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:OpenEmuWin.Controls"
+        Title="Preferenze — OpenEmu"
+        Icon="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico"
+        Width="740" Height="680"
+        MinWidth="680" MinHeight="600"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgWindowBrush}"
+        ResizeMode="CanResizeWithGrip">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="66"/>
+            <RowDefinition Height="1"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- OpenEmu-style Top Icon Tab Bar -->
+        <Border Grid.Row="0" Background="{StaticResource ToolbarBrush}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <RadioButton x:Name="TabLibraryBtn" GroupName="PrefTabs" IsChecked="True" Margin="8,0" Checked="TabChanged" Cursor="Hand">
+                    <RadioButton.Template>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="📚" FontSize="19" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Libreria" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </RadioButton.Template>
+                </RadioButton>
+
+                <RadioButton x:Name="TabGameplayBtn" GroupName="PrefTabs" Margin="8,0" Checked="TabChanged" Cursor="Hand">
+                    <RadioButton.Template>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="🖥" FontSize="19" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Gioco" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </RadioButton.Template>
+                </RadioButton>
+
+                <RadioButton x:Name="TabControlsBtn" GroupName="PrefTabs" Margin="8,0" Checked="TabChanged" Cursor="Hand">
+                    <RadioButton.Template>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="🎮" FontSize="19" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Controlli" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </RadioButton.Template>
+                </RadioButton>
+
+                <RadioButton x:Name="TabCoresBtn" GroupName="PrefTabs" Margin="8,0" Checked="TabChanged" Cursor="Hand">
+                    <RadioButton.Template>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="⚙" FontSize="19" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Core" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </RadioButton.Template>
+                </RadioButton>
+            </StackPanel>
+        </Border>
+
+        <Rectangle Grid.Row="1" Fill="{StaticResource BorderHairlineBrush}"/>
+
+        <!-- Tab Contents -->
+        <Grid Grid.Row="2" Margin="20">
+            <!-- 1. LIBRARY TAB -->
+            <Grid x:Name="PanelLibrary" Visibility="Visible">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,14">
+                    <TextBlock Text="Console visibili nella barra laterale" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="Attiva o nascondi le console come in OpenEmu per mantenere la libreria ordinata."
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                </StackPanel>
+
+                <Border Grid.Row="1" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <UniformGrid x:Name="SystemsToggleGrid" Columns="2"/>
+                    </ScrollViewer>
+                </Border>
+
+                <StackPanel Grid.Row="2" Margin="0,14,0,0">
+                    <TextBlock Text="Cartelle ROM (scansionate con tutte le sottocartelle)" FontSize="13" FontWeight="SemiBold"/>
+                    <ListBox x:Name="RomFoldersList" Height="78" Margin="0,6,0,6" Background="#1A1C20"
+                             BorderBrush="#2C2F37" Foreground="{StaticResource TextPrimaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Click="AddRomFolder_Click"/>
+                        <Button Content="Rimuovi" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="RemoveRomFolder_Click"/>
+                        <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="ScanNow_Click"/>
+                        <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="FetchMissingArt_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF" Margin="0,0,0,6" Visibility="Collapsed"/>
+                    <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona le cartelle ROM all'avvio"
+                              Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
+                              Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
+                    <CheckBox x:Name="AutoBoxArtCheck" Content="Scarica automaticamente le copertine ufficiali quando importi una ROM"
+                              Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Click="OpenLibraryFolder_Click"/>
+                        <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="OpenBiosFolder_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+
+            <!-- 2. GAMEPLAY TAB -->
+            <StackPanel x:Name="PanelGameplay" Visibility="Collapsed">
+                <TextBlock Text="Aspetto Video &amp; Shader" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,12"/>
+
+                <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="12.5"/>
+                            <ComboBox x:Name="GameplaySystemCombo" Grid.Column="1" SelectionChanged="GameplaySystemCombo_SelectionChanged"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Filtro video:" VerticalAlignment="Center" FontSize="12.5"/>
+                            <ComboBox x:Name="FilterCombo" Grid.Column="1" SelectionChanged="FilterCombo_SelectionChanged"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="GameplayFilterHintText" FontSize="11.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                            <Button Grid.Column="1" Content="Ripristina predefiniti"
+                                    Style="{StaticResource ToolbarButtonStyle}" Padding="10,4"
+                                    Click="ResetVideoFilters_Click"/>
+                        </Grid>
+
+                        <CheckBox x:Name="AspectRatioCheck" Content="Mantieni proporzioni originali della console"
+                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,4"
+                                  Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                        <CheckBox x:Name="AutoSaveCheck" Content="Salva automaticamente la memoria batteria (SRAM) alla chiusura del gioco"
+                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
+                                  Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Emulazione Arcade (MAME)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
+
+                <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Core Arcade / MAME attivo:" VerticalAlignment="Center" FontSize="12.5"/>
+                            <ComboBox x:Name="ArcadeCoreCombo" Grid.Column="1" Margin="0,0,10,0"
+                                      SelectionChanged="ArcadeCoreCombo_SelectionChanged"/>
+                            <Button x:Name="ArcadeCoreInstallBtn" Grid.Column="2" Content="Installa"
+                                    Style="{StaticResource AccentButtonStyle}" Padding="12,5"
+                                    Click="ArcadeCoreInstall_Click"/>
+                        </Grid>
+
+                        <TextBlock x:Name="ArcadeCoreDescText" Text="" FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+                        <ProgressBar x:Name="ArcadeCoreProgress" Height="5" Margin="0,0,0,8" Visibility="Collapsed"
+                                     Foreground="{StaticResource AccentBlueBrush}" Background="#252830" BorderThickness="0"/>
+
+                        <TextBlock Text="Coin = Select • Start = Start 1P • Eventuali file BIOS arcade (es. neogeo.zip) vanno nella cartella delle ROM o in BIOS."
+                                   FontSize="11" Foreground="#8E939E" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- 3. CONTROLS TAB -->
+            <Grid x:Name="PanelControls" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
+                    <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                    <ComboBox x:Name="ControlsSystemCombo" Width="240" SelectionChanged="ControlsSystemCombo_SelectionChanged"/>
+                    <TextBlock Text="Dispositivo:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="20,0,10,0"/>
+                    <ComboBox x:Name="ControlsDeviceCombo" Width="215" SelectionChanged="ControlsDeviceCombo_SelectionChanged">
+                        <ComboBoxItem Content="Tastiera" Tag="Keyboard"/>
+                        <ComboBoxItem Content="Gamepad / Joystick USB" Tag="Gamepad"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <controls:ControllerDiagramControl x:Name="ControllerDiagram" Grid.Row="1"/>
+            </Grid>
+
+            <!-- 4. CORES TAB -->
+            <Grid x:Name="PanelCores" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                    <TextBlock Text="Core di Emulazione (Libretro Windows x64)" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="I core vengono scaricati automaticamente quando avvii un gioco, oppure puoi installarli qui."
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                </StackPanel>
+
+                <Border Grid.Row="1" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="CoresListPanel"/>
+                    </ScrollViewer>
+                </Border>
+
+                <StackPanel Grid.Row="2" Margin="0,10,0,0">
+                    <TextBlock x:Name="CoreDownloadStatusText" Text="" FontSize="12" Foreground="#409CFF"/>
+                    <ProgressBar x:Name="CoreDownloadProgress" Height="6" Margin="0,4,0,0" Visibility="Collapsed"
+                                 Foreground="{StaticResource AccentBlueBrush}" Background="#252830" BorderThickness="0"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

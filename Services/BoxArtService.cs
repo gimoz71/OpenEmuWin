@@ -1,0 +1,933 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using OpenEmuWin.Models;
+
+namespace OpenEmuWin.Services;
+
+public record BoxArtFetchResult(string? LocalPath, string? SourceName, string? ResolvedTitle = null);
+
+/// <summary>
+/// 5-layer redundant box art & artwork fetcher:
+///   1. GitHub libretro-thumbnails (Named_Boxarts) matched via No-Intro DAT CRC32 + OpenVGDB + fuzzy index
+///   2. OpenVGDB releaseCoverFront (with legacy TGDB CDN URL rewrite)
+///   3. Console-specific sources: Arcade Italia API (Arcade), GameTDB (NDS), Embedded ICON0.PNG (PSP)
+///   4. GitHub libretro-thumbnails fallback folders (Named_Titles -> Named_Snaps)
+///   5. Wikipedia REST PageImage API
+/// </summary>
+public class BoxArtService
+{
+    private static readonly HttpClient _http = new(new HttpClientHandler
+    {
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(15)
+    };
+
+    private readonly string _boxArtDir;
+    private readonly string _cacheDir;
+    private readonly string _treesDir;
+
+    public OpenVgdbService OpenVgdb { get; }
+    public RomIdentifierService RomIdentifier { get; }
+
+    private sealed class RepoIndex
+    {
+        public List<(string Folder, string FileName, string NormTitle, string RawBase)> Entries { get; } = new();
+    }
+
+    private readonly ConcurrentDictionary<string, RepoIndex> _repoIndices = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _repoLocks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (string? ShortTitle, string? FullTitle, string? ImageUrl)> _arcadeCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _arcadeItaliaLock = new(1, 1);
+    private bool _githubApiRateLimited;
+
+    public BoxArtService(string baseDataDir)
+    {
+        _boxArtDir = Path.Combine(baseDataDir, "BoxArt");
+        _cacheDir = Path.Combine(baseDataDir, "Cache");
+        _treesDir = Path.Combine(_cacheDir, "trees");
+        Directory.CreateDirectory(_boxArtDir);
+        Directory.CreateDirectory(_cacheDir);
+        Directory.CreateDirectory(_treesDir);
+
+        if (!_http.DefaultRequestHeaders.UserAgent.ToString().Contains("OpenEmuWin"))
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("OpenEmuWin/1.0 (+https://github.com/OpenEmu)");
+
+        OpenVgdb = new OpenVgdbService(_cacheDir, _http);
+        RomIdentifier = new RomIdentifierService(_cacheDir, _http);
+    }
+
+    /// <summary>Pre-warms OpenVGDB, No-Intro DATs, and GitHub tree caches once per console.</summary>
+    public async Task WarmUpCachesForSystemsAsync(IEnumerable<ConsoleSystem> systems, CancellationToken ct = default)
+    {
+        var list = systems.DistinctBy(s => s.Id).ToList();
+        var tasks = new List<Task>
+        {
+            OpenVgdb.EnsureInitializedAsync(ct)
+        };
+        foreach (var sys in list)
+        {
+            tasks.Add(RomIdentifier.EnsureDatLoadedAsync(sys, ct));
+            foreach (var repo in sys.ThumbnailRepos)
+                tasks.Add(GetOrLoadRepoIndexAsync(repo, ct));
+        }
+        await Task.WhenAll(tasks);
+    }
+
+    /// <summary>
+    /// Resolves a clean human-readable display title for a ROM using OpenVGDB, No-Intro DATs,
+    /// PSP PARAM.SFO, Arcade Italia, and smart filename normalization.
+    /// </summary>
+    public async Task<string?> ResolveCanonicalTitleAsync(GameEntry game, CancellationToken ct = default)
+    {
+        var system = ConsoleSystem.GetById(game.SystemId);
+        if (system == null) return null;
+
+        var identity = await RomIdentifier.IdentifyAsync(game, system, ct);
+        string rawFileBase = Path.GetFileNameWithoutExtension(game.RomPath);
+
+        if (system.Id == "arcade")
+        {
+            var arcInfo = await QueryArcadeItaliaInfoAsync(rawFileBase, ct);
+            string? arcTitle = !string.IsNullOrWhiteSpace(arcInfo.ShortTitle)
+                ? arcInfo.ShortTitle
+                : (!string.IsNullOrWhiteSpace(arcInfo.FullTitle) ? StripTags(arcInfo.FullTitle) : null);
+            if (!string.IsNullOrWhiteSpace(arcTitle))
+                return FormatDisplayTitle(arcTitle);
+        }
+
+        if (system.Id == "psp" && !string.IsNullOrWhiteSpace(identity.EmbeddedTitle))
+            return FormatDisplayTitle(identity.EmbeddedTitle);
+
+        var initialCandidates = BuildSearchCandidates(game.Title, rawFileBase, identity.NoIntroName, identity.EmbeddedTitle);
+        var vgdb = await OpenVgdb.LookupAsync(system, identity.Crc32Candidates, identity.Serial, initialCandidates, ct);
+
+        if (!string.IsNullOrWhiteSpace(vgdb?.CanonicalTitle))
+            return FormatDisplayTitle(vgdb.CanonicalTitle);
+
+        if (!string.IsNullOrWhiteSpace(identity.NoIntroName))
+            return FormatDisplayTitle(identity.NoIntroName);
+
+        return FormatDisplayTitle(rawFileBase);
+    }
+
+    public async Task<BoxArtFetchResult> FetchBoxArtAsync(GameEntry game, bool forceRefresh = false, CancellationToken ct = default)
+    {
+        var system = ConsoleSystem.GetById(game.SystemId);
+        if (system == null)
+            return new BoxArtFetchResult(null, null);
+
+        if (!forceRefresh && !string.IsNullOrEmpty(game.CoverArtPath) && File.Exists(game.CoverArtPath))
+            return new BoxArtFetchResult(game.CoverArtPath, game.CoverSource);
+
+        if (forceRefresh)
+            DeleteExistingCovers(game.Id);
+
+        // Step 0: Identify ROM via CRC32 / No-Intro DAT / Header / OpenVGDB
+        var identity = await RomIdentifier.IdentifyAsync(game, system, ct);
+        string rawFileBase = Path.GetFileNameWithoutExtension(game.RomPath);
+
+        var initialCandidates = BuildSearchCandidates(
+            game.Title,
+            rawFileBase,
+            identity.NoIntroName,
+            identity.EmbeddedTitle);
+
+        var vgdb = await OpenVgdb.LookupAsync(system, identity.Crc32Candidates, identity.Serial, initialCandidates, ct);
+
+        string? resolvedTitle =
+            !string.IsNullOrWhiteSpace(identity.EmbeddedTitle) ? FormatDisplayTitle(identity.EmbeddedTitle) :
+            !string.IsNullOrWhiteSpace(vgdb?.CanonicalTitle) ? FormatDisplayTitle(vgdb.CanonicalTitle) :
+            !string.IsNullOrWhiteSpace(identity.NoIntroName) ? FormatDisplayTitle(identity.NoIntroName) :
+            null;
+
+        var allTitles = BuildSearchCandidates(
+            identity.NoIntroName,
+            vgdb?.CanonicalTitle,
+            identity.EmbeddedTitle,
+            game.Title,
+            rawFileBase);
+
+        // Arcade uses Arcade Italia first (MAME shortname -> flyer/cabinet/title + canonical title)
+        if (system.Id == "arcade")
+        {
+            var arcadeRes = await TryFetchArcadeItaliaAsync(game, rawFileBase, allTitles, ct);
+            if (arcadeRes.LocalPath != null)
+                return arcadeRes;
+
+            var ghArcade = await TryFetchFromGitHubReposAsync(game, system, allTitles, new[] { "Named_Boxarts", "Named_Titles", "Named_Snaps" }, ct);
+            if (ghArcade.LocalPath != null)
+                return ghArcade with { ResolvedTitle = ghArcade.ResolvedTitle ?? resolvedTitle };
+        }
+
+        // Source 1: GitHub libretro-thumbnails (Named_Boxarts)
+        var ghBox = await TryFetchFromGitHubReposAsync(game, system, allTitles, new[] { "Named_Boxarts" }, ct);
+        if (ghBox.LocalPath != null)
+            return ghBox with { ResolvedTitle = resolvedTitle ?? ghBox.ResolvedTitle };
+
+        // Source 2: OpenVGDB releaseCoverFront
+        if (!string.IsNullOrWhiteSpace(vgdb?.CoverUrl))
+        {
+            var saved = await DownloadAndValidateImageAsync(game.Id, vgdb.CoverUrl, ct);
+            if (saved != null)
+                return new BoxArtFetchResult(saved, "OpenVGDB", resolvedTitle);
+        }
+
+        // Source 3: Console-specific sources (GameTDB for NDS, Embedded ICON0.PNG for PSP)
+        if (system.Id == "nds" && !string.IsNullOrWhiteSpace(identity.Serial))
+        {
+            var tdb = await TryFetchGameTdbDsAsync(game.Id, identity.Serial, ct);
+            if (tdb != null)
+                return new BoxArtFetchResult(tdb, "GameTDB", resolvedTitle);
+        }
+        if (system.Id == "psp" && identity.EmbeddedPngIcon is { Length: >= 800 })
+        {
+            var savedIcon = await SaveValidatedBytesAsync(game.Id, identity.EmbeddedPngIcon);
+            if (savedIcon != null)
+                return new BoxArtFetchResult(savedIcon, "PSP-ISO", resolvedTitle);
+        }
+
+        // Source 4: GitHub libretro-thumbnails fallback artwork (Named_Titles -> Named_Snaps)
+        var ghFallback = await TryFetchFromGitHubReposAsync(game, system, allTitles, new[] { "Named_Titles", "Named_Snaps" }, ct);
+        if (ghFallback.LocalPath != null)
+            return ghFallback with { ResolvedTitle = resolvedTitle ?? ghFallback.ResolvedTitle };
+
+        // Source 5: Wikipedia REST PageImage API
+        var wiki = await TryFetchWikipediaAsync(game.Id, system, allTitles, ct);
+        if (wiki != null)
+            return new BoxArtFetchResult(wiki, "Wikipedia", resolvedTitle);
+
+        return new BoxArtFetchResult(null, null, resolvedTitle);
+    }
+
+    public string SetCustomBoxArt(GameEntry game, string sourceImagePath)
+    {
+        DeleteExistingCovers(game.Id);
+        string ext = Path.GetExtension(sourceImagePath);
+        if (string.IsNullOrEmpty(ext)) ext = ".png";
+        string target = Path.Combine(_boxArtDir, $"{game.Id}_custom{ext}");
+        File.Copy(sourceImagePath, target, overwrite: true);
+        game.CoverArtPath = target;
+        game.CoverSource = "Custom";
+        game.CoverFetchAttempted = true;
+        return target;
+    }
+
+    private void DeleteExistingCovers(string gameId)
+    {
+        foreach (var f in Directory.EnumerateFiles(_boxArtDir, $"{gameId}*"))
+        {
+            try { File.Delete(f); } catch { }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Source 1 & 4: GitHub libretro-thumbnails (Cached Trees + Raw Fallback)
+    // -------------------------------------------------------------------------
+
+    private async Task<BoxArtFetchResult> TryFetchFromGitHubReposAsync(
+        GameEntry game,
+        ConsoleSystem system,
+        List<string> titleCandidates,
+        string[] folders,
+        CancellationToken ct)
+    {
+        foreach (var repo in system.ThumbnailRepos)
+        {
+            var index = await GetOrLoadRepoIndexAsync(repo, ct);
+            if (index != null && index.Entries.Count > 0)
+            {
+                foreach (var folder in folders)
+                {
+                    var match = FindBestIndexMatch(index, folder, titleCandidates);
+                    if (match != null)
+                    {
+                        string url = BuildRawGitHubUrl(repo, match.Value.Folder, match.Value.FileName);
+                        var saved = await DownloadAndValidateImageAsync(game.Id, url, ct);
+                        if (saved != null)
+                        {
+                            string matchedTitle = FormatDisplayTitle(Path.GetFileNameWithoutExtension(match.Value.FileName));
+                            return new BoxArtFetchResult(saved, folder == "Named_Boxarts" ? "Libretro" : $"Libretro-{folder}", matchedTitle);
+                        }
+                    }
+                }
+            }
+            else if (folders.Contains("Named_Boxarts"))
+            {
+                // Rate-limit / offline fallback: probe direct raw.githubusercontent.com URLs
+                foreach (var title in BuildDirectProbeNames(titleCandidates))
+                {
+                    string sanitized = Regex.Replace(title, @"[&\*/:`<>\?\\|]", "_").Trim();
+                    string url = BuildRawGitHubUrl(repo, "Named_Boxarts", $"{sanitized}.png");
+                    var saved = await DownloadAndValidateImageAsync(game.Id, url, ct);
+                    if (saved != null)
+                        return new BoxArtFetchResult(saved, "Libretro-Direct");
+                }
+            }
+        }
+        return new BoxArtFetchResult(null, null);
+    }
+
+    private async Task<RepoIndex?> GetOrLoadRepoIndexAsync(string repo, CancellationToken ct)
+    {
+        if (_repoIndices.TryGetValue(repo, out var cached))
+            return cached;
+
+        var gate = _repoLocks.GetOrAdd(repo, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (_repoIndices.TryGetValue(repo, out cached))
+                return cached;
+
+            string cacheFile = Path.Combine(_treesDir, $"{repo}.txt");
+            bool cacheValid = File.Exists(cacheFile) &&
+                (DateTime.UtcNow - File.GetLastWriteTimeUtc(cacheFile)) < TimeSpan.FromDays(30) &&
+                new FileInfo(cacheFile).Length > 100;
+
+            if (!cacheValid && !_githubApiRateLimited)
+            {
+                var paths = await FetchGitHubRepoPathsAsync(repo, ct);
+                if (paths is { Count: > 0 })
+                {
+                    await File.WriteAllLinesAsync(cacheFile, paths, ct);
+                    cacheValid = true;
+                }
+            }
+
+            if (cacheValid)
+            {
+                var index = ParseRepoIndex(File.ReadLines(cacheFile));
+                _repoIndices[repo] = index;
+                return index;
+            }
+        }
+        catch { }
+        finally
+        {
+            gate.Release();
+        }
+        return null;
+    }
+
+    private async Task<List<string>?> FetchGitHubRepoPathsAsync(string repo, CancellationToken ct)
+    {
+        try
+        {
+            string url = $"https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/master?recursive=1";
+            using var resp = await _http.GetAsync(url, ct);
+            if (resp.StatusCode == HttpStatusCode.Forbidden || (int)resp.StatusCode == 429)
+            {
+                _githubApiRateLimited = true;
+                return null;
+            }
+            if (!resp.IsSuccessStatusCode) return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var root = doc.RootElement;
+
+            var results = new List<string>();
+            bool truncated = root.TryGetProperty("truncated", out var tr) && tr.GetBoolean();
+            string? boxartTreeUrl = null;
+            string? titlesTreeUrl = null;
+
+            if (root.TryGetProperty("tree", out var treeArr) && treeArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in treeArr.EnumerateArray())
+                {
+                    if (!item.TryGetProperty("path", out var pEl)) continue;
+                    string? path = pEl.GetString();
+                    if (string.IsNullOrEmpty(path)) continue;
+
+                    string? type = item.TryGetProperty("type", out var tEl) ? tEl.GetString() : null;
+                    if (type == "tree")
+                    {
+                        if (path == "Named_Boxarts" && item.TryGetProperty("url", out var u1)) boxartTreeUrl = u1.GetString();
+                        if (path == "Named_Titles" && item.TryGetProperty("url", out var u2)) titlesTreeUrl = u2.GetString();
+                        continue;
+                    }
+
+                    if (IsArtworkPath(path))
+                        results.Add(path);
+                }
+            }
+
+            // If massive repo (like MAME) truncated the recursive tree, fetch Named_Boxarts & Named_Titles subtrees directly
+            if (truncated && boxartTreeUrl != null)
+            {
+                var extra = await FetchSubtreeFilesAsync(boxartTreeUrl, "Named_Boxarts", ct);
+                results.AddRange(extra);
+                if (titlesTreeUrl != null)
+                    results.AddRange(await FetchSubtreeFilesAsync(titlesTreeUrl, "Named_Titles", ct));
+            }
+
+            return results.Distinct().ToList();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<List<string>> FetchSubtreeFilesAsync(string treeUrl, string folderPrefix, CancellationToken ct)
+    {
+        var list = new List<string>();
+        try
+        {
+            using var resp = await _http.GetAsync(treeUrl, ct);
+            if (!resp.IsSuccessStatusCode) return list;
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            if (doc.RootElement.TryGetProperty("tree", out var arr))
+            {
+                foreach (var item in arr.EnumerateArray())
+                {
+                    string? p = item.TryGetProperty("path", out var pe) ? pe.GetString() : null;
+                    if (!string.IsNullOrEmpty(p) && p.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                        list.Add($"{folderPrefix}/{p}");
+                }
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    private static bool IsArtworkPath(string path) =>
+        (path.StartsWith("Named_Boxarts/", StringComparison.Ordinal) ||
+         path.StartsWith("Named_Titles/", StringComparison.Ordinal) ||
+         path.StartsWith("Named_Snaps/", StringComparison.Ordinal)) &&
+        (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+         path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+
+    private static RepoIndex ParseRepoIndex(IEnumerable<string> lines)
+    {
+        var idx = new RepoIndex();
+        foreach (var line in lines)
+        {
+            int slash = line.IndexOf('/');
+            if (slash <= 0 || slash >= line.Length - 1) continue;
+            string folder = line.Substring(0, slash);
+            string fileName = line.Substring(slash + 1);
+            string rawBase = Path.GetFileNameWithoutExtension(fileName);
+            string norm = NormalizeForMatching(StripTags(rawBase));
+            if (norm.Length > 0)
+                idx.Entries.Add((folder, fileName, norm, rawBase));
+        }
+        return idx;
+    }
+
+    private static string BuildRawGitHubUrl(string repo, string folder, string fileName) =>
+        $"https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/{folder}/{Uri.EscapeDataString(fileName)}";
+
+    // -------------------------------------------------------------------------
+    // Source 3A: Arcade Italia (MAME / FBNeo shortnames)
+    // -------------------------------------------------------------------------
+
+    private async Task<(string? ShortTitle, string? FullTitle, string? ImageUrl)> QueryArcadeItaliaInfoAsync(
+        string romShortName,
+        CancellationToken ct)
+    {
+        if (_arcadeCache.TryGetValue(romShortName, out var cached))
+            return cached;
+
+        await _arcadeItaliaLock.WaitAsync(ct);
+        try
+        {
+            if (_arcadeCache.TryGetValue(romShortName, out cached))
+                return cached;
+
+            // Respect Arcade Italia single-connection guideline
+            await Task.Delay(160, ct);
+            string apiUrl = $"https://adb.arcadeitalia.net/service_scraper.php?ajax=query_mame&game_name={Uri.EscapeDataString(romShortName)}";
+            using var resp = await _http.GetAsync(apiUrl, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                string json = await resp.Content.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("result", out var resArr) &&
+                    resArr.ValueKind == JsonValueKind.Array &&
+                    resArr.GetArrayLength() > 0)
+                {
+                    var item = resArr[0];
+                    string? shortTitle = item.TryGetProperty("short_title", out var st) ? st.GetString() : null;
+                    string? fullTitle = item.TryGetProperty("title", out var tt) ? tt.GetString() : null;
+                    string? imgUrl = null;
+                    string[] imgFields = { "url_image_flyer", "url_image_cabinet", "url_image_title", "url_image_ingame" };
+                    foreach (var field in imgFields)
+                    {
+                        if (item.TryGetProperty(field, out var imgEl) && !string.IsNullOrWhiteSpace(imgEl.GetString()))
+                        {
+                            imgUrl = imgEl.GetString();
+                            break;
+                        }
+                    }
+
+                    var res = (shortTitle, fullTitle, imgUrl);
+                    _arcadeCache[romShortName] = res;
+                    return res;
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            _arcadeItaliaLock.Release();
+        }
+
+        _arcadeCache[romShortName] = (null, null, null);
+        return (null, null, null);
+    }
+
+    private async Task<BoxArtFetchResult> TryFetchArcadeItaliaAsync(
+        GameEntry game,
+        string romShortName,
+        List<string> canonicalTitles,
+        CancellationToken ct)
+    {
+        var info = await QueryArcadeItaliaInfoAsync(romShortName, ct);
+        if (!string.IsNullOrWhiteSpace(info.ShortTitle)) AddUnique(canonicalTitles, info.ShortTitle);
+        if (!string.IsNullOrWhiteSpace(info.FullTitle)) AddUnique(canonicalTitles, info.FullTitle);
+
+        string? resolvedTitle = !string.IsNullOrWhiteSpace(info.ShortTitle)
+            ? FormatDisplayTitle(info.ShortTitle)
+            : (!string.IsNullOrWhiteSpace(info.FullTitle) ? FormatDisplayTitle(info.FullTitle) : null);
+
+        if (!string.IsNullOrWhiteSpace(info.ImageUrl))
+        {
+            var saved = await DownloadAndValidateImageAsync(game.Id, info.ImageUrl, ct);
+            if (saved != null)
+                return new BoxArtFetchResult(saved, "ArcadeItalia", resolvedTitle);
+        }
+
+        // Direct fallback URL pattern
+        string[] directUrls =
+        {
+            $"https://adb.arcadeitalia.net/media/mame/machines/{Uri.EscapeDataString(romShortName)}/flyer",
+            $"https://adb.arcadeitalia.net/media/mame/machines/{Uri.EscapeDataString(romShortName)}/title",
+            $"https://adb.arcadeitalia.net/media/mame/machines/{Uri.EscapeDataString(romShortName)}/ingame"
+        };
+        foreach (var u in directUrls)
+        {
+            var saved = await DownloadAndValidateImageAsync(game.Id, u, ct);
+            if (saved != null)
+                return new BoxArtFetchResult(saved, "ArcadeItalia", resolvedTitle);
+        }
+
+        return new BoxArtFetchResult(null, null, resolvedTitle);
+    }
+
+    // -------------------------------------------------------------------------
+    // Source 3B: GameTDB (Nintendo DS serial covers)
+    // -------------------------------------------------------------------------
+
+    private async Task<string?> TryFetchGameTdbDsAsync(string gameId, string serial, CancellationToken ct)
+    {
+        char regionChar = serial.Length >= 4 ? serial[3] : 'E';
+        var regions = new List<string>();
+        if (regionChar == 'E') regions.Add("US");
+        else if (regionChar == 'P' || regionChar == 'X' || regionChar == 'Y') { regions.Add("EN"); regions.Add("EU"); }
+        else if (regionChar == 'J') regions.Add("JA");
+        foreach (var r in new[] { "US", "EN", "EU", "JA" })
+        {
+            if (!regions.Contains(r)) regions.Add(r);
+        }
+
+        foreach (var reg in regions)
+        {
+            string[] urls =
+            {
+                $"https://art.gametdb.com/ds/coverHQ/{reg}/{serial}.jpg",
+                $"https://art.gametdb.com/ds/coverM/{reg}/{serial}.jpg",
+                $"https://art.gametdb.com/ds/cover/{reg}/{serial}.png"
+            };
+            foreach (var u in urls)
+            {
+                var saved = await DownloadAndValidateImageAsync(gameId, u, ct);
+                if (saved != null) return saved;
+            }
+        }
+        return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Source 5: Wikipedia REST PageImages API
+    // -------------------------------------------------------------------------
+
+    private async Task<string?> TryFetchWikipediaAsync(
+        string gameId,
+        ConsoleSystem system,
+        List<string> candidates,
+        CancellationToken ct)
+    {
+        string? primary = candidates
+            .Select(StripTags)
+            .FirstOrDefault(t => t.Length >= 3);
+        if (string.IsNullOrWhiteSpace(primary)) return null;
+
+        try
+        {
+            string q = Uri.EscapeDataString($"{primary} {system.ShortName} video game");
+            string apiUrl = $"https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch={q}&gsrlimit=3&prop=pageimages&pithumbsize=500&format=json";
+            using var resp = await _http.GetAsync(apiUrl, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            string json = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("query", out var queryEl) ||
+                !queryEl.TryGetProperty("pages", out var pagesEl))
+                return null;
+
+            string normQuery = NormalizeForMatching(primary);
+            foreach (var prop in pagesEl.EnumerateObject())
+            {
+                var page = prop.Value;
+                string? pageTitle = page.TryGetProperty("title", out var pt) ? pt.GetString() : null;
+                if (string.IsNullOrWhiteSpace(pageTitle)) continue;
+
+                string normPage = NormalizeForMatching(StripTags(pageTitle));
+                double sim = ComputeSimilarity(normQuery, normPage);
+                if (sim < 0.72 && !normPage.Contains(normQuery) && !normQuery.Contains(normPage))
+                    continue;
+
+                if (page.TryGetProperty("thumbnail", out var thumb) &&
+                    thumb.TryGetProperty("source", out var srcEl))
+                {
+                    string? imgUrl = srcEl.GetString();
+                    if (!string.IsNullOrWhiteSpace(imgUrl))
+                    {
+                        var saved = await DownloadAndValidateImageAsync(gameId, imgUrl, ct);
+                        if (saved != null) return saved;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Fuzzy Index Matching & Title Normalization
+    // -------------------------------------------------------------------------
+
+    private static (string Folder, string FileName)? FindBestIndexMatch(
+        RepoIndex index,
+        string targetFolder,
+        List<string> titleCandidates)
+    {
+        // 1. Exact No-Intro / canonical base name match (highest precision)
+        foreach (var cand in titleCandidates)
+        {
+            string sanitized = Regex.Replace(cand, @"[&\*/:`<>\?\\|]", "_").Trim();
+            foreach (var e in index.Entries)
+            {
+                if (e.Folder != targetFolder) continue;
+                if (e.RawBase.Equals(sanitized, StringComparison.OrdinalIgnoreCase) ||
+                    e.RawBase.Equals(cand, StringComparison.OrdinalIgnoreCase))
+                {
+                    return (e.Folder, e.FileName);
+                }
+            }
+        }
+
+        // 2. Fuzzy normalized title scoring with sequel & region safeguards
+        var normQueries = titleCandidates
+            .SelectMany(ExpandTitleVariants)
+            .Select(NormalizeForMatching)
+            .Where(s => s.Length >= 2)
+            .Distinct()
+            .ToList();
+
+        if (normQueries.Count == 0) return null;
+
+        double bestScore = 0.0;
+        (string Folder, string FileName)? best = null;
+
+        foreach (var e in index.Entries)
+        {
+            if (e.Folder != targetFolder) continue;
+
+            double entryBest = 0.0;
+            foreach (var nq in normQueries)
+            {
+                double score = ScoreCandidate(nq, e.NormTitle, e.RawBase);
+                if (score > entryBest) entryBest = score;
+                if (entryBest >= 1.05) break;
+            }
+
+            if (entryBest > bestScore)
+            {
+                bestScore = entryBest;
+                best = (e.Folder, e.FileName);
+            }
+        }
+
+        return bestScore >= 0.80 ? best : null;
+    }
+
+    private static double ScoreCandidate(string normQuery, string normEntry, string rawBase)
+    {
+        if (normQuery == normEntry)
+            return 1.00 + RegionBonus(rawBase);
+
+        // Sequel number safety: if either has trailing/standalone numbers, require them to match
+        string qNums = ExtractNumbersSignature(normQuery);
+        string eNums = ExtractNumbersSignature(normEntry);
+        if (qNums != eNums)
+            return 0.0;
+
+        double sim = ComputeSimilarity(normQuery, normEntry);
+        if (sim < 0.78) return sim;
+        return sim + RegionBonus(rawBase);
+    }
+
+    private static double RegionBonus(string rawBase)
+    {
+        double bonus = 0.0;
+        if (rawBase.Contains("(USA)", StringComparison.OrdinalIgnoreCase)) bonus += 0.06;
+        else if (rawBase.Contains("(USA, Europe)", StringComparison.OrdinalIgnoreCase)) bonus += 0.055;
+        else if (rawBase.Contains("(World)", StringComparison.OrdinalIgnoreCase)) bonus += 0.05;
+        else if (rawBase.Contains("(Europe)", StringComparison.OrdinalIgnoreCase)) bonus += 0.04;
+        else if (rawBase.Contains("(Japan)", StringComparison.OrdinalIgnoreCase)) bonus += 0.02;
+
+        if (rawBase.Contains("(Beta", StringComparison.OrdinalIgnoreCase) ||
+            rawBase.Contains("(Proto", StringComparison.OrdinalIgnoreCase) ||
+            rawBase.Contains("(Demo", StringComparison.OrdinalIgnoreCase) ||
+            rawBase.Contains("(Sample", StringComparison.OrdinalIgnoreCase) ||
+            rawBase.Contains("(Unl)", StringComparison.OrdinalIgnoreCase))
+            bonus -= 0.08;
+
+        return bonus;
+    }
+
+    private static List<string> BuildSearchCandidates(params string?[] inputs)
+    {
+        var list = new List<string>();
+        foreach (var raw in inputs)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            AddUnique(list, raw.Trim());
+
+            // Also add variant without leading 4-digit scene release prefix (e.g. "5585 - Pokemon - Black Version")
+            var sceneMatch = Regex.Match(raw.Trim(), @"^\d{3,5}\s*-\s*(.+)$");
+            if (sceneMatch.Success)
+                AddUnique(list, sceneMatch.Groups[1].Value.Trim());
+        }
+        return list;
+    }
+
+    private static IEnumerable<string> ExpandTitleVariants(string title)
+    {
+        string clean = StripTags(title);
+        yield return clean;
+
+        // Swap "Title, The" <-> "The Title"
+        if (clean.EndsWith(", The", StringComparison.OrdinalIgnoreCase))
+            yield return "The " + clean.Substring(0, clean.Length - 5).Trim();
+        else if (clean.StartsWith("The ", StringComparison.OrdinalIgnoreCase))
+            yield return clean.Substring(4).Trim() + ", The";
+
+        if (clean.EndsWith(", A", StringComparison.OrdinalIgnoreCase))
+            yield return "A " + clean.Substring(0, clean.Length - 3).Trim();
+    }
+
+    private static List<string> BuildDirectProbeNames(List<string> candidates)
+    {
+        var probes = new List<string>();
+        foreach (var c in candidates)
+        {
+            AddUnique(probes, c);
+            string clean = StripTags(c);
+            AddUnique(probes, $"{clean} (USA)");
+            AddUnique(probes, $"{clean} (USA, Europe)");
+            AddUnique(probes, $"{clean} (World)");
+            AddUnique(probes, $"{clean} (Europe)");
+            AddUnique(probes, $"{clean} (Japan)");
+            AddUnique(probes, clean);
+        }
+        return probes;
+    }
+
+    private static string StripTags(string s)
+    {
+        string clean = Regex.Replace(s, @"\s*[\(\[].*?[\)\]]", " ");
+        clean = Regex.Replace(clean, @"\s+", " ").Trim();
+        return string.IsNullOrWhiteSpace(clean) ? s.Trim() : clean;
+    }
+
+    private static readonly HashSet<string> PreservedUpperTokens = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ABPA", "II", "III", "IV", "V", "VI", "VII", "VIII", "3-D", "3D",
+        "NBA", "NFL", "NHL", "MLB", "BMX", "TV", "USA", "BIOS", "UFO", "Q*BERT"
+    };
+
+    private static readonly HashSet<string> LowerStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "vs", "with"
+    };
+
+    /// <summary>
+    /// Cleans a raw ROM/database title into an OpenEmu-style display title:
+    /// strips region/dump tags, removes scene numbering prefixes, flips ", The", and fixes ALL-CAPS.
+    /// </summary>
+    public static string FormatDisplayTitle(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return raw;
+
+        string clean = StripTags(raw);
+
+        // Strip leading 4-digit scene numbers (e.g. "5585 - Pokemon - Black Version") while preserving years like "2010 - ..."
+        var sceneMatch = Regex.Match(clean, @"^(\d{3,5})\s*-\s*(.+)$");
+        if (sceneMatch.Success && int.TryParse(sceneMatch.Groups[1].Value, out int num) && (num < 1970 || num > 2030))
+            clean = sceneMatch.Groups[2].Value.Trim();
+
+        // Flip trailing ", The" / ", A" / ", An"
+        if (clean.EndsWith(", The", StringComparison.OrdinalIgnoreCase))
+            clean = "The " + clean.Substring(0, clean.Length - 5).Trim();
+        else if (clean.EndsWith(", A", StringComparison.OrdinalIgnoreCase))
+            clean = "A " + clean.Substring(0, clean.Length - 3).Trim();
+        else if (clean.EndsWith(", An", StringComparison.OrdinalIgnoreCase))
+            clean = "An " + clean.Substring(0, clean.Length - 4).Trim();
+
+        // Convert ALL-CAPS strings (like "ALIEN", "OKIEDOKE") into clean Title Case
+        var letters = clean.Where(char.IsLetter).ToArray();
+        if (letters.Length >= 3 && letters.All(char.IsUpper))
+        {
+            var words = clean.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < words.Length; i++)
+            {
+                string w = words[i];
+                if (PreservedUpperTokens.Contains(w)) continue;
+                if (i > 0 && LowerStopWords.Contains(w))
+                    words[i] = w.ToLowerInvariant();
+                else if (w.Length > 1)
+                    words[i] = char.ToUpperInvariant(w[0]) + w.Substring(1).ToLowerInvariant();
+            }
+            clean = string.Join(" ", words);
+        }
+
+        return clean;
+    }
+
+    private static string NormalizeForMatching(string s)
+    {
+        s = s.ToLowerInvariant()
+             .Replace("&", " and ")
+             .Replace("_", " ")
+             .Replace("+", " plus ");
+        // Normalize common Roman numeral sequels at word boundaries
+        s = Regex.Replace(s, @"\biii\b", "3");
+        s = Regex.Replace(s, @"\bii\b", "2");
+        s = Regex.Replace(s, @"\biv\b", "4");
+        s = Regex.Replace(s, @"[^a-z0-9\s]", " ");
+        s = Regex.Replace(s, @"\s+", " ").Trim();
+        return s;
+    }
+
+    private static string ExtractNumbersSignature(string norm)
+    {
+        var nums = Regex.Matches(norm, @"\b\d+\b").Select(m => m.Value);
+        return string.Join(",", nums);
+    }
+
+    private static double ComputeSimilarity(string a, string b)
+    {
+        if (a == b) return 1.0;
+        if (a.Length == 0 || b.Length == 0) return 0.0;
+
+        var tokensA = a.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var tokensB = b.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int inter = tokensA.Intersect(tokensB).Count();
+        int union = tokensA.Union(tokensB).Count();
+        double jaccard = union > 0 ? (double)inter / union : 0.0;
+
+        // Character-level Levenshtein without spaces
+        string ca = a.Replace(" ", "");
+        string cb = b.Replace(" ", "");
+        int dist = Levenshtein(ca, cb);
+        int maxLen = Math.Max(ca.Length, cb.Length);
+        double lev = maxLen > 0 ? 1.0 - (double)dist / maxLen : 0.0;
+
+        return Math.Max(jaccard, lev);
+    }
+
+    private static int Levenshtein(string s, string t)
+    {
+        int n = s.Length, m = t.Length;
+        var d = new int[m + 1];
+        for (int j = 0; j <= m; j++) d[j] = j;
+
+        for (int i = 1; i <= n; i++)
+        {
+            int prev = d[0];
+            d[0] = i;
+            for (int j = 1; j <= m; j++)
+            {
+                int temp = d[j];
+                int cost = s[i - 1] == t[j - 1] ? 0 : 1;
+                d[j] = Math.Min(Math.Min(d[j] + 1, d[j - 1] + 1), prev + cost);
+                prev = temp;
+            }
+        }
+        return d[m];
+    }
+
+    private static void AddUnique(List<string> list, string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value) && !list.Contains(value, StringComparer.OrdinalIgnoreCase))
+            list.Add(value);
+    }
+
+    // -------------------------------------------------------------------------
+    // Image Download & Magic-Byte Validation
+    // -------------------------------------------------------------------------
+
+    private async Task<string?> DownloadAndValidateImageAsync(string gameId, string url, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+            return await SaveValidatedBytesAsync(gameId, bytes);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<string?> SaveValidatedBytesAsync(string gameId, byte[] bytes)
+    {
+        if (bytes.Length < 800) return null;
+        string? ext = DetectImageExtension(bytes);
+        if (ext == null) return null;
+
+        string targetFile = Path.Combine(_boxArtDir, $"{gameId}{ext}");
+        await File.WriteAllBytesAsync(targetFile, bytes);
+        return targetFile;
+    }
+
+    private static string? DetectImageExtension(byte[] b)
+    {
+        if (b.Length >= 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47)
+            return ".png";
+        if (b.Length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF)
+            return ".jpg";
+        if (b.Length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&
+            b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P')
+            return ".webp";
+        return null;
+    }
+}

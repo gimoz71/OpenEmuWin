@@ -1,0 +1,57 @@
+<UserControl x:Class="OpenEmuWin.Controls.ControllerDiagramControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="True"
+             PreviewKeyDown="UserControl_PreviewKeyDown">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.25*"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Left: Visual Interactive Controller Diagram (OpenEmu style) -->
+        <Border Grid.Column="0" Background="#16181C" CornerRadius="10" BorderBrush="#2C2F37" BorderThickness="1" Margin="0,0,14,0" Padding="12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,6">
+                    <TextBlock x:Name="ConsoleDiagramTitle" Text="Super Nintendo (SNES)" FontSize="13" FontWeight="SemiBold" Foreground="#DCE0EA"/>
+                </StackPanel>
+
+                <!-- Console Controller Artwork & Interactive Hotspots -->
+                <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="310" Margin="4">
+                    <Canvas x:Name="ControllerCanvas" Width="500" Height="500"/>
+                </Viewbox>
+
+                <!-- Status / Gamepad info -->
+                <StackPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,6,0,0">
+                    <TextBlock x:Name="ListenPromptText" Text="Clicca un pulsante sul controller o nella lista per rimapparlo"
+                               FontSize="11.5" Foreground="#8E939E" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="GamepadStatusText" Text="Gamepad XInput: pronto (plug &amp; play)"
+                               FontSize="11" Foreground="#4CC38A" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Right: OpenEmu-style button mapping list -->
+        <Border Grid.Column="1" Background="#16181C" CornerRadius="10" BorderBrush="#2C2F37" BorderThickness="1" Padding="10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="MappingListPanel"/>
+                </ScrollViewer>
+
+                <Button Grid.Row="1" Content="Ripristina predefiniti" Focusable="False" Style="{StaticResource ToolbarButtonStyle}"
+                        Margin="0,10,0,0" Click="ResetDefaults_Click"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

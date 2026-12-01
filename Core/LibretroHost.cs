@@ -1,0 +1,923 @@
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Input;
+using NAudio.Wave;
+using OpenEmuWin.Models;
+
+namespace OpenEmuWin.Core;
+
+public sealed class LibretroHost : IDisposable
+{
+    [DllImport("winmm.dll")]
+    private static extern uint timeBeginPeriod(uint uPeriod);
+
+    [DllImport("winmm.dll")]
+    private static extern uint timeEndPeriod(uint uPeriod);
+
+    private IntPtr _dllHandle = IntPtr.Zero;
+    private bool _gameLoaded;
+
+    // Exported core functions
+    private LibretroNative.RetroVoidDelegate? _retroInit;
+    private LibretroNative.RetroVoidDelegate? _retroDeinit;
+    private LibretroNative.RetroVoidDelegate? _retroRun;
+    private LibretroNative.RetroVoidDelegate? _retroReset;
+    private LibretroNative.RetroVoidDelegate? _retroUnloadGame;
+    private LibretroNative.RetroGetSystemInfoDelegate? _retroGetSystemInfo;
+    private LibretroNative.RetroGetSystemAvInfoDelegate? _retroGetSystemAvInfo;
+    private LibretroNative.RetroLoadGameDelegate? _retroLoadGame;
+    private LibretroNative.RetroSerializeSizeDelegate? _retroSerializeSize;
+    private LibretroNative.RetroSerializeDelegate? _retroSerialize;
+    private LibretroNative.RetroUnserializeDelegate? _retroUnserialize;
+    private LibretroNative.RetroGetMemoryDataDelegate? _retroGetMemoryData;
+    private LibretroNative.RetroGetMemorySizeDelegate? _retroGetMemorySize;
+
+    private string _sramPath = "";
+    private IReadOnlyDictionary<string, string>? _coreOptions;
+
+    // Video & reusable native pull buffers (allocated cleanly on CoreThread outside libco fibers)
+    private byte[] _frameBgra = Array.Empty<byte>();
+    private byte[] _prevFrameBgra = Array.Empty<byte>();
+    private byte[] _rotatedFrameBgra = Array.Empty<byte>();
+    private readonly byte[] _audioDrainBuf = new byte[131072];
+    private readonly byte[] _messageBuf = new byte[512];
+    private readonly short[] _joypadSnapshot = new short[16];
+    private volatile bool _vectorPersistence;
+    private int _frameWidth;
+    private int _frameHeight;
+    private int _outputWidth;
+    private int _outputHeight;
+    private volatile int _rotation;
+    private readonly object _frameLock = new();
+
+    // Audio state
+    private WaveOutEvent? _waveOut;
+    private BufferedWaveProvider? _waveProvider;
+    private float _volume = 0.85f;
+    private bool _muted;
+
+    // Input state
+    private readonly ConcurrentDictionary<Key, bool> _pressedKeys = new();
+    private InputMappingProfile _inputProfile = new();
+    private XInputReader.XInputState _xinputState;
+    private bool _xinputConnected;
+    private UsbJoystickReader.UsbJoystickState _usbJoyState;
+    private bool _usbJoyConnected;
+
+    // Emulation loop & single-thread core ownership state
+    private Thread? _emuThread;
+    private int _coreThreadId;
+    private readonly ConcurrentQueue<(Action Work, ManualResetEventSlim Done)> _coreCommands = new();
+    private readonly AutoResetEvent _cmdSignal = new(false);
+    private volatile bool _running;
+    private volatile bool _paused;
+    private volatile bool _fastForward;
+    private double _targetFps = 60.0;
+    private double _sampleRate = 44100.0;
+    private VideoFilterMode _videoFilter = VideoFilterMode.NearestPixel;
+
+    public bool IsRunning => _running;
+    public bool IsPaused => _paused;
+    public bool IsFastForward => _fastForward;
+    public int FrameWidth => _frameWidth;
+    public int FrameHeight => _frameHeight;
+    public double AspectRatio { get; private set; } = 4.0 / 3.0;
+    public double CurrentFps { get; private set; }
+
+    public event Action<byte[], int, int>? FrameReady;
+    public event Action<string>? CoreMessage;
+
+    public void SetInputProfile(InputMappingProfile profile) => _inputProfile = profile;
+    public void SetVideoFilter(VideoFilterMode mode) => _videoFilter = mode;
+
+    public void SetVectorPersistence(bool enabled)
+    {
+        _vectorPersistence = enabled;
+        if (!enabled)
+        {
+            lock (_frameLock)
+                _prevFrameBgra = Array.Empty<byte>();
+        }
+    }
+
+    public void SetKeyState(Key key, bool isDown) => _pressedKeys[key] = isDown;
+    public void ClearKeys() => _pressedKeys.Clear();
+
+    public void SetVolume(double volume)
+    {
+        _volume = (float)Math.Clamp(volume, 0.0, 1.0);
+        if (_waveOut != null)
+            _waveOut.Volume = _muted ? 0f : _volume;
+    }
+
+    public void SetMuted(bool muted)
+    {
+        _muted = muted;
+        if (_waveOut != null)
+            _waveOut.Volume = _muted ? 0f : _volume;
+    }
+
+    public void SetPaused(bool paused)
+    {
+        _paused = paused;
+        _cmdSignal.Set();
+    }
+
+    public void SetFastForward(bool enabled) => _fastForward = enabled;
+
+    private bool RunOnCoreThread(Action work)
+    {
+        if (Environment.CurrentManagedThreadId == _coreThreadId && _coreThreadId != 0)
+        {
+            work();
+            return true;
+        }
+
+        var thread = _emuThread;
+        if (!_running || thread == null || !thread.IsAlive)
+            return false;
+
+        using var done = new ManualResetEventSlim(false);
+        _coreCommands.Enqueue((work, done));
+        _cmdSignal.Set();
+
+        while (!done.Wait(50))
+        {
+            if (!_running || !thread.IsAlive)
+            {
+                done.Wait(500);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void DrainPendingCommands()
+    {
+        while (_coreCommands.TryDequeue(out var cmd))
+        {
+            try { cmd.Work(); } catch { }
+            finally { cmd.Done.Set(); }
+        }
+    }
+
+    public void LoadAndStart(
+        string coreDllPath,
+        string romPath,
+        string systemDir,
+        string saveDir,
+        string sramPath,
+        InputMappingProfile inputProfile,
+        double volume,
+        VideoFilterMode filterMode,
+        IReadOnlyDictionary<string, string>? coreOptions = null)
+    {
+        Stop();
+        while (_coreCommands.TryDequeue(out var leftover))
+            leftover.Done.Set();
+
+        _coreOptions = coreOptions;
+        Directory.CreateDirectory(systemDir);
+        Directory.CreateDirectory(saveDir);
+        Directory.CreateDirectory(Path.GetDirectoryName(sramPath)!);
+
+        _inputProfile = inputProfile;
+        _volume = (float)Math.Clamp(volume, 0.0, 1.0);
+        _videoFilter = filterMode;
+        _sramPath = sramPath;
+        _rotation = 0;
+        _gameLoaded = false;
+        _paused = false;
+        _fastForward = false;
+
+        using var initDone = new ManualResetEventSlim(false);
+        Exception? initError = null;
+
+        _emuThread = new Thread(() =>
+        {
+            CoreThreadMain(coreDllPath, romPath, systemDir, saveDir, initDone, ref initError);
+        }, maxStackSize: 8 * 1024 * 1024)
+        {
+            IsBackground = true,
+            Name = "OpenEmuWin-CoreThread",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _emuThread.Start();
+
+        initDone.Wait();
+        if (initError != null)
+        {
+            Stop();
+            ExceptionDispatchInfo.Capture(initError).Throw();
+        }
+    }
+
+    private void CoreThreadMain(
+        string coreDllPath,
+        string romPath,
+        string systemDir,
+        string saveDir,
+        ManualResetEventSlim initDone,
+        ref Exception? initError)
+    {
+        _coreThreadId = Environment.CurrentManagedThreadId;
+        try
+        {
+            LibretroShimLoader.EnsureLoaded();
+            ResetNativeShim(systemDir, saveDir, coreDllPath, _coreOptions);
+
+            _dllHandle = NativeLibrary.Load(coreDllPath);
+
+            var setEnv = GetFunc<LibretroNative.RetroSetCallbackPtrDelegate>("retro_set_environment");
+            var setVideo = GetFunc<LibretroNative.RetroSetCallbackPtrDelegate>("retro_set_video_refresh");
+            var setAudioSample = GetFunc<LibretroNative.RetroSetCallbackPtrDelegate>("retro_set_audio_sample");
+            var setAudioBatch = GetFunc<LibretroNative.RetroSetCallbackPtrDelegate>("retro_set_audio_sample_batch");
+            var setInputPoll = GetFunc<LibretroNative.RetroSetCallbackPtrDelegate>("retro_set_input_poll");
+            var setInputState = GetFunc<LibretroNative.RetroSetCallbackPtrDelegate>("retro_set_input_state");
+
+            _retroInit = GetFunc<LibretroNative.RetroVoidDelegate>("retro_init");
+            _retroDeinit = GetFunc<LibretroNative.RetroVoidDelegate>("retro_deinit");
+            _retroRun = GetFunc<LibretroNative.RetroVoidDelegate>("retro_run");
+            _retroReset = GetFunc<LibretroNative.RetroVoidDelegate>("retro_reset");
+            _retroUnloadGame = GetFunc<LibretroNative.RetroVoidDelegate>("retro_unload_game");
+            _retroGetSystemInfo = GetFunc<LibretroNative.RetroGetSystemInfoDelegate>("retro_get_system_info");
+            _retroGetSystemAvInfo = GetFunc<LibretroNative.RetroGetSystemAvInfoDelegate>("retro_get_system_av_info");
+            _retroLoadGame = GetFunc<LibretroNative.RetroLoadGameDelegate>("retro_load_game");
+            _retroSerializeSize = GetFunc<LibretroNative.RetroSerializeSizeDelegate>("retro_serialize_size");
+            _retroSerialize = GetFunc<LibretroNative.RetroSerializeDelegate>("retro_serialize");
+            _retroUnserialize = GetFunc<LibretroNative.RetroUnserializeDelegate>("retro_unserialize");
+            _retroGetMemoryData = GetFunc<LibretroNative.RetroGetMemoryDataDelegate>("retro_get_memory_data");
+            _retroGetMemorySize = GetFunc<LibretroNative.RetroGetMemorySizeDelegate>("retro_get_memory_size");
+
+            // Register pure native C callbacks so NO managed code ever executes inside libco fiber stacks
+            setEnv(LibretroShimLoader.GetEnvCb());
+            setVideo(LibretroShimLoader.GetVideoCb());
+            setAudioSample(LibretroShimLoader.GetAudioSampleCb());
+            setAudioBatch(LibretroShimLoader.GetAudioBatchCb());
+            setInputPoll(LibretroShimLoader.GetInputPollCb());
+            setInputState(LibretroShimLoader.GetInputStateCb());
+
+            var sysInfo = new LibretroNative.RetroSystemInfo();
+            _retroGetSystemInfo(ref sysInfo);
+
+            _retroInit();
+
+            var gameInfo = new LibretroNative.RetroGameInfo();
+            IntPtr romPathPtr = Marshal.StringToCoTaskMemUTF8(romPath);
+            IntPtr romDataPtr = IntPtr.Zero;
+
+            try
+            {
+                gameInfo.Path = romPathPtr;
+                if (!sysInfo.NeedFullpath)
+                {
+                    byte[] romBytes = File.ReadAllBytes(romPath);
+                    romDataPtr = Marshal.AllocHGlobal(romBytes.Length);
+                    Marshal.Copy(romBytes, 0, romDataPtr, romBytes.Length);
+                    gameInfo.Data = romDataPtr;
+                    gameInfo.Size = (UIntPtr)romBytes.Length;
+                }
+
+                if (!_retroLoadGame(ref gameInfo))
+                    throw new InvalidOperationException("Il core non è riuscito a caricare la ROM selezionata.");
+                _gameLoaded = true;
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(romPathPtr);
+                if (romDataPtr != IntPtr.Zero)
+                    Marshal.FreeHGlobal(romDataPtr);
+            }
+
+            LoadSram();
+
+            var avInfo = new LibretroNative.RetroSystemAvInfo();
+            _retroGetSystemAvInfo(ref avInfo);
+            _targetFps = avInfo.Timing.Fps > 10 && avInfo.Timing.Fps < 150 ? avInfo.Timing.Fps : 60.0;
+            _sampleRate = avInfo.Timing.SampleRate > 4000 ? avInfo.Timing.SampleRate : 44100.0;
+            AspectRatio = avInfo.Geometry.AspectRatio > 0.1f
+                ? avInfo.Geometry.AspectRatio
+                : (avInfo.Geometry.BaseHeight > 0 ? (double)avInfo.Geometry.BaseWidth / avInfo.Geometry.BaseHeight : 4.0 / 3.0);
+
+            int hwW = (int)Math.Max(avInfo.Geometry.MaxWidth, avInfo.Geometry.BaseWidth);
+            int hwH = (int)Math.Max(avInfo.Geometry.MaxHeight, avInfo.Geometry.BaseHeight);
+            if (hwW <= 0) hwW = 960;
+            if (hwH <= 0) hwH = 544;
+            if (LibretroShimLoader.HwInit(hwW, hwH) < 0)
+                throw new InvalidOperationException("Impossibile inizializzare il contesto hardware OpenGL per questo core.");
+
+            InitAudio((int)Math.Round(_sampleRate));
+
+            _running = true;
+            initDone.Set();
+
+            PumpShimOutputs();
+            EmulationLoop();
+        }
+        catch (Exception ex)
+        {
+            initError = ex;
+            _running = false;
+            initDone.Set();
+        }
+        finally
+        {
+            _running = false;
+            while (_coreCommands.TryDequeue(out var rem))
+                rem.Done.Set();
+            CleanupCoreResources();
+            _coreThreadId = 0;
+        }
+    }
+
+    private static void ResetNativeShim(
+        string systemDir,
+        string saveDir,
+        string coreDllPath,
+        IReadOnlyDictionary<string, string>? options)
+    {
+        IntPtr sysPtr = Marshal.StringToCoTaskMemUTF8(systemDir);
+        IntPtr savePtr = Marshal.StringToCoTaskMemUTF8(saveDir);
+        IntPtr corePtr = Marshal.StringToCoTaskMemUTF8(coreDllPath);
+        try
+        {
+            LibretroShimLoader.Reset(sysPtr, savePtr, corePtr);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(sysPtr);
+            Marshal.FreeCoTaskMem(savePtr);
+            Marshal.FreeCoTaskMem(corePtr);
+        }
+
+        if (options == null) return;
+        foreach (var kv in options)
+        {
+            IntPtr kPtr = Marshal.StringToCoTaskMemUTF8(kv.Key);
+            IntPtr vPtr = Marshal.StringToCoTaskMemUTF8(kv.Value);
+            try
+            {
+                LibretroShimLoader.SetOption(kPtr, vPtr);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(kPtr);
+                Marshal.FreeCoTaskMem(vPtr);
+            }
+        }
+    }
+
+    private void InitAudio(int sampleRate)
+    {
+        DisposeAudio();
+        try
+        {
+            var format = new WaveFormat(sampleRate, 16, 2);
+            _waveProvider = new BufferedWaveProvider(format)
+            {
+                BufferDuration = TimeSpan.FromMilliseconds(220),
+                DiscardOnBufferOverflow = true
+            };
+            int preFillBytes = (sampleRate * 40 / 1000) * 4;
+            if (preFillBytes > 0)
+                _waveProvider.AddSamples(new byte[preFillBytes], 0, preFillBytes);
+
+            _waveOut = new WaveOutEvent
+            {
+                DesiredLatency = 60,
+                Volume = _muted ? 0f : _volume
+            };
+            _waveOut.Init(_waveProvider);
+            _waveOut.Play();
+        }
+        catch
+        {
+            // Audio device unavailable; continue silently
+        }
+    }
+
+    private void DisposeAudio()
+    {
+        if (_waveOut != null)
+        {
+            try { _waveOut.Stop(); _waveOut.Dispose(); } catch { }
+            _waveOut = null;
+            _waveProvider = null;
+        }
+    }
+
+    private void EmulationLoop()
+    {
+        var sw = Stopwatch.StartNew();
+        double nextFrameTime = sw.Elapsed.TotalSeconds;
+        int fpsFrames = 0;
+        double fpsTimer = sw.Elapsed.TotalSeconds;
+
+        timeBeginPeriod(1);
+        try
+        {
+            while (_running)
+            {
+                DrainPendingCommands();
+                if (!_running) break;
+
+                if (_paused)
+                {
+                    _cmdSignal.WaitOne(16);
+                    nextFrameTime = sw.Elapsed.TotalSeconds;
+                    continue;
+                }
+
+                PushInputSnapshot();
+                _retroRun?.Invoke();
+                PumpShimOutputs();
+
+                fpsFrames++;
+                double now = sw.Elapsed.TotalSeconds;
+                if (now - fpsTimer >= 0.5)
+                {
+                    CurrentFps = fpsFrames / (now - fpsTimer);
+                    fpsFrames = 0;
+                    fpsTimer = now;
+                }
+
+                double frameDuration = 1.0 / (_fastForward ? _targetFps * 2.5 : _targetFps);
+                nextFrameTime += frameDuration;
+
+                double remaining = nextFrameTime - sw.Elapsed.TotalSeconds;
+                if (remaining > 0.002)
+                {
+                    _cmdSignal.WaitOne((int)((remaining - 0.0015) * 1000));
+                }
+                while (_running && _coreCommands.IsEmpty && sw.Elapsed.TotalSeconds < nextFrameTime)
+                {
+                    Thread.SpinWait(20);
+                }
+
+                if (sw.Elapsed.TotalSeconds - nextFrameTime > 0.1)
+                {
+                    nextFrameTime = sw.Elapsed.TotalSeconds;
+                }
+            }
+        }
+        finally
+        {
+            timeEndPeriod(1);
+        }
+    }
+
+    private unsafe void PushInputSnapshot()
+    {
+        _xinputConnected = XInputReader.TryGetState(0, out _xinputState);
+        _usbJoyConnected = UsbJoystickReader.TryGetPrimaryState(out _usbJoyState);
+
+        for (int i = 0; i < 16; i++)
+            _joypadSnapshot[i] = IsRetroButtonDown((RetroButton)i) ? (short)1 : (short)0;
+
+        short lx = 0, ly = 0, rx = 0, ry = 0;
+        const short thumbDeadzone = 5000;
+        if (_xinputConnected)
+        {
+            if (Math.Abs(_xinputState.Gamepad.sThumbLX) > thumbDeadzone)
+                lx = _xinputState.Gamepad.sThumbLX;
+            if (Math.Abs(_xinputState.Gamepad.sThumbLY) > thumbDeadzone)
+                ly = (short)Math.Clamp(-(int)_xinputState.Gamepad.sThumbLY, -32767, 32767);
+            if (Math.Abs(_xinputState.Gamepad.sThumbRX) > thumbDeadzone)
+                rx = _xinputState.Gamepad.sThumbRX;
+            if (Math.Abs(_xinputState.Gamepad.sThumbRY) > thumbDeadzone)
+                ry = (short)Math.Clamp(-(int)_xinputState.Gamepad.sThumbRY, -32767, 32767);
+        }
+
+        if (lx == 0)
+        {
+            if (_joypadSnapshot[(int)RetroButton.Left] != 0) lx = -32767;
+            else if (_joypadSnapshot[(int)RetroButton.Right] != 0) lx = 32767;
+        }
+        if (ly == 0)
+        {
+            if (_joypadSnapshot[(int)RetroButton.Up] != 0) ly = -32767;
+            else if (_joypadSnapshot[(int)RetroButton.Down] != 0) ly = 32767;
+        }
+
+        fixed (short* jp = _joypadSnapshot)
+        {
+            LibretroShimLoader.SetInput((IntPtr)jp, lx, ly, rx, ry);
+        }
+    }
+
+    private unsafe void PumpShimOutputs()
+    {
+        // 1. Drain native audio buffer
+        int audioBytes;
+        fixed (byte* ab = _audioDrainBuf)
+        {
+            audioBytes = LibretroShimLoader.DrainAudio((IntPtr)ab, _audioDrainBuf.Length);
+        }
+        if (audioBytes > 0 && _waveProvider != null && !_fastForward)
+            _waveProvider.AddSamples(_audioDrainBuf, 0, audioBytes);
+
+        // 2. Check dynamic AV geometry/timing updates
+        int avMask = LibretroShimLoader.ConsumeAvUpdate(out float newAspect, out double newFps, out double newSr);
+        if ((avMask & 1) != 0 && newAspect > 0.1f)
+            AspectRatio = newAspect;
+        if ((avMask & 2) != 0)
+        {
+            if (newFps > 10 && newFps < 150) _targetFps = newFps;
+            if (newSr > 4000 && Math.Abs(newSr - _sampleRate) > 100.0)
+            {
+                _sampleRate = newSr;
+                InitAudio((int)Math.Round(_sampleRate));
+            }
+        }
+
+        // 3. Check core OSD messages
+        fixed (byte* mb = _messageBuf)
+        {
+            if (LibretroShimLoader.ConsumeMessage((IntPtr)mb, _messageBuf.Length) != 0)
+            {
+                int len = Array.IndexOf(_messageBuf, (byte)0);
+                if (len < 0) len = _messageBuf.Length;
+                string msg = Encoding.UTF8.GetString(_messageBuf, 0, len);
+                if (!string.IsNullOrEmpty(msg))
+                    CoreMessage?.Invoke(msg);
+            }
+        }
+
+        // 4. Consume new video frame if any
+        int status, w, h;
+        fixed (byte* vb = _frameBgra)
+        {
+            status = LibretroShimLoader.ConsumeVideo((IntPtr)vb, _frameBgra.Length, out w, out h);
+        }
+        if (status == 0) return;
+
+        if (status < 0)
+        {
+            int req = -status;
+            _frameBgra = new byte[req];
+            fixed (byte* vb = _frameBgra)
+            {
+                status = LibretroShimLoader.ConsumeVideo((IntPtr)vb, _frameBgra.Length, out w, out h);
+            }
+            if (status <= 0) return;
+        }
+
+        int frameBytes = w * h * 4;
+        lock (_frameLock)
+        {
+            _frameWidth = w;
+            _frameHeight = h;
+
+            if (_vectorPersistence)
+            {
+                if (_prevFrameBgra.Length != frameBytes)
+                {
+                    _prevFrameBgra = new byte[frameBytes];
+                    Buffer.BlockCopy(_frameBgra, 0, _prevFrameBgra, 0, frameBytes);
+                }
+                else
+                {
+                    fixed (byte* dst = _frameBgra)
+                    fixed (byte* prev = _prevFrameBgra)
+                    {
+                        for (int i = 0; i < frameBytes; i += 4)
+                        {
+                            byte pb = (byte)((prev[i] * 174) >> 8);
+                            byte pg = (byte)((prev[i + 1] * 174) >> 8);
+                            byte pr = (byte)((prev[i + 2] * 174) >> 8);
+                            byte ob = dst[i] > pb ? dst[i] : pb;
+                            byte og = dst[i + 1] > pg ? dst[i + 1] : pg;
+                            byte or_ = dst[i + 2] > pr ? dst[i + 2] : pr;
+                            dst[i] = prev[i] = ob;
+                            dst[i + 1] = prev[i + 1] = og;
+                            dst[i + 2] = prev[i + 2] = or_;
+                            dst[i + 3] = prev[i + 3] = 255;
+                        }
+                    }
+                }
+            }
+
+            int rot = LibretroShimLoader.GetRotation() & 3;
+            _rotation = rot;
+            if (rot == 0)
+            {
+                _outputWidth = w;
+                _outputHeight = h;
+                FrameReady?.Invoke(_frameBgra, w, h);
+            }
+            else
+            {
+                if (_rotatedFrameBgra.Length != frameBytes)
+                    _rotatedFrameBgra = new byte[frameBytes];
+
+                var (outW, outH) = RotateBgra(_frameBgra, w, h, rot, _rotatedFrameBgra);
+                _outputWidth = outW;
+                _outputHeight = outH;
+                FrameReady?.Invoke(_rotatedFrameBgra, outW, outH);
+            }
+        }
+    }
+
+    public void Reset()
+    {
+        RunOnCoreThread(() =>
+        {
+            _retroReset?.Invoke();
+            lock (_frameLock)
+            {
+                _prevFrameBgra = Array.Empty<byte>();
+            }
+        });
+    }
+
+    public bool SaveState(string filePath) => SaveState(filePath, out _);
+
+    public bool SaveState(string filePath, out string? error)
+    {
+        string? localErr = null;
+        bool result = false;
+
+        bool dispatched = RunOnCoreThread(() =>
+        {
+            if (!_running || _retroSerializeSize == null || _retroSerialize == null)
+            {
+                localErr = "Core non in esecuzione o salvataggio stato non supportato";
+                return;
+            }
+
+            ulong rawSize = (ulong)_retroSerializeSize();
+            if (rawSize == 0 || rawSize > 256UL * 1024 * 1024)
+            {
+                localErr = "Questo core/gioco non supporta i save state";
+                return;
+            }
+
+            int size = (int)rawSize;
+            IntPtr buf = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (!_retroSerialize(buf, (UIntPtr)size))
+                {
+                    localErr = "Il core ha rifiutato la serializzazione dello stato";
+                    return;
+                }
+
+                byte[] managed = new byte[size];
+                Marshal.Copy(buf, managed, 0, size);
+                Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+                File.WriteAllBytes(filePath, managed);
+                result = File.Exists(filePath) && new FileInfo(filePath).Length > 0;
+            }
+            catch (Exception ex)
+            {
+                localErr = ex.Message;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        });
+
+        error = !dispatched && localErr == null ? "Core non in esecuzione" : localErr;
+        return result;
+    }
+
+    public bool LoadState(string filePath)
+    {
+        if (!File.Exists(filePath)) return false;
+
+        bool result = false;
+        RunOnCoreThread(() =>
+        {
+            if (_retroUnserialize == null) return;
+
+            byte[] managed = File.ReadAllBytes(filePath);
+            IntPtr buf = Marshal.AllocHGlobal(managed.Length);
+            try
+            {
+                Marshal.Copy(managed, 0, buf, managed.Length);
+                result = _retroUnserialize(buf, (UIntPtr)managed.Length);
+                if (result && _paused)
+                {
+                    PushInputSnapshot();
+                    _retroRun?.Invoke();
+                    PumpShimOutputs();
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        });
+        return result;
+    }
+
+    public (byte[] bgra, int width, int height)? CaptureCurrentFrame()
+    {
+        lock (_frameLock)
+        {
+            int rot = _rotation & 3;
+            byte[] src = rot != 0 && _rotatedFrameBgra.Length > 0 ? _rotatedFrameBgra : _frameBgra;
+            int w = rot != 0 && _outputWidth > 0 ? _outputWidth : _frameWidth;
+            int h = rot != 0 && _outputHeight > 0 ? _outputHeight : _frameHeight;
+
+            if (src.Length == 0 || w <= 0 || h <= 0 || src.Length < w * h * 4)
+                return null;
+            int bytes = w * h * 4;
+            byte[] copy = new byte[bytes];
+            Buffer.BlockCopy(src, 0, copy, 0, bytes);
+            return (copy, w, h);
+        }
+    }
+
+    private void LoadSram()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(_sramPath) || !File.Exists(_sramPath)) return;
+            if (_retroGetMemoryData == null || _retroGetMemorySize == null) return;
+
+            IntPtr ptr = _retroGetMemoryData(LibretroNative.RETRO_MEMORY_SAVE_RAM);
+            int size = (int)_retroGetMemorySize(LibretroNative.RETRO_MEMORY_SAVE_RAM);
+            if (ptr == IntPtr.Zero || size <= 0) return;
+
+            byte[] data = File.ReadAllBytes(_sramPath);
+            int copyLen = Math.Min(data.Length, size);
+            Marshal.Copy(data, 0, ptr, copyLen);
+        }
+        catch { }
+    }
+
+    public void SaveSram() => RunOnCoreThread(SaveSramCore);
+
+    private void SaveSramCore()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(_sramPath)) return;
+            if (_retroGetMemoryData == null || _retroGetMemorySize == null) return;
+
+            IntPtr ptr = _retroGetMemoryData(LibretroNative.RETRO_MEMORY_SAVE_RAM);
+            int size = (int)_retroGetMemorySize(LibretroNative.RETRO_MEMORY_SAVE_RAM);
+            if (ptr == IntPtr.Zero || size <= 0) return;
+
+            byte[] data = new byte[size];
+            Marshal.Copy(ptr, data, 0, size);
+            Directory.CreateDirectory(Path.GetDirectoryName(_sramPath)!);
+            File.WriteAllBytes(_sramPath, data);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Rotates an interleaved BGRA32 buffer according to libretro RETRO_ENVIRONMENT_SET_ROTATION
+    /// (0 = 0 deg, 1 = 90 deg CCW, 2 = 180 deg, 3 = 270 deg CCW).
+    /// </summary>
+    public static (int outWidth, int outHeight) RotateBgra(byte[] src, int w, int h, int rotation, byte[] dst)
+    {
+        int rot = rotation & 3;
+        if (rot == 0)
+        {
+            Buffer.BlockCopy(src, 0, dst, 0, w * h * 4);
+            return (w, h);
+        }
+
+        int outW = (rot == 1 || rot == 3) ? h : w;
+        int outH = (rot == 1 || rot == 3) ? w : h;
+
+        for (int y = 0; y < h; y++)
+        {
+            int srcRowOffset = y * w * 4;
+            for (int x = 0; x < w; x++)
+            {
+                int srcIdx = srcRowOffset + x * 4;
+                int dstX, dstY;
+                if (rot == 1)
+                {
+                    dstX = y;
+                    dstY = w - 1 - x;
+                }
+                else if (rot == 2)
+                {
+                    dstX = w - 1 - x;
+                    dstY = h - 1 - y;
+                }
+                else
+                {
+                    dstX = h - 1 - y;
+                    dstY = x;
+                }
+
+                int dstIdx = (dstY * outW + dstX) * 4;
+                dst[dstIdx] = src[srcIdx];
+                dst[dstIdx + 1] = src[srcIdx + 1];
+                dst[dstIdx + 2] = src[srcIdx + 2];
+                dst[dstIdx + 3] = src[srcIdx + 3];
+            }
+        }
+
+        return (outW, outH);
+    }
+
+    private bool IsRetroButtonDown(RetroButton btn)
+    {
+        if (_inputProfile.KeyboardMap.TryGetValue(btn, out Key mappedKey))
+        {
+            if (_pressedKeys.TryGetValue(mappedKey, out bool down) && down)
+                return true;
+        }
+
+        _inputProfile.GamepadMap.TryGetValue(btn, out string? padBinding);
+        if (_usbJoyConnected && !string.IsNullOrEmpty(padBinding) && UsbJoystickReader.IsBindingActive(in _usbJoyState, padBinding))
+            return true;
+
+        if (_xinputConnected)
+        {
+            if (!string.IsNullOrEmpty(padBinding) && padBinding.StartsWith("XPad", StringComparison.Ordinal))
+            {
+                if (XInputReader.IsBindingActive(in _xinputState, padBinding))
+                    return true;
+            }
+            else if (XInputReader.IsButtonPressed(in _xinputState, btn))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private T GetFunc<T>(string name) where T : Delegate
+    {
+        IntPtr ptr = NativeLibrary.GetExport(_dllHandle, name);
+        return Marshal.GetDelegateForFunctionPointer<T>(ptr);
+    }
+
+    public void Stop()
+    {
+        _running = false;
+        _paused = false;
+        _cmdSignal.Set();
+
+        var thread = _emuThread;
+        if (thread != null && Environment.CurrentManagedThreadId != _coreThreadId)
+        {
+            if (thread.IsAlive)
+                thread.Join(4000);
+        }
+        _emuThread = null;
+    }
+
+    private void CleanupCoreResources()
+    {
+        try { LibretroShimLoader.HwDestroy(); } catch { }
+
+        if (_gameLoaded)
+        {
+            try { SaveSramCore(); } catch { }
+            try { _retroUnloadGame?.Invoke(); } catch { }
+            _gameLoaded = false;
+        }
+        try { _retroDeinit?.Invoke(); } catch { }
+
+        _retroInit = null;
+        _retroDeinit = null;
+        _retroRun = null;
+        _retroReset = null;
+        _retroUnloadGame = null;
+        _retroGetSystemInfo = null;
+        _retroGetSystemAvInfo = null;
+        _retroLoadGame = null;
+        _retroSerializeSize = null;
+        _retroSerialize = null;
+        _retroUnserialize = null;
+        _retroGetMemoryData = null;
+        _retroGetMemorySize = null;
+
+        if (_dllHandle != IntPtr.Zero)
+        {
+            try { NativeLibrary.Free(_dllHandle); } catch { }
+            _dllHandle = IntPtr.Zero;
+        }
+
+        DisposeAudio();
+
+        lock (_frameLock)
+        {
+            _prevFrameBgra = Array.Empty<byte>();
+            _rotatedFrameBgra = Array.Empty<byte>();
+            _outputWidth = 0;
+            _outputHeight = 0;
+        }
+        _rotation = 0;
+    }
+
+    public void Dispose() => Stop();
+}

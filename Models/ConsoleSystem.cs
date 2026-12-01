@@ -1,0 +1,684 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace OpenEmuWin.Models;
+
+public enum VideoFilterMode
+{
+    NearestPixel = 0,
+    SmoothBilinear = 1,
+    CrtScanlines = 2,
+    LcdGrid = 3,
+    CrtArcade = 4
+}
+
+public enum VectorDisplayStyle
+{
+    VectorCrtP4 = 0,
+    VectorCrtGreen = 1,
+    VectorCrtAmber = 2,
+    VectorClean = 3
+}
+
+public sealed class EmulatorCoreInfo
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string DllName { get; init; } = "";
+    public string DownloadFile { get; init; } = "";
+    public string Description { get; init; } = "";
+    public Dictionary<string, string> CoreOptions { get; init; } = new();
+    public string DownloadUrl => $"https://buildbot.libretro.com/nightly/windows/x86_64/latest/{DownloadFile}";
+}
+
+public class ConsoleSystem
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string ShortName { get; init; } = "";
+    public string Manufacturer { get; init; } = "";
+    public string CoreName { get; init; } = "";
+    public string CoreDllName { get; init; } = "";
+    public string CoreDownloadFile { get; init; } = "";
+    public string ThumbnailSystemName { get; init; } = "";
+    public string AccentColor { get; init; } = "#2B7DE9";
+    public string IconGlyph { get; init; } = "🎮";
+    public string[] Extensions { get; init; } = System.Array.Empty<string>();
+    public double AspectRatio { get; init; } = 4.0 / 3.0;
+    public double BoxAspectRatio { get; init; } = 0.72;
+    public bool EnabledByDefault { get; init; } = true;
+    public string ControllerStyle { get; init; } = "snes"; // nes, snes, gba, gb, genesis, psx, nds, atari
+
+    /// <summary>Extra folder names (normalized) that identify this system, e.g. "n64", "mame".</summary>
+    public string[] Hints { get; init; } = System.Array.Empty<string>();
+    /// <summary>The archive (.zip) is the ROM itself (arcade romsets) and must not be extracted.</summary>
+    public bool KeepArchive { get; init; }
+    /// <summary>BIOS files that must be present in the BIOS folder.</summary>
+    public string[] RequiredBios { get; init; } = System.Array.Empty<string>();
+    /// <summary>If set, the system can be imported but not launched yet (reason shown to user).</summary>
+    public string? UnsupportedReason { get; init; }
+    /// <summary>Core option values answered to GET_VARIABLE.</summary>
+    public Dictionary<string, string> CoreOptions { get; init; } = new();
+    /// <summary>True for vector-monitor consoles like Vectrex (uses isotropic vector CRT shader instead of raster scanlines).</summary>
+    public bool IsVectorDisplay { get; init; }
+    /// <summary>Hardware-authentic default video filter for this console (home CRT TV by default, LCD for handhelds, Arcade PVM for arcade).</summary>
+    public VideoFilterMode DefaultVideoFilter { get; init; } = VideoFilterMode.CrtScanlines;
+    /// <summary>Human-readable description of the native display and default filter for UI hints.</summary>
+    public string NativeDisplayLabel => IsVectorDisplay
+        ? "Display nativo: Monitor vettoriale CRT (predefinito: Vector CRT P4)"
+        : DefaultVideoFilter switch
+        {
+            VideoFilterMode.LcdGrid => "Display nativo: LCD portatile integrato (predefinito: LCD Portatile)",
+            VideoFilterMode.CrtArcade => "Display nativo: Monitor Arcade CRT (predefinito: CRT Arcade PVM)",
+            _ => "Display nativo: TV CRT (predefinito: CRT Trinitron)"
+        };
+    /// <summary>GitHub libretro-thumbnails repository names (in priority order).</summary>
+    public string[] ThumbnailRepos { get; init; } = System.Array.Empty<string>();
+    /// <summary>No-Intro DAT filename in libretro-database/metadat/no-intro (without .dat).</summary>
+    public string? NoIntroDatName { get; init; }
+    /// <summary>Optional OpenVGDB SYSTEMS.systemShortName / name hint.</summary>
+    public string[] OpenVgdbSystemNames { get; init; } = System.Array.Empty<string>();
+    /// <summary>Alternative Libretro cores selectable by the user (e.g. MAME 2003-Plus, MAME Current, FBNeo).</summary>
+    public List<EmulatorCoreInfo> AvailableCores { get; init; } = new();
+    /// <summary>Optional system assets archive URL and relative verification file inside BIOS dir (e.g. PPSSPP.zip).</summary>
+    public string? CoreAssetsUrl { get; init; }
+    public string? CoreAssetsCheckPath { get; init; }
+
+    public EmulatorCoreInfo GetEffectiveCore(AppSettings? settings)
+    {
+        if (AvailableCores.Count == 0)
+        {
+            return new EmulatorCoreInfo
+            {
+                Id = $"{Id}_default",
+                Name = CoreName,
+                DllName = CoreDllName,
+                DownloadFile = CoreDownloadFile,
+                CoreOptions = CoreOptions
+            };
+        }
+
+        if (settings?.SelectedCores != null &&
+            settings.SelectedCores.TryGetValue(Id, out var selectedId))
+        {
+            var match = AvailableCores.FirstOrDefault(c =>
+                string.Equals(c.Id, selectedId, System.StringComparison.OrdinalIgnoreCase));
+            if (match != null) return match;
+        }
+
+        return AvailableCores[0];
+    }
+
+    private static readonly HashSet<string> AmbiguousExtensions = new() { ".bin", ".zip", ".7z", ".rom", ".iso", ".cue" };
+
+    private static string Norm(string s) =>
+        new string(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+
+    public bool MatchesFolderName(string segment)
+    {
+        var n = Norm(segment);
+        if (n.Length == 0) return false;
+        return n == Norm(Name) || n == Norm(ShortName) || n == Id || Hints.Any(h => Norm(h) == n);
+    }
+
+    /// <summary>Finds the system whose name matches any folder in the path (deepest folder first).</summary>
+    public static ConsoleSystem? FromFolderPath(string? filePathOrDir)
+    {
+        if (string.IsNullOrEmpty(filePathOrDir)) return null;
+        var dir = System.IO.Path.HasExtension(filePathOrDir) ? System.IO.Path.GetDirectoryName(filePathOrDir) : filePathOrDir;
+        while (!string.IsNullOrEmpty(dir))
+        {
+            var seg = System.IO.Path.GetFileName(dir);
+            var hit = AllSystems.FirstOrDefault(s => s.MatchesFolderName(seg));
+            if (hit != null) return hit;
+            dir = System.IO.Path.GetDirectoryName(dir);
+        }
+        return null;
+    }
+
+    /// <summary>Detects the system from the file extension, falling back to the folder name for ambiguous ones (.bin, .zip...).</summary>
+    public static ConsoleSystem? Detect(string path)
+    {
+        var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        return DetectExt(ext, path);
+    }
+
+    public static ConsoleSystem? DetectExt(string ext, string contextPath)
+    {
+        ext = ext.ToLowerInvariant();
+        if (!AmbiguousExtensions.Contains(ext))
+            return AllSystems.FirstOrDefault(s => s.Extensions.Contains(ext));
+
+        var byFolder = FromFolderPath(contextPath);
+        if (byFolder != null && (byFolder.Extensions.Contains(ext) || ext is ".zip" or ".7z"))
+            return byFolder;
+
+        if (ext == ".iso")
+            return DetectIsoFile(contextPath);
+
+        // .cue is always a disc image (PlayStation); other ambiguous ones need the folder hint
+        if (ext == ".cue") return GetById("psx");
+        return null;
+    }
+
+    /// <summary>Inspects the ISO-9660 Primary Volume Descriptor (and raw 2352-byte CD offsets) to distinguish PS1 vs PSP ISOs.</summary>
+    public static ConsoleSystem? DetectIsoBytes(ReadOnlySpan<byte> header)
+    {
+        static bool MatchPvdAt(ReadOnlySpan<byte> span, int offset, out string sysId)
+        {
+            sysId = "";
+            if (offset < 0 || span.Length < offset + 40) return false;
+            if (span[offset] != 0x01 || span[offset + 1] != (byte)'C' || span[offset + 2] != (byte)'D' ||
+                span[offset + 3] != (byte)'0' || span[offset + 4] != (byte)'0' || span[offset + 5] != (byte)'1')
+                return false;
+            sysId = Encoding.ASCII.GetString(span.Slice(offset + 8, 32));
+            return true;
+        }
+
+        // Standard 2048-byte sector PVD (sector 16 = 0x8000) and raw 2352-byte CD PVD (Mode 2 = 0x9318, Mode 1 = 0x9310)
+        int[] pvdOffsets = { 0x8000, 0x9318, 0x9310 };
+        foreach (int off in pvdOffsets)
+        {
+            if (MatchPvdAt(header, off, out var sysId))
+            {
+                if (sysId.Contains("PSP GAME", StringComparison.OrdinalIgnoreCase))
+                    return GetById("psp");
+                if (sysId.Contains("PLAYSTATION", StringComparison.OrdinalIgnoreCase))
+                    return GetById("psx");
+            }
+        }
+
+        // Fallback ASCII signature scan in header
+        string text = Encoding.ASCII.GetString(header);
+        if (text.Contains("PSP GAME", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("UMD_DATA.BIN", StringComparison.OrdinalIgnoreCase))
+            return GetById("psp");
+        if (text.Contains("PLAYSTATION", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("Licensed by Sony Computer Entertainment", StringComparison.OrdinalIgnoreCase))
+            return GetById("psx");
+
+        return null;
+    }
+
+    public static ConsoleSystem? DetectIsoFile(string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath)) return null;
+            using var fs = File.OpenRead(filePath);
+            return DetectIsoStream(fs);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static ConsoleSystem? DetectIsoStream(Stream stream)
+    {
+        try
+        {
+            byte[] buf = new byte[48 * 1024];
+            int total = 0;
+            while (total < buf.Length)
+            {
+                int n = stream.Read(buf, total, buf.Length - total);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total > 0 ? DetectIsoBytes(buf.AsSpan(0, total)) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+
+    public string CoreDownloadUrl => $"https://buildbot.libretro.com/nightly/windows/x86_64/latest/{CoreDownloadFile}";
+    public string IconResourceUri => $"pack://application:,,,/OpenEmuWin;component/Assets/ConsoleIcons/{Id}.png";
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Windows.Media.Imaging.BitmapImage?> _iconCache = new();
+
+    public System.Windows.Media.Imaging.BitmapImage? LoadIconBitmap()
+    {
+        return _iconCache.GetOrAdd(Id, _ =>
+        {
+            try
+            {
+                var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bmp.UriSource = new System.Uri(IconResourceUri, System.UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
+        });
+    }
+
+    public static readonly List<ConsoleSystem> AllSystems = new()
+    {
+        new ConsoleSystem
+        {
+            Id = "nes",
+            Name = "Nintendo (NES)",
+            ShortName = "NES",
+            Manufacturer = "Nintendo",
+            CoreName = "Nestopia UE",
+            CoreDllName = "nestopia_libretro.dll",
+            CoreDownloadFile = "nestopia_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Nintendo Entertainment System",
+            ThumbnailRepos = new[] { "Nintendo_-_Nintendo_Entertainment_System" },
+            NoIntroDatName = "Nintendo - Nintendo Entertainment System",
+            OpenVgdbSystemNames = new[] { "Nintendo Entertainment System", "NES" },
+            AccentColor = "#E53935",
+            IconGlyph = "NES",
+            Extensions = new[] { ".nes", ".unf", ".unif", ".fds" },
+            AspectRatio = 4.0 / 3.0,
+            ControllerStyle = "nes",
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "snes",
+            Name = "Super Nintendo (SNES)",
+            ShortName = "SNES",
+            Manufacturer = "Nintendo",
+            CoreName = "Snes9x",
+            CoreDllName = "snes9x_libretro.dll",
+            CoreDownloadFile = "snes9x_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Super Nintendo Entertainment System",
+            ThumbnailRepos = new[] { "Nintendo_-_Super_Nintendo_Entertainment_System" },
+            NoIntroDatName = "Nintendo - Super Nintendo Entertainment System",
+            OpenVgdbSystemNames = new[] { "Super Nintendo Entertainment System", "SNES" },
+            AccentColor = "#7E57C2",
+            IconGlyph = "SNES",
+            Extensions = new[] { ".sfc", ".smc", ".swc", ".fig" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 1.38,
+            ControllerStyle = "snes",
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "gba",
+            Name = "Game Boy Advance",
+            ShortName = "GBA",
+            Manufacturer = "Nintendo",
+            CoreName = "mGBA",
+            CoreDllName = "mgba_libretro.dll",
+            CoreDownloadFile = "mgba_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Game Boy Advance",
+            ThumbnailRepos = new[] { "Nintendo_-_Game_Boy_Advance" },
+            NoIntroDatName = "Nintendo - Game Boy Advance",
+            OpenVgdbSystemNames = new[] { "Game Boy Advance", "GBA" },
+            AccentColor = "#5C6BC0",
+            IconGlyph = "GBA",
+            Extensions = new[] { ".gba" },
+            AspectRatio = 3.0 / 2.0,
+            BoxAspectRatio = 1.0,
+            ControllerStyle = "gba",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid,
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "gb",
+            Name = "Game Boy / Color",
+            ShortName = "GB/GBC",
+            Manufacturer = "Nintendo",
+            CoreName = "Gambatte",
+            CoreDllName = "gambatte_libretro.dll",
+            CoreDownloadFile = "gambatte_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Game Boy Color",
+            ThumbnailRepos = new[] { "Nintendo_-_Game_Boy_Color", "Nintendo_-_Game_Boy" },
+            NoIntroDatName = "Nintendo - Game Boy Color",
+            OpenVgdbSystemNames = new[] { "Game Boy Color", "Game Boy", "GBC", "GB" },
+            AccentColor = "#66BB6A",
+            IconGlyph = "GB",
+            Extensions = new[] { ".gb", ".gbc" },
+            AspectRatio = 10.0 / 9.0,
+            BoxAspectRatio = 1.0,
+            ControllerStyle = "gb",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid,
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "genesis",
+            Name = "Sega Genesis / Mega Drive",
+            ShortName = "Genesis",
+            Manufacturer = "Sega",
+            CoreName = "Genesis Plus GX",
+            CoreDllName = "genesis_plus_gx_libretro.dll",
+            CoreDownloadFile = "genesis_plus_gx_libretro.dll.zip",
+            ThumbnailSystemName = "Sega - Mega Drive - Genesis",
+            ThumbnailRepos = new[] { "Sega_-_Mega_Drive_-_Genesis" },
+            NoIntroDatName = "Sega - Mega Drive - Genesis",
+            OpenVgdbSystemNames = new[] { "Sega Genesis", "Mega Drive" },
+            AccentColor = "#29B6F6",
+            IconGlyph = "MD",
+            Extensions = new[] { ".md", ".gen", ".smd", ".bin" },
+            Hints = new[] { "genesis", "megadrive", "mega drive", "sega genesis", "sega megadrive" },
+            AspectRatio = 4.0 / 3.0,
+            ControllerStyle = "genesis",
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "sms",
+            Name = "Sega Master System",
+            ShortName = "SMS",
+            Manufacturer = "Sega",
+            CoreName = "Genesis Plus GX",
+            CoreDllName = "genesis_plus_gx_libretro.dll",
+            CoreDownloadFile = "genesis_plus_gx_libretro.dll.zip",
+            ThumbnailSystemName = "Sega - Master System - Mark III",
+            ThumbnailRepos = new[] { "Sega_-_Master_System_-_Mark_III" },
+            NoIntroDatName = "Sega - Master System - Mark III",
+            OpenVgdbSystemNames = new[] { "Sega Master System", "Master System" },
+            AccentColor = "#EF5350",
+            IconGlyph = "SMS",
+            Extensions = new[] { ".sms" },
+            AspectRatio = 4.0 / 3.0,
+            ControllerStyle = "nes",
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "gg",
+            Name = "Sega Game Gear",
+            ShortName = "Game Gear",
+            Manufacturer = "Sega",
+            CoreName = "Genesis Plus GX",
+            CoreDllName = "genesis_plus_gx_libretro.dll",
+            CoreDownloadFile = "genesis_plus_gx_libretro.dll.zip",
+            ThumbnailSystemName = "Sega - Game Gear",
+            ThumbnailRepos = new[] { "Sega_-_Game_Gear" },
+            NoIntroDatName = "Sega - Game Gear",
+            OpenVgdbSystemNames = new[] { "Game Gear", "Sega Game Gear" },
+            AccentColor = "#42A5F5",
+            IconGlyph = "GG",
+            Extensions = new[] { ".gg" },
+            AspectRatio = 10.0 / 9.0,
+            ControllerStyle = "gb",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid,
+            EnabledByDefault = false
+        },
+        new ConsoleSystem
+        {
+            Id = "nds",
+            Name = "Nintendo DS",
+            ShortName = "NDS",
+            Manufacturer = "Nintendo",
+            CoreName = "melonDS",
+            CoreDllName = "melonds_libretro.dll",
+            CoreDownloadFile = "melonds_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Nintendo DS",
+            ThumbnailRepos = new[] { "Nintendo_-_Nintendo_DS" },
+            NoIntroDatName = "Nintendo - Nintendo DS",
+            OpenVgdbSystemNames = new[] { "Nintendo DS", "NDS" },
+            AccentColor = "#90A4AE",
+            IconGlyph = "NDS",
+            Extensions = new[] { ".nds" },
+            AspectRatio = 4.0 / 6.0,
+            BoxAspectRatio = 1.0,
+            ControllerStyle = "snes",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid,
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "psx",
+            Name = "Sony PlayStation",
+            ShortName = "PS1",
+            Manufacturer = "Sony",
+            CoreName = "PCSX ReARMed",
+            CoreDllName = "pcsx_rearmed_libretro.dll",
+            CoreDownloadFile = "pcsx_rearmed_libretro.dll.zip",
+            ThumbnailSystemName = "Sony - PlayStation",
+            ThumbnailRepos = new[] { "Sony_-_PlayStation" },
+            OpenVgdbSystemNames = new[] { "PlayStation", "PS1" },
+            AccentColor = "#546E7A",
+            IconGlyph = "PS1",
+            Extensions = new[] { ".cue", ".iso", ".chd", ".pbp", ".m3u", ".img", ".ccd" },
+            Hints = new[] { "psx", "ps1", "psone", "playstation", "playstation 1", "playstation1", "sony playstation", "sony playstation 1", "psx1" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 1.0,
+            ControllerStyle = "psx",
+            EnabledByDefault = true
+        },
+        new ConsoleSystem
+        {
+            Id = "atari2600",
+            Name = "Atari 2600",
+            ShortName = "Atari 2600",
+            Manufacturer = "Atari",
+            CoreName = "Stella",
+            CoreDllName = "stella_libretro.dll",
+            CoreDownloadFile = "stella_libretro.dll.zip",
+            ThumbnailSystemName = "Atari - 2600",
+            ThumbnailRepos = new[] { "Atari_-_2600" },
+            NoIntroDatName = "Atari - 2600",
+            OpenVgdbSystemNames = new[] { "Atari 2600", "2600" },
+            AccentColor = "#FFA726",
+            IconGlyph = "2600",
+            Extensions = new[] { ".a26", ".bin" },
+            AspectRatio = 4.0 / 3.0,
+            ControllerStyle = "atari",
+            EnabledByDefault = false
+        },
+        new ConsoleSystem
+        {
+            Id = "intellivision",
+            Name = "Intellivision",
+            ShortName = "Intellivision",
+            Manufacturer = "Mattel",
+            CoreName = "FreeIntv",
+            CoreDllName = "freeintv_libretro.dll",
+            CoreDownloadFile = "freeintv_libretro.dll.zip",
+            ThumbnailSystemName = "Mattel - Intellivision",
+            ThumbnailRepos = new[] { "Mattel_-_Intellivision" },
+            NoIntroDatName = "Mattel - Intellivision",
+            OpenVgdbSystemNames = new[] { "Intellivision", "Mattel Intellivision" },
+            AccentColor = "#8D6E63",
+            IconGlyph = "INTV",
+            Extensions = new[] { ".int", ".bin", ".rom" },
+            AspectRatio = 4.0 / 3.0,
+            ControllerStyle = "atari",
+            RequiredBios = new[] { "exec.bin", "grom.bin" }
+        },
+        new ConsoleSystem
+        {
+            Id = "colecovision",
+            Name = "ColecoVision",
+            ShortName = "Coleco",
+            Manufacturer = "Coleco",
+            CoreName = "Gearcoleco",
+            CoreDllName = "gearcoleco_libretro.dll",
+            CoreDownloadFile = "gearcoleco_libretro.dll.zip",
+            ThumbnailSystemName = "Coleco - ColecoVision",
+            ThumbnailRepos = new[] { "Coleco_-_ColecoVision" },
+            NoIntroDatName = "Coleco - ColecoVision",
+            OpenVgdbSystemNames = new[] { "ColecoVision" },
+            AccentColor = "#26A69A",
+            IconGlyph = "CV",
+            Extensions = new[] { ".col", ".cv", ".rom", ".bin" },
+            AspectRatio = 4.0 / 3.0,
+            ControllerStyle = "atari",
+            RequiredBios = new[] { "colecovision.rom" }
+        },
+        new ConsoleSystem
+        {
+            Id = "vectrex",
+            Name = "Vectrex",
+            ShortName = "Vectrex",
+            Manufacturer = "GCE",
+            CoreName = "VecX",
+            CoreDllName = "vecx_libretro.dll",
+            CoreDownloadFile = "vecx_libretro.dll.zip",
+            ThumbnailSystemName = "GCE - Vectrex",
+            ThumbnailRepos = new[] { "GCE_-_Vectrex" },
+            NoIntroDatName = "GCE - Vectrex",
+            OpenVgdbSystemNames = new[] { "Vectrex" },
+            AccentColor = "#78909C",
+            IconGlyph = "VEC",
+            Extensions = new[] { ".vec", ".gam", ".bin" },
+            AspectRatio = 3.0 / 4.0,
+            ControllerStyle = "snes",
+            IsVectorDisplay = true,
+            CoreOptions = new()
+            {
+                ["vecx_use_hw"] = "Software",
+                ["vecx_res_multi"] = "3"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "arcade",
+            Name = "Arcade",
+            ShortName = "Arcade",
+            Manufacturer = "Arcade",
+            CoreName = "MAME 2003-Plus",
+            CoreDllName = "mame2003_plus_libretro.dll",
+            CoreDownloadFile = "mame2003_plus_libretro.dll.zip",
+            ThumbnailSystemName = "MAME",
+            ThumbnailRepos = new[] { "MAME", "FBNeo_-_Arcade_Games" },
+            OpenVgdbSystemNames = new[] { "Arcade", "MAME" },
+            AccentColor = "#FF7043",
+            IconGlyph = "ARC",
+            Extensions = new[] { ".zip", ".7z" },
+            Hints = new[] { "arcade", "mame", "mame2003", "mame2003plus", "mame2010", "fbneo", "fba", "neogeo", "cps", "cps1", "cps2", "cps3" },
+            KeepArchive = true,
+            AspectRatio = 4.0 / 3.0,
+            ControllerStyle = "snes",
+            DefaultVideoFilter = VideoFilterMode.CrtArcade,
+            EnabledByDefault = true,
+            AvailableCores = new List<EmulatorCoreInfo>
+            {
+                new()
+                {
+                    Id = "mame2003_plus",
+                    Name = "MAME 2003-Plus",
+                    DllName = "mame2003_plus_libretro.dll",
+                    DownloadFile = "mame2003_plus_libretro.dll.zip",
+                    Description = "Consigliato • leggero (~9 MB), romset 0.78+",
+                    CoreOptions = new()
+                    {
+                        ["mame2003-plus_skip_disclaimer"] = "enabled",
+                        ["mame2003-plus_skip_warnings"] = "enabled",
+                        ["mame2003-plus_sample_rate"] = "44100",
+                        ["mame2003-plus_gamma"] = "1.0",
+                        ["mame2003-plus_brightness"] = "1.0",
+                        ["mame2003-plus_tate_mode"] = "disabled",
+                        ["mame2003-plus_analog"] = "digital"
+                    }
+                },
+                new()
+                {
+                    Id = "mame",
+                    Name = "MAME (Current)",
+                    DllName = "mame_libretro.dll",
+                    DownloadFile = "mame_libretro.dll.zip",
+                    Description = "MAME completo recente (~103 MB), romset 0.2xx",
+                    CoreOptions = new()
+                    {
+                        ["mame_boot_to_osd"] = "disabled",
+                        ["mame_boot_to_bios"] = "disabled",
+                        ["mame_read_config"] = "disabled",
+                        ["mame_write_config"] = "disabled",
+                        ["mame_softlists_enable"] = "disabled",
+                        ["mame_softlists_auto_media"] = "disabled",
+                        ["mame_auto_save"] = "disabled",
+                        ["mame_throttle"] = "disabled",
+                        ["mame_mouse_enable"] = "disabled",
+                        ["mame_lightgun_mode"] = "none"
+                    }
+                },
+                new()
+                {
+                    Id = "fbneo",
+                    Name = "FinalBurn Neo",
+                    DllName = "fbneo_libretro.dll",
+                    DownloadFile = "fbneo_libretro.dll.zip",
+                    Description = "Neo Geo, Capcom CPS1/2/3 e Arcade (~19 MB)",
+                    CoreOptions = new()
+                    {
+                        ["fbneo-diagnostic-input"] = "Hold Start"
+                    }
+                }
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "n64",
+            Name = "Nintendo 64",
+            ShortName = "N64",
+            Manufacturer = "Nintendo",
+            CoreName = "Mupen64Plus-Next (software)",
+            CoreDllName = "mupen64plus_next_libretro.dll",
+            CoreDownloadFile = "mupen64plus_next_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Nintendo 64",
+            ThumbnailRepos = new[] { "Nintendo_-_Nintendo_64" },
+            NoIntroDatName = "Nintendo - Nintendo 64",
+            OpenVgdbSystemNames = new[] { "Nintendo 64", "N64" },
+            AccentColor = "#43A047",
+            IconGlyph = "N64",
+            Extensions = new[] { ".z64", ".n64", ".v64" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 1.42,
+            ControllerStyle = "snes",
+            // CPU-rendered RDP (no OpenGL needed): slower but works with this frontend
+            CoreOptions = new()
+            {
+                ["mupen64plus-rdp-plugin"] = "angrylion",
+                ["mupen64plus-rsp-plugin"] = "cxd4",
+                ["mupen64plus-cpucore"] = "dynamic_recompiler"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "psp",
+            Name = "Sony PSP",
+            ShortName = "PSP",
+            Manufacturer = "Sony",
+            CoreName = "PPSSPP",
+            CoreDllName = "ppsspp_libretro.dll",
+            CoreDownloadFile = "ppsspp_libretro.dll.zip",
+            ThumbnailSystemName = "Sony - PlayStation Portable",
+            ThumbnailRepos = new[] { "Sony_-_PlayStation_Portable" },
+            OpenVgdbSystemNames = new[] { "PlayStation Portable", "PSP" },
+            AccentColor = "#5C6BC0",
+            IconGlyph = "PSP",
+            Extensions = new[] { ".iso", ".cso" },
+            AspectRatio = 16.0 / 9.0,
+            BoxAspectRatio = 0.58,
+            ControllerStyle = "psx",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid,
+            CoreAssetsUrl = "https://buildbot.libretro.com/assets/system/PPSSPP.zip",
+            CoreAssetsCheckPath = @"PPSSPP\ppge_atlas.zim",
+            CoreOptions = new()
+            {
+                ["ppsspp_backend"] = "opengl",
+                ["ppsspp_internal_resolution"] = "960x544",
+                ["ppsspp_cpu_core"] = "JIT",
+                ["ppsspp_software_rendering"] = "disabled",
+                ["ppsspp_auto_frameskip"] = "disabled",
+                ["ppsspp_frameskip"] = "0"
+            }
+        }
+    };
+
+    public static ConsoleSystem? GetById(string id) =>
+        AllSystems.FirstOrDefault(s => s.Id == id);
+
+    public static ConsoleSystem? DetectByExtension(string ext) => DetectExt(ext, "");
+}
