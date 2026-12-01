@@ -182,9 +182,10 @@
                                 <!-- COLLECTIONS Header -->
                                 <Grid Margin="16,16,12,6">
                                     <TextBlock Text="COLLEZIONI" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
-                                    <Button Content="+" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0"
-                                            Foreground="{StaticResource TextSecondaryBrush}" FontSize="15" FontWeight="Bold"
-                                            Cursor="Hand" ToolTip="Nuova collezione" Click="AddCollection_Click"/>
+                                    <Button Content="+" HorizontalAlignment="Right" Width="22" Height="22"
+                                            Style="{StaticResource GhostIconButtonStyle}"
+                                            FontSize="15" FontWeight="SemiBold"
+                                            ToolTip="Nuova collezione" Click="AddCollection_Click"/>
                                 </Grid>
                                 <StackPanel x:Name="CollectionsSidebarPanel"/>
                             </StackPanel>
@@ -203,8 +204,8 @@
                                     <TextBlock x:Name="ScanStatusText" Grid.Column="1" Text="OpenEmuWin" FontSize="11"
                                                Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                     <Button x:Name="CancelScanBtn" Grid.Column="2" Content="✕" Visibility="Collapsed"
-                                            Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextSecondaryBrush}"
-                                            FontSize="11" Padding="4,0" Margin="4,0,0,0" Cursor="Hand"
+                                            Width="20" Height="20" Style="{StaticResource GhostIconButtonStyle}"
+                                            FontSize="11" Margin="4,0,0,0"
                                             ToolTip="Interrompi scansione" Click="CancelScan_Click"/>
                                 </Grid>
                                 <TextBlock x:Name="ScanDetailText" FontSize="10" Foreground="{StaticResource TextMutedBrush}"

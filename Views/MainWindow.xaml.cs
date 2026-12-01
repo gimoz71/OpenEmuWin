@@ -1690,119 +1690,121 @@ public partial class MainWindow : Window
         base.OnDeactivated(e);
     }
 
-    private void AddCollection_Click(object sender, RoutedEventArgs e)
+    private string? PromptTextInput(string title, string label, string initialText, string confirmText)
     {
-        // Minimal clean prompt window in OpenEmu dark style
+        string? result = null;
         var prompt = new Window
         {
-            Title = "Nuova Collezione",
-            Width = 340,
-            Height = 145,
+            Title = title,
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
+            ShowInTaskbar = false,
             ResizeMode = ResizeMode.NoResize,
             Background = (Brush)FindResource("BgWindowBrush")
         };
 
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = "Nome della collezione:", Margin = new Thickness(0, 0, 0, 8), FontSize = 12.5 });
-        var tb = new TextBox { Style = (Style)FindResource("SearchBoxStyle"), Height = 30 };
+        var panel = new StackPanel { Margin = new Thickness(18, 16, 18, 18) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            Margin = new Thickness(0, 0, 0, 8),
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold
+        });
+
+        var tb = new TextBox
+        {
+            Height = 32,
+            Padding = new Thickness(10, 5, 10, 5),
+            Background = new SolidColorBrush(Color.FromRgb(26, 28, 34)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(58, 63, 75)),
+            BorderThickness = new Thickness(1),
+            Foreground = (Brush)FindResource("TextPrimaryBrush"),
+            CaretBrush = (Brush)FindResource("TextPrimaryBrush"),
+            FontSize = 12.5,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Text = initialText
+        };
         panel.Children.Add(tb);
 
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        var ok = new Button { Content = "Crea", Style = (Style)FindResource("AccentButtonStyle"), IsDefault = true };
+        var btns = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0)
+        };
+        var cancel = new Button
+        {
+            Content = "Annulla",
+            Style = (Style)FindResource("ToolbarButtonStyle"),
+            IsCancel = true,
+            Padding = new Thickness(14, 6, 14, 6),
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        var ok = new Button
+        {
+            Content = confirmText,
+            Style = (Style)FindResource("AccentButtonStyle"),
+            IsDefault = true,
+            Padding = new Thickness(16, 6, 16, 6)
+        };
         ok.Click += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(tb.Text))
             {
-                App.Library.AddCollection(tb.Text);
-                RebuildSidebar();
+                result = tb.Text.Trim();
+                prompt.DialogResult = true;
                 prompt.Close();
             }
         };
+        btns.Children.Add(cancel);
         btns.Children.Add(ok);
         panel.Children.Add(btns);
         prompt.Content = panel;
-        tb.Focus();
+        prompt.Loaded += (_, _) =>
+        {
+            tb.Focus();
+            if (!string.IsNullOrEmpty(initialText))
+                tb.SelectAll();
+        };
         prompt.ShowDialog();
+        return result;
+    }
+
+    private void AddCollection_Click(object sender, RoutedEventArgs e)
+    {
+        var name = PromptTextInput("Nuova Collezione", "Nome della collezione:", "", "Crea");
+        if (!string.IsNullOrEmpty(name))
+        {
+            App.Library.AddCollection(name);
+            RebuildSidebar();
+        }
     }
 
     private void PromptRenameCollection(CollectionEntry col)
     {
-        var prompt = new Window
+        var name = PromptTextInput("Rinomina Collezione", "Nuovo nome:", col.Name, "Salva");
+        if (!string.IsNullOrEmpty(name))
         {
-            Title = "Rinomina Collezione",
-            Width = 340,
-            Height = 145,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this,
-            ResizeMode = ResizeMode.NoResize,
-            Background = (Brush)FindResource("BgWindowBrush")
-        };
-
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = "Nuovo nome:", Margin = new Thickness(0, 0, 0, 8), FontSize = 12.5 });
-        var tb = new TextBox { Style = (Style)FindResource("SearchBoxStyle"), Height = 30, Text = col.Name };
-        panel.Children.Add(tb);
-
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        var ok = new Button { Content = "Salva", Style = (Style)FindResource("AccentButtonStyle"), IsDefault = true };
-        ok.Click += (_, _) =>
-        {
-            if (!string.IsNullOrWhiteSpace(tb.Text))
-            {
-                App.Library.RenameCollection(col, tb.Text);
-                RebuildSidebar();
-                if (_currentNavMode == $"collection:{col.Id}")
-                    RefreshCurrentView();
-                prompt.Close();
-            }
-        };
-        btns.Children.Add(ok);
-        panel.Children.Add(btns);
-        prompt.Content = panel;
-        tb.Focus();
-        tb.SelectAll();
-        prompt.ShowDialog();
+            App.Library.RenameCollection(col, name);
+            RebuildSidebar();
+            if (_currentNavMode == $"collection:{col.Id}")
+                RefreshCurrentView();
+        }
     }
 
     private void PromptRenameGame(GameEntry game)
     {
-        var prompt = new Window
+        var title = PromptTextInput("Rinomina Gioco", "Titolo visualizzato:", game.Title, "Salva");
+        if (!string.IsNullOrEmpty(title))
         {
-            Title = "Rinomina Gioco",
-            Width = 380,
-            Height = 150,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this,
-            ResizeMode = ResizeMode.NoResize,
-            Background = (Brush)FindResource("BgWindowBrush")
-        };
-
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = "Titolo visualizzato:", Margin = new Thickness(0, 0, 0, 8), FontSize = 12.5 });
-        var tb = new TextBox { Style = (Style)FindResource("SearchBoxStyle"), Height = 32, Text = game.Title };
-        tb.SelectAll();
-        panel.Children.Add(tb);
-
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        var ok = new Button { Content = "Salva", Style = (Style)FindResource("AccentButtonStyle"), IsDefault = true };
-        ok.Click += (_, _) =>
-        {
-            if (!string.IsNullOrWhiteSpace(tb.Text))
-            {
-                game.Title = tb.Text.Trim();
-                game.HasCanonicalTitle = true;
-                App.Library.Save();
-                OnGameMetadataUpdated(game);
-                prompt.Close();
-            }
-        };
-        btns.Children.Add(ok);
-        panel.Children.Add(btns);
-        prompt.Content = panel;
-        tb.Focus();
-        prompt.ShowDialog();
+            game.Title = title;
+            game.HasCanonicalTitle = true;
+            App.Library.Save();
+            OnGameMetadataUpdated(game);
+        }
     }
 
     private void ViewMode_Changed(object sender, RoutedEventArgs e) => RefreshCurrentView();
