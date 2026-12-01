@@ -112,9 +112,20 @@
             <!-- 1. LIBRARY TAB -->
             <ScrollViewer x:Name="PanelLibrary" Visibility="Visible" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
                 <StackPanel Background="Transparent">
-                    <TextBlock Text="Console visibili nella barra laterale" FontSize="14" FontWeight="SemiBold"/>
-                    <TextBlock Text="Attiva o nascondi le console in OpenEmuWin per mantenere la libreria ordinata."
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,10"/>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Console visibili nella barra laterale" FontSize="14" FontWeight="SemiBold"/>
+                            <TextBlock Text="Attiva o nascondi le console in OpenEmuWin per mantenere la libreria ordinata."
+                                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="ToggleAllSystemsBtn" Grid.Column="1" Content="Seleziona tutto"
+                                Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center"
+                                Click="ToggleAllSystems_Click"/>
+                    </Grid>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14" MaxHeight="195">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">

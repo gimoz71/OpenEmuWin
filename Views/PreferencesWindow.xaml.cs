@@ -80,6 +80,7 @@ public partial class PreferencesWindow : Window
 
         AutoBoxArtCheck.IsChecked = App.Library.Settings.AutoFetchBoxArt;
         ScanOnStartupCheck.IsChecked = App.Library.Settings.ScanOnStartup;
+        UpdateToggleAllSystemsButton();
         RefreshRomFoldersList();
         RefreshLibraryLocationText();
     }
@@ -303,6 +304,43 @@ public partial class PreferencesWindow : Window
         }
 
         App.Library.Save();
+        UpdateToggleAllSystemsButton();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void UpdateToggleAllSystemsButton()
+    {
+        if (ToggleAllSystemsBtn == null) return;
+        bool allSelected = ConsoleSystem.AllSystems.All(s => App.Library.Settings.EnabledSystems.Contains(s.Id));
+        ToggleAllSystemsBtn.Content = allSelected ? "Deseleziona tutto" : "Seleziona tutto";
+    }
+
+    private void ToggleAllSystems_Click(object sender, RoutedEventArgs e)
+    {
+        bool allSelected = ConsoleSystem.AllSystems.All(s => App.Library.Settings.EnabledSystems.Contains(s.Id));
+        bool enableAll = !allSelected;
+
+        bool prev = _isInitializing;
+        _isInitializing = true;
+        try
+        {
+            App.Library.Settings.EnabledSystems.Clear();
+            if (enableAll)
+            {
+                foreach (var sys in ConsoleSystem.AllSystems)
+                    App.Library.Settings.EnabledSystems.Add(sys.Id);
+            }
+
+            foreach (var child in SystemsToggleGrid.Children.OfType<CheckBox>())
+                child.IsChecked = enableAll;
+        }
+        finally
+        {
+            _isInitializing = prev;
+        }
+
+        App.Library.Save();
+        UpdateToggleAllSystemsButton();
         SettingsUpdated?.Invoke();
     }
 
