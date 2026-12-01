@@ -20,6 +20,12 @@ internal static class LibretroShimLoader
     internal delegate void ShimSetInputDelegate(IntPtr joypad16, short lx, short ly, short rx, short ry);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void ShimSendKeyDelegate(uint keycode, int down, uint character, ushort mods);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void ShimClearKeysDelegate();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate IntPtr ShimGetPtrDelegate();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -46,6 +52,8 @@ internal static class LibretroShimLoader
     internal static ShimResetDelegate Reset { get; private set; } = null!;
     internal static ShimSetOptionDelegate SetOption { get; private set; } = null!;
     internal static ShimSetInputDelegate SetInput { get; private set; } = null!;
+    internal static ShimSendKeyDelegate SendKey { get; private set; } = null!;
+    internal static ShimClearKeysDelegate ClearKeyboard { get; private set; } = null!;
     internal static ShimGetPtrDelegate GetEnvCb { get; private set; } = null!;
     internal static ShimGetPtrDelegate GetVideoCb { get; private set; } = null!;
     internal static ShimGetPtrDelegate GetAudioSampleCb { get; private set; } = null!;
@@ -97,6 +105,8 @@ internal static class LibretroShimLoader
             Reset = Bind<ShimResetDelegate>(handle, "shim_reset");
             SetOption = Bind<ShimSetOptionDelegate>(handle, "shim_set_option");
             SetInput = Bind<ShimSetInputDelegate>(handle, "shim_set_input");
+            SendKey = Bind<ShimSendKeyDelegate>(handle, "shim_send_key");
+            ClearKeyboard = Bind<ShimClearKeysDelegate>(handle, "shim_clear_keys");
             GetEnvCb = Bind<ShimGetPtrDelegate>(handle, "shim_get_env_cb");
             GetVideoCb = Bind<ShimGetPtrDelegate>(handle, "shim_get_video_cb");
             GetAudioSampleCb = Bind<ShimGetPtrDelegate>(handle, "shim_get_audio_sample_cb");

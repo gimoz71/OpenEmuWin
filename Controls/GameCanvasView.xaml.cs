@@ -161,6 +161,15 @@ public partial class GameCanvasView : UserControl
         var filter = _currentFilter;
         var options = coreOptions ?? system.CoreOptions;
 
+        bool isArcade = system.Id == "arcade";
+        bool isFbneo = Path.GetFileName(coreDllPath).Contains("fbneo", StringComparison.OrdinalIgnoreCase);
+        _host.EnableArcadeKeyboardNavigation = isArcade && !isFbneo;
+        ArcadeMenuBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
+        ArcadeMenuLabel.Text = isFbneo ? "Service" : "MAME";
+        ArcadeMenuBtn.ToolTip = isFbneo
+            ? "Apri menu diagnostico / Soft DIPs (F2)"
+            : "Apri menu configurazione MAME (F2) • Service/Test (F3)";
+
         var ownerWin = Window.GetWindow(this);
         SyncWindowFocusState(ownerWin, ownerWin?.IsActive ?? true);
 
@@ -247,6 +256,7 @@ public partial class GameCanvasView : UserControl
 
         _host.Stop();
         _host.SetVectorPersistence(false);
+        ArcadeMenuBtn.Visibility = Visibility.Collapsed;
         Interlocked.Exchange(ref _framePending, 0);
         _bitmapRing = new WriteableBitmap?[3];
         _bitmapRingIndex = 0;
@@ -451,6 +461,18 @@ public partial class GameCanvasView : UserControl
         if (key == Key.F5)
         {
             PerformQuickSave();
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.F2 && _currentSystem?.Id == "arcade")
+        {
+            TriggerArcadeConfigMenu();
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.F3 && _currentSystem?.Id == "arcade")
+        {
+            TriggerArcadeServiceMode();
             e.Handled = true;
             return;
         }
@@ -974,6 +996,59 @@ public partial class GameCanvasView : UserControl
         CloseAllPopups();
         if (_currentSystem != null)
             OpenControlsRequested?.Invoke(_currentSystem.Id);
+    }
+
+    private void ArcadeMenu_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        TriggerArcadeConfigMenu();
+        Focus();
+    }
+
+    private void TriggerArcadeConfigMenu()
+    {
+        if (!_host.IsRunning || _currentSystem?.Id != "arcade")
+            return;
+
+        if (_host.IsPaused)
+        {
+            _host.SetPaused(false);
+            UpdatePauseVisuals(false);
+        }
+
+        if (_host.ActiveCoreDllName.Contains("fbneo", StringComparison.OrdinalIgnoreCase))
+        {
+            _host.PulseRetroButton(RetroButton.Start, holdFrames: 125);
+            ShowToast("Apertura menu diagnostico FBNeo (Hold Start)...");
+        }
+        else
+        {
+            _host.PulseRetroKey(LibretroHost.RetroKeyTab, holdFrames: 6);
+            ShowToast("Menu configurazione MAME (F2 per chiudere)");
+        }
+    }
+
+    private void TriggerArcadeServiceMode()
+    {
+        if (!_host.IsRunning || _currentSystem?.Id != "arcade")
+            return;
+
+        if (_host.IsPaused)
+        {
+            _host.SetPaused(false);
+            UpdatePauseVisuals(false);
+        }
+
+        if (_host.ActiveCoreDllName.Contains("fbneo", StringComparison.OrdinalIgnoreCase))
+        {
+            _host.PulseRetroButton(RetroButton.Start, holdFrames: 125);
+            ShowToast("Apertura menu diagnostico FBNeo...");
+        }
+        else
+        {
+            _host.PulseRetroKey(LibretroHost.RetroKeyF2, holdFrames: 8);
+            ShowToast("Modalità Service / Test MAME");
+        }
     }
 
     private void Mute_Click(object sender, RoutedEventArgs e)

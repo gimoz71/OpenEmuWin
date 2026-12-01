@@ -67,7 +67,15 @@ public sealed class LibretroHost : IDisposable
     private bool _muted;
 
     // Input state
+    public const uint RetroKeyTab = 9;
+    public const uint RetroKeyF2 = 283;
+
     private readonly ConcurrentDictionary<Key, bool> _pressedKeys = new();
+    private readonly ConcurrentQueue<(uint KeyCode, bool IsDown, int HoldFrames)> _pendingKbEvents = new();
+    private readonly Dictionary<uint, int> _activeRetroKeyPulses = new();
+    private readonly int[] _activeButtonPulseFrames = new int[16];
+    private readonly object _pulseLock = new();
+    private volatile bool _clearKeyboardRequested;
     private InputMappingProfile _inputProfile = new();
     private volatile bool _inputEnabled = true;
     private IntPtr _ownerHwnd = IntPtr.Zero;
@@ -75,6 +83,9 @@ public sealed class LibretroHost : IDisposable
     private bool _xinputConnected;
     private UsbJoystickReader.UsbJoystickState _usbJoyState;
     private bool _usbJoyConnected;
+
+    public string ActiveCoreDllName { get; private set; } = "";
+    public bool EnableArcadeKeyboardNavigation { get; set; }
 
     // Emulation loop & single-thread core ownership state
     private Thread? _emuThread;
@@ -140,9 +151,44 @@ public sealed class LibretroHost : IDisposable
         if (!_inputEnabled && isDown)
             return;
         _pressedKeys[key] = isDown;
+
+        if (EnableArcadeKeyboardNavigation && MapArcadeNavKey(key) is uint retroKey)
+            _pendingKbEvents.Enqueue((retroKey, isDown, 0));
     }
 
-    public void ClearKeys() => _pressedKeys.Clear();
+    public void PulseRetroKey(uint retroKeyCode, int holdFrames = 6)
+    {
+        if (!_running) return;
+        _pendingKbEvents.Enqueue((retroKeyCode, true, Math.Max(1, holdFrames)));
+    }
+
+    public void PulseRetroButton(RetroButton button, int holdFrames = 8)
+    {
+        if (!_running) return;
+        lock (_pulseLock)
+            _activeButtonPulseFrames[(int)button] = Math.Max(1, holdFrames);
+    }
+
+    private static uint? MapArcadeNavKey(Key key) => key switch
+    {
+        Key.Up => 273,
+        Key.Down => 274,
+        Key.Right => 275,
+        Key.Left => 276,
+        Key.Enter or Key.Return => 13,
+        Key.Back => 8,
+        Key.Delete => 127,
+        _ => null
+    };
+
+    public void ClearKeys()
+    {
+        _pressedKeys.Clear();
+        while (_pendingKbEvents.TryDequeue(out _)) { }
+        lock (_pulseLock)
+            Array.Clear(_activeButtonPulseFrames, 0, _activeButtonPulseFrames.Length);
+        _clearKeyboardRequested = true;
+    }
 
     public void SetVolume(double volume)
     {
@@ -218,6 +264,12 @@ public sealed class LibretroHost : IDisposable
             leftover.Done.Set();
 
         _coreOptions = coreOptions;
+        ActiveCoreDllName = Path.GetFileName(coreDllPath);
+        while (_pendingKbEvents.TryDequeue(out _)) { }
+        _activeRetroKeyPulses.Clear();
+        lock (_pulseLock)
+            Array.Clear(_activeButtonPulseFrames, 0, _activeButtonPulseFrames.Length);
+        _clearKeyboardRequested = false;
         Directory.CreateDirectory(systemDir);
         Directory.CreateDirectory(saveDir);
         Directory.CreateDirectory(Path.GetDirectoryName(sramPath)!);
@@ -509,10 +561,23 @@ public sealed class LibretroHost : IDisposable
 
     private unsafe void PushInputSnapshot()
     {
+        if (_clearKeyboardRequested)
+        {
+            _clearKeyboardRequested = false;
+            _activeRetroKeyPulses.Clear();
+            LibretroShimLoader.ClearKeyboard();
+        }
+
         if (!IsInputActiveNow())
         {
             _xinputConnected = false;
             _usbJoyConnected = false;
+            while (_pendingKbEvents.TryDequeue(out _)) { }
+            if (_activeRetroKeyPulses.Count > 0)
+                _activeRetroKeyPulses.Clear();
+            lock (_pulseLock)
+                Array.Clear(_activeButtonPulseFrames, 0, _activeButtonPulseFrames.Length);
+            LibretroShimLoader.ClearKeyboard();
             Array.Clear(_joypadSnapshot, 0, _joypadSnapshot.Length);
             fixed (short* jpZero = _joypadSnapshot)
             {
@@ -521,11 +586,54 @@ public sealed class LibretroHost : IDisposable
             return;
         }
 
+        // Dispatch queued keyboard pulses/navigation strictly on CoreThread
+        if (_activeRetroKeyPulses.Count > 0)
+        {
+            var expired = new List<uint>();
+            foreach (var kv in _activeRetroKeyPulses)
+            {
+                int next = kv.Value - 1;
+                if (next <= 0)
+                    expired.Add(kv.Key);
+                else
+                    _activeRetroKeyPulses[kv.Key] = next;
+            }
+            foreach (var k in expired)
+            {
+                _activeRetroKeyPulses.Remove(k);
+                LibretroShimLoader.SendKey(k, 0, 0, 0);
+            }
+        }
+
+        while (_pendingKbEvents.TryDequeue(out var ev))
+        {
+            if (ev.HoldFrames > 0)
+            {
+                LibretroShimLoader.SendKey(ev.KeyCode, 1, 0, 0);
+                _activeRetroKeyPulses[ev.KeyCode] = ev.HoldFrames;
+            }
+            else
+            {
+                LibretroShimLoader.SendKey(ev.KeyCode, ev.IsDown ? 1 : 0, 0, 0);
+            }
+        }
+
         _xinputConnected = XInputReader.TryGetState(0, out _xinputState);
         _usbJoyConnected = UsbJoystickReader.TryGetPrimaryState(out _usbJoyState);
 
-        for (int i = 0; i < 16; i++)
-            _joypadSnapshot[i] = IsRetroButtonDown((RetroButton)i) ? (short)1 : (short)0;
+        lock (_pulseLock)
+        {
+            for (int i = 0; i < 16; i++)
+            {
+                bool pulsed = false;
+                if (_activeButtonPulseFrames[i] > 0)
+                {
+                    _activeButtonPulseFrames[i]--;
+                    pulsed = true;
+                }
+                _joypadSnapshot[i] = (pulsed || IsRetroButtonDown((RetroButton)i)) ? (short)1 : (short)0;
+            }
+        }
 
         short lx = 0, ly = 0, rx = 0, ry = 0;
         const short thumbDeadzone = 5000;
@@ -919,6 +1027,8 @@ public sealed class LibretroHost : IDisposable
                 thread.Join(4000);
         }
         _emuThread = null;
+        ActiveCoreDllName = "";
+        EnableArcadeKeyboardNavigation = false;
     }
 
     private void CleanupCoreResources()

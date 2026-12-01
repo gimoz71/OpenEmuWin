@@ -10,7 +10,9 @@
 #define SHIM_EXPORT __declspec(dllexport)
 
 #define RETRO_DEVICE_JOYPAD 1
+#define RETRO_DEVICE_KEYBOARD 3
 #define RETRO_DEVICE_ANALOG 5
+#define RETROK_MAX 512
 
 #define RETRO_PIXEL_FORMAT_0RGB1555 0
 #define RETRO_PIXEL_FORMAT_XRGB8888 1
@@ -26,6 +28,7 @@
 #define RETRO_ENV_SET_MESSAGE                6
 #define RETRO_ENV_GET_SYSTEM_DIRECTORY       9
 #define RETRO_ENV_SET_PIXEL_FORMAT          10
+#define RETRO_ENV_SET_KEYBOARD_CALLBACK     12
 #define RETRO_ENV_SET_HW_RENDER             14
 #define RETRO_ENV_GET_VARIABLE              15
 #define RETRO_ENV_SET_VARIABLES             16
@@ -96,6 +99,12 @@ typedef struct {
     const char* key;
     const char* value;
 } retro_variable_t;
+
+typedef void (__cdecl *retro_keyboard_event_t)(bool down, unsigned keycode, uint32_t character, uint16_t key_modifiers);
+
+typedef struct {
+    retro_keyboard_event_t callback;
+} retro_keyboard_callback_t;
 
 typedef struct {
     void (*log)(int level, const char* fmt, ...);
@@ -184,6 +193,8 @@ static struct {
     int16_t analog_ly;
     int16_t analog_rx;
     int16_t analog_ry;
+    uint8_t keyboard[RETROK_MAX];
+    retro_keyboard_event_t kb_cb;
 
     int av_dirty_mask;
     float pending_aspect;
@@ -531,6 +542,14 @@ static bool __cdecl shim_environment_cb(unsigned cmd, void* data) {
         }
         return false;
 
+    case RETRO_ENV_SET_KEYBOARD_CALLBACK:
+        if (data) {
+            const retro_keyboard_callback_t* kcb = (const retro_keyboard_callback_t*)data;
+            g_shim.kb_cb = kcb->callback;
+            return true;
+        }
+        return false;
+
     case RETRO_ENV_GET_PREFERRED_HW_RENDER:
         if (data) {
             *(unsigned*)data = RETRO_HW_CONTEXT_OPENGL;
@@ -791,6 +810,10 @@ static void __cdecl shim_input_poll_cb(void) {
 }
 
 static int16_t __cdecl shim_input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
+    (void)index;
+    if (device == RETRO_DEVICE_KEYBOARD) {
+        return id < RETROK_MAX ? (int16_t)g_shim.keyboard[id] : 0;
+    }
     if (port != 0) return 0;
     if (device == RETRO_DEVICE_JOYPAD) {
         return id < 16 ? g_shim.joypad[id] : 0;
@@ -830,6 +853,8 @@ SHIM_EXPORT void __cdecl shim_reset(const char* system_dir, const char* save_dir
     g_shim.analog_ly = 0;
     g_shim.analog_rx = 0;
     g_shim.analog_ry = 0;
+    memset(g_shim.keyboard, 0, sizeof(g_shim.keyboard));
+    g_shim.kb_cb = NULL;
     g_shim.av_dirty_mask = 0;
     g_shim.pending_aspect = 0.0f;
     g_shim.pending_fps = 0.0;
@@ -848,6 +873,23 @@ SHIM_EXPORT void __cdecl shim_set_input(const int16_t* joypad16, int16_t lx, int
     g_shim.analog_ly = ly;
     g_shim.analog_rx = rx;
     g_shim.analog_ry = ry;
+}
+
+SHIM_EXPORT void __cdecl shim_send_key(unsigned keycode, int down, uint32_t character, uint16_t mods) {
+    if (keycode < RETROK_MAX)
+        g_shim.keyboard[keycode] = (uint8_t)(down ? 1 : 0);
+    if (g_shim.kb_cb)
+        g_shim.kb_cb(down != 0, keycode, character, mods);
+}
+
+SHIM_EXPORT void __cdecl shim_clear_keys(void) {
+    for (unsigned k = 0; k < RETROK_MAX; k++) {
+        if (g_shim.keyboard[k]) {
+            g_shim.keyboard[k] = 0;
+            if (g_shim.kb_cb)
+                g_shim.kb_cb(false, k, 0, 0);
+        }
+    }
 }
 
 SHIM_EXPORT void* __cdecl shim_get_env_cb(void)          { return (void*)shim_environment_cb; }

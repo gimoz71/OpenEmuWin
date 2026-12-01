@@ -575,6 +575,7 @@ public class ConsoleSystem
                     {
                         ["mame2003-plus_skip_disclaimer"] = "enabled",
                         ["mame2003-plus_skip_warnings"] = "enabled",
+                        ["mame2003-plus_input_interface"] = "simultaneous",
                         ["mame2003-plus_sample_rate"] = "44100",
                         ["mame2003-plus_gamma"] = "1.0",
                         ["mame2003-plus_brightness"] = "1.0",
