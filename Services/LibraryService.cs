@@ -48,6 +48,7 @@ public class LibraryService
     public AppSettings Settings { get; private set; } = new();
 
     public BoxArtService BoxArt { get; private set; } = null!;
+    public GameInfoService GameInfo { get; private set; } = null!;
     public bool IsPlayerSubprocess { get; set; }
     public event Action<GameEntry>? GameArtUpdated;
     public event Action<GameEntry>? GameMetadataUpdated;
@@ -87,6 +88,7 @@ public class LibraryService
         _libraryFile = Path.Combine(BaseDataDir, "library.json");
         _settingsFile = Path.Combine(BaseDataDir, "settings.json");
         BoxArt = new BoxArtService(BaseDataDir);
+        GameInfo = new GameInfoService(BaseDataDir, BoxArt, () => Screenshots.ToList());
     }
 
     private string ToStoredPath(string? path)

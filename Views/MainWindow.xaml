@@ -11,6 +11,7 @@
         AllowDrop="True"
         PreviewDragEnter="Window_PreviewDragEnter"
         PreviewDragLeave="Window_PreviewDragLeave"
+        PreviewKeyDown="Window_PreviewKeyDown"
         Drop="Window_Drop">
 
     <Grid>
@@ -202,58 +203,220 @@
 
                 <Rectangle Grid.Column="1" Fill="{StaticResource BorderHairlineBrush}"/>
 
-                <!-- Main Right Canvas -->
+                <!-- Main Right Area (Grid + Optional Side Inspector) -->
                 <Grid Grid.Column="2" Background="{StaticResource BgWindowBrush}">
-                    <!-- 1. Games Grid View -->
-                    <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
-                        <controls:ElasticGridPanel x:Name="GamesWrapPanel" ItemWidth="190" MinHorizontalGap="20" VerticalGap="24"/>
-                    </ScrollViewer>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                    <!-- 2. Games List View -->
-                    <ListView x:Name="GamesListView" Visibility="Collapsed"
-                              Background="Transparent" BorderThickness="0"
-                              Foreground="{StaticResource TextPrimaryBrush}"
-                              MouseDoubleClick="GamesListView_MouseDoubleClick"
-                              Padding="12">
-                        <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="Titolo" Width="340" DisplayMemberBinding="{Binding Title}"/>
-                                <GridViewColumn Header="Console" Width="190" DisplayMemberBinding="{Binding SystemName}"/>
-                                <GridViewColumn Header="Ultimo avvio" Width="160" DisplayMemberBinding="{Binding LastPlayedDisplay}"/>
-                                <GridViewColumn Header="Partite" Width="80" DisplayMemberBinding="{Binding PlayCount}"/>
-                            </GridView>
-                        </ListView.View>
-                    </ListView>
+                    <!-- Main Center Content -->
+                    <Grid Grid.Column="0">
+                        <!-- 1. Games Grid View -->
+                        <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+                            <controls:ElasticGridPanel x:Name="GamesWrapPanel" ItemWidth="190" MinHorizontalGap="20" VerticalGap="24"/>
+                        </ScrollViewer>
 
-                    <!-- 3. Save States Gallery -->
-                    <ScrollViewer x:Name="SaveStatesScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
-                        <controls:ElasticGridPanel x:Name="SaveStatesWrapPanel" ItemWidth="220" MinHorizontalGap="20" VerticalGap="20"/>
-                    </ScrollViewer>
+                        <!-- 2. Games List View -->
+                        <ListView x:Name="GamesListView" Visibility="Collapsed"
+                                  Background="Transparent" BorderThickness="0"
+                                  Foreground="{StaticResource TextPrimaryBrush}"
+                                  MouseDoubleClick="GamesListView_MouseDoubleClick"
+                                  Padding="12">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="Titolo" Width="340" DisplayMemberBinding="{Binding Title}"/>
+                                    <GridViewColumn Header="Console" Width="190" DisplayMemberBinding="{Binding SystemName}"/>
+                                    <GridViewColumn Header="Ultimo avvio" Width="160" DisplayMemberBinding="{Binding LastPlayedDisplay}"/>
+                                    <GridViewColumn Header="Partite" Width="80" DisplayMemberBinding="{Binding PlayCount}"/>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
 
-                    <!-- 4. Screenshots Gallery -->
-                    <ScrollViewer x:Name="ScreenshotsScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
-                        <controls:ElasticGridPanel x:Name="ScreenshotsWrapPanel" ItemWidth="230" MinHorizontalGap="20" VerticalGap="20"/>
-                    </ScrollViewer>
+                        <!-- 3. Save States Gallery -->
+                        <ScrollViewer x:Name="SaveStatesScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+                            <controls:ElasticGridPanel x:Name="SaveStatesWrapPanel" ItemWidth="220" MinHorizontalGap="20" VerticalGap="20"/>
+                        </ScrollViewer>
 
-                    <!-- 5. OpenEmu-style Empty State -->
-                    <StackPanel x:Name="EmptyStatePanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                        <Border Width="84" Height="84" CornerRadius="20" Background="#1D2027" BorderBrush="#2F333E" BorderThickness="1" HorizontalAlignment="Center">
-                            <TextBlock Text="🎮" FontSize="38" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock x:Name="EmptyTitleText" Text="Trascina qui le tue ROM" FontSize="20" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" Margin="0,16,0,6"/>
-                        <TextBlock x:Name="EmptySubText"
-                                   Text="Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.&#x0a;OpenEmu scarica automaticamente copertine e core."
-                                   TextAlignment="Center" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" MaxWidth="460"/>
-                        <Button Content="Seleziona file ROM..." Style="{StaticResource AccentButtonStyle}"
-                                HorizontalAlignment="Center" Margin="0,18,0,0" Click="AddRoms_Click"/>
-                    </StackPanel>
+                        <!-- 4. Screenshots Gallery -->
+                        <ScrollViewer x:Name="ScreenshotsScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+                            <controls:ElasticGridPanel x:Name="ScreenshotsWrapPanel" ItemWidth="230" MinHorizontalGap="20" VerticalGap="20"/>
+                        </ScrollViewer>
+
+                        <!-- 5. OpenEmu-style Empty State -->
+                        <StackPanel x:Name="EmptyStatePanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                            <Border Width="84" Height="84" CornerRadius="20" Background="#1D2027" BorderBrush="#2F333E" BorderThickness="1" HorizontalAlignment="Center">
+                                <TextBlock Text="🎮" FontSize="38" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock x:Name="EmptyTitleText" Text="Trascina qui le tue ROM" FontSize="20" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" Margin="0,16,0,6"/>
+                            <TextBlock x:Name="EmptySubText"
+                                       Text="Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.&#x0a;OpenEmu scarica automaticamente copertine e core."
+                                       TextAlignment="Center" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" MaxWidth="460"/>
+                            <Button Content="Seleziona file ROM..." Style="{StaticResource AccentButtonStyle}"
+                                    HorizontalAlignment="Center" Margin="0,18,0,0" Click="AddRoms_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Inspector Separator -->
+                    <Rectangle x:Name="GameInfoHairline" Grid.Column="1" Width="1" Fill="{StaticResource BorderHairlineBrush}" Visibility="Collapsed"/>
+
+                    <!-- Right-Side Integrated Inspector Panel (Option 2 + Expand Button) -->
+                    <Border x:Name="GameInfoPanel" Grid.Column="2" Width="395" Background="#1A1C22" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="42"/>
+                                <RowDefinition Height="2"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Header -->
+                            <Border Grid.Row="0" Background="#1E2027" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,0,0,1" Padding="16,0,12,0">
+                                <Grid>
+                                    <TextBlock Text="Dettagli gioco" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button x:Name="ExpandGameInfoBtn" Width="28" Height="26" Padding="0" Margin="0,0,4,0"
+                                                Style="{StaticResource ToolbarButtonStyle}" Background="Transparent" BorderThickness="0"
+                                                ToolTip="Espandi in finestra dedicata" Click="ExpandGameInfo_Click">
+                                            <Path Data="M 7,1 H 11 V 5 M 11,1 L 6.5,5.5 M 5,11 H 1 V 7 M 1,11 L 5.5,6.5"
+                                                  Width="12" Height="12" Stroke="#B8C0CE" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                        </Button>
+                                        <Button x:Name="CloseGameInfoBtn" Content="✕" Width="28" Height="26" Padding="0"
+                                                Style="{StaticResource ToolbarButtonStyle}" Background="Transparent" BorderThickness="0"
+                                                FontSize="12" Foreground="#B8C0CE"
+                                                ToolTip="Chiudi pannello (Esc)" Click="CloseGameInfo_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <ProgressBar x:Name="GameInfoLoadingBar" Grid.Row="1" Height="2" IsIndeterminate="True" Visibility="Collapsed"
+                                         Foreground="{StaticResource AccentBlueBrush}" Background="Transparent" BorderThickness="0"/>
+
+                            <!-- Scrollable Details -->
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="16,14">
+                                <StackPanel>
+                                    <!-- Compact Hero -->
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="14"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border Grid.Column="0" Width="88" Height="114" CornerRadius="6" Background="#20232B"
+                                                BorderBrush="#353945" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Top">
+                                            <Image x:Name="GameInfoCoverImg" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                            <TextBlock x:Name="GameInfoTitleText" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="GameInfoSubText" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,3"/>
+                                            <TextBlock x:Name="GameInfoDevText" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
+                                            <Border x:Name="GameInfoGenreBadge" Background="#262A34" BorderBrush="#393F4E" BorderThickness="1"
+                                                    CornerRadius="4" Padding="8,2" HorizontalAlignment="Left" Visibility="Collapsed">
+                                                <TextBlock x:Name="GameInfoGenreText" FontSize="11" Foreground="#C8CFDD"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Primary Play + Utility Bar -->
+                                    <Grid Margin="0,0,0,16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="GameInfoPlayBtn" Grid.Column="0" Content="▶  Avvia gioco"
+                                                Style="{StaticResource AccentButtonStyle}" Height="34" Padding="12,6"
+                                                Click="GameInfoPlay_Click"/>
+                                        <Button x:Name="GameInfoRefreshBtn" Grid.Column="1" Content="↻" Width="34" Height="34" Padding="0" Margin="8,0,0,0"
+                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="14"
+                                                ToolTip="Aggiorna metadati e screenshot online" Click="GameInfoRefresh_Click"/>
+                                        <Button x:Name="GameInfoWikiBtn" Grid.Column="2" Content="W" Width="34" Height="34" Padding="0" Margin="6,0,0,0"
+                                                Style="{StaticResource ToolbarButtonStyle}" FontFamily="Georgia" FontWeight="Bold" FontSize="13"
+                                                ToolTip="Apri pagina su Wikipedia / Fonte online" Visibility="Collapsed" Click="GameInfoWiki_Click"/>
+                                    </Grid>
+
+                                    <!-- Screenshots Section -->
+                                    <StackPanel x:Name="GameInfoScreenshotsSection" Margin="0,0,0,16" Visibility="Collapsed">
+                                        <Grid Margin="0,0,0,8">
+                                            <TextBlock Text="Screenshot" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="Clicca per ingrandire" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                                        </Grid>
+                                        <WrapPanel x:Name="GameInfoScreenshotsPanel" Orientation="Horizontal"/>
+                                    </StackPanel>
+
+                                    <!-- Description & History -->
+                                    <TextBlock Text="Descrizione e Storia" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="GameInfoStatusText" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                               Margin="0,0,0,6" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="GameInfoOverviewText" FontSize="12.5" LineHeight="18.5" TextWrapping="Wrap"
+                                               Foreground="#D2D7E2"/>
+
+                                    <TextBlock x:Name="GameInfoHistoryTitle" Text="Storia e Sviluppo" FontSize="12.5" FontWeight="SemiBold"
+                                               Margin="0,12,0,5" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="GameInfoHistoryText" FontSize="12" LineHeight="18" TextWrapping="Wrap"
+                                               Foreground="#A9B1C2" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <!-- Compact Metadata Footer -->
+                            <Border Grid.Row="3" Background="#17191F" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="GameInfoPlayersText" Grid.Column="0" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <TextBlock x:Name="GameInfoStatsText" Grid.Column="1" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </Grid>
+                                    <TextBlock x:Name="GameInfoSourcesText" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Grid>
         </Grid>
 
         <!-- Embedded Gameplay View (replaces LibraryShell smoothly when playing) -->
         <controls:GameCanvasView x:Name="GameCanvas" Visibility="Collapsed"/>
+
+        <!-- In-Window Screenshot Lightbox Overlay -->
+        <Border x:Name="ScreenshotLightboxOverlay" Visibility="Collapsed" Background="#E60B0D12"
+                MouseLeftButtonDown="LightboxBackdrop_Click">
+            <Grid Margin="32">
+                <Border MaxWidth="920" MaxHeight="660" CornerRadius="10" Background="#14161B"
+                        BorderBrush="#353946" BorderThickness="1" Padding="14"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        MouseLeftButtonDown="LightboxCard_StopPropagation">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Image x:Name="LightboxImg" Grid.Row="0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Grid Grid.Row="1" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LightboxCaptionText" Grid.Column="0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="‹" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,6,0" Click="LightboxPrev_Click"/>
+                                <Button Content="›" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,10,0" Click="LightboxNext_Click"/>
+                                <Button Content="Chiudi" Style="{StaticResource ToolbarButtonStyle}" Padding="12,5" Click="LightboxClose_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
 
         <!-- Drag & Drop Full-Window Blue Overlay (Signature OpenEmu feel) -->
         <Border x:Name="DragOverlay" Visibility="Collapsed" Background="#CC0F1624" IsHitTestVisible="False">

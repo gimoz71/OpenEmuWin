@@ -1,0 +1,161 @@
+<Window x:Class="OpenEmuWin.Views.GameInfoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Informazioni gioco — OpenEmu"
+        Icon="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico"
+        Width="880" Height="660"
+        MinWidth="740" MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgWindowBrush}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="46"/>
+            <RowDefinition Height="2"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top Window Header -->
+        <Border Grid.Row="0" Background="{StaticResource ToolbarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,0,0,1" Padding="18,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="HeaderTitleText" Grid.Column="0" Text="Informazioni gioco"
+                           FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"/>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="PrevGameBtn" Content="‹" Style="{StaticResource ToolbarButtonStyle}"
+                            Width="30" Height="28" Padding="0" FontSize="16" Margin="0,0,6,0"
+                            ToolTip="Gioco precedente (←)" Click="PrevGame_Click"/>
+                    <Button x:Name="NextGameBtn" Content="›" Style="{StaticResource ToolbarButtonStyle}"
+                            Width="30" Height="28" Padding="0" FontSize="16"
+                            ToolTip="Gioco successivo (→)" Click="NextGame_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <ProgressBar x:Name="LoadingBar" Grid.Row="1" Height="2" IsIndeterminate="True" Visibility="Collapsed"
+                     Foreground="{StaticResource AccentBlueBrush}" Background="Transparent" BorderThickness="0"/>
+
+        <!-- Main Scrollable Content -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="24,20">
+            <StackPanel>
+                <!-- Hero Section -->
+                <Grid Margin="0,0,0,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="22"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border x:Name="HeroCoverBorder" Grid.Column="0" Width="148" Height="194"
+                            CornerRadius="8" Background="#1E2027" BorderBrush="#343844" BorderThickness="1"
+                            ClipToBounds="True" VerticalAlignment="Top">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.55" Color="Black"/>
+                        </Border.Effect>
+                        <Image x:Name="HeroCoverImg" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="2" VerticalAlignment="Top">
+                        <TextBlock x:Name="DeveloperEyebrowText" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4"
+                                   Visibility="Collapsed"/>
+
+                        <TextBlock x:Name="GameTitleText" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12"/>
+
+                        <!-- Metadata Chips -->
+                        <WrapPanel x:Name="MetaChipsPanel" Orientation="Horizontal" Margin="0,0,0,10"/>
+
+                        <!-- Local Play Stats -->
+                        <TextBlock x:Name="LocalStatsText" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="0,0,0,16"/>
+
+                        <!-- Action Row -->
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="PlayBtn" Content="▶  Avvia gioco" Style="{StaticResource AccentButtonStyle}"
+                                    Padding="18,8" FontSize="13" Click="Play_Click"/>
+                            <Button x:Name="RefreshBtn" Content="↻  Aggiorna" Style="{StaticResource ToolbarButtonStyle}"
+                                    Margin="10,0,0,0" Padding="14,8" Click="Refresh_Click"/>
+                            <Button x:Name="WikiBtn" Content="Wikipedia ↗" Style="{StaticResource ToolbarButtonStyle}"
+                                    Margin="10,0,0,0" Padding="14,8" Visibility="Collapsed" Click="OpenWiki_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Screenshot Gallery -->
+                <StackPanel x:Name="ScreenshotsSection" Margin="0,0,0,22" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,10">
+                        <TextBlock Text="Screenshot" FontSize="14.5" FontWeight="SemiBold"/>
+                        <TextBlock Text="Clicca su uno screenshot per ingrandirlo" FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                    </Grid>
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="ScreenshotsStrip" Orientation="Horizontal"/>
+                    </ScrollViewer>
+                </StackPanel>
+
+                <!-- Overview & History Card -->
+                <Border Background="#1B1D24" BorderBrush="#2C2F3A" BorderThickness="1" CornerRadius="10" Padding="20,16">
+                    <StackPanel>
+                        <TextBlock x:Name="StatusBannerText" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,0,10" Visibility="Collapsed"/>
+
+                        <TextBlock x:Name="OverviewHeading" Text="Descrizione e Storia" FontSize="14.5" FontWeight="SemiBold"
+                                   Margin="0,0,0,8"/>
+                        <TextBlock x:Name="OverviewText" FontSize="13" LineHeight="20" TextWrapping="Wrap"
+                                   Foreground="#D6DAE4"/>
+
+                        <TextBlock x:Name="HistoryHeading" Text="Storia e Sviluppo" FontSize="14" FontWeight="SemiBold"
+                                   Margin="0,16,0,8" Visibility="Collapsed"/>
+                        <TextBlock x:Name="HistoryText" FontSize="12.5" LineHeight="19.5" TextWrapping="Wrap"
+                                   Foreground="#B9C0CE" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Sources Footer -->
+        <Border Grid.Row="3" Background="#181A20" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,1,0,0" Padding="24,10">
+            <TextBlock x:Name="SourcesFooterText" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" TextAlignment="Center"/>
+        </Border>
+
+        <!-- Full-Window Screenshot Lightbox -->
+        <Border x:Name="LightboxOverlay" Grid.RowSpan="4" Visibility="Collapsed" Background="#E60B0D12"
+                MouseLeftButtonDown="LightboxBackdrop_Click">
+            <Grid Margin="28">
+                <Border MaxWidth="820" MaxHeight="580" CornerRadius="10" Background="#14161B"
+                        BorderBrush="#353946" BorderThickness="1" Padding="14"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        MouseLeftButtonDown="LightboxCard_StopPropagation">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Image x:Name="LightboxImg" Grid.Row="0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Grid Grid.Row="1" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LightboxCaptionText" Grid.Column="0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="‹" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,6,0" Click="LightboxPrev_Click"/>
+                                <Button Content="›" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,10,0" Click="LightboxNext_Click"/>
+                                <Button Content="Chiudi" Style="{StaticResource ToolbarButtonStyle}" Padding="12,5" Click="LightboxClose_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

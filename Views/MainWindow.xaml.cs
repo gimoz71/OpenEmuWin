@@ -36,7 +36,13 @@ public partial class MainWindow : Window
     public bool IsGameRunning => GameCanvas.Visibility == Visibility.Visible;
     public bool HasActiveGameWindows => _runningGameProcesses.Values.Any(p => { try { return !p.HasExited; } catch { return false; } });
     private WindowState _prevWindowState;
-    private readonly Dictionary<string, (Border artBox, Grid artGrid, Border playOverlay, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
+    private List<GameEntry> _currentDisplayedGames = new();
+    private GameEntry? _inspectedGame;
+    private GameInfoData? _inspectedGameData;
+    private CancellationTokenSource? _infoCts;
+    private List<GameInfoScreenshot> _lightboxShots = new();
+    private int _lightboxIndex;
+    private readonly Dictionary<string, (Border artBox, Grid artGrid, Border playOverlay, Button infoBtn, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
 
     public MainWindow()
     {
@@ -407,6 +413,7 @@ public partial class MainWindow : Window
 
         if (_currentNavMode == "savestates")
         {
+            CloseGameInfoPanel();
             HeaderTitleText.Text = "Stati Salvati";
             var items = App.Library.SaveStates
                 .Where(s => string.IsNullOrEmpty(query) ||
@@ -429,6 +436,7 @@ public partial class MainWindow : Window
 
         if (_currentNavMode == "screenshots")
         {
+            CloseGameInfoPanel();
             HeaderTitleText.Text = "Screenshot";
             var items = App.Library.Screenshots
                 .Where(s => string.IsNullOrEmpty(query) ||
@@ -478,10 +486,12 @@ public partial class MainWindow : Window
         }
 
         var list = games.OrderBy(g => g.Title).ToList();
+        _currentDisplayedGames = list;
         HeaderCountText.Text = list.Count == 1 ? "1 gioco" : $"{list.Count} giochi";
 
         if (list.Count == 0)
         {
+            CloseGameInfoPanel();
             ShowEmptyState("Trascina qui le tue ROM",
                 "Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.\nOpenEmu scarica automaticamente copertine e core.");
             return;
@@ -540,11 +550,12 @@ public partial class MainWindow : Window
 
         foreach (var game in games)
         {
+            bool isInspected = _inspectedGame?.Id == game.Id;
             var card = new Border
             {
                 Width = slotWidth,
                 Margin = new Thickness(0),
-                Cursor = Cursors.Hand,
+                Cursor = Cursors.Arrow,
                 Background = Brushes.Transparent
             };
 
@@ -571,8 +582,10 @@ public partial class MainWindow : Window
                 VerticalAlignment = VerticalAlignment.Bottom,
                 CornerRadius = new CornerRadius(6),
                 Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62)),
-                BorderThickness = new Thickness(1),
+                BorderBrush = isInspected
+                    ? (Brush)FindResource("AccentBlueBrush")
+                    : new SolidColorBrush(Color.FromRgb(48, 52, 62)),
+                BorderThickness = new Thickness(isInspected ? 1.5 : 1),
                 ClipToBounds = true
             };
             artBox.Effect = new System.Windows.Media.Effects.DropShadowEffect
@@ -639,32 +652,68 @@ public partial class MainWindow : Window
                 artGrid.Children.Add(placeholderStack);
             }
 
-            // Hover Play Overlay
+            // Hover Overlay with exclusive Single-Click Play (▶) + Info (i) circular buttons
             var playOverlay = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(145, 10, 12, 18)),
+                Background = new SolidColorBrush(Color.FromArgb(148, 10, 12, 18)),
                 Opacity = 0,
                 IsHitTestVisible = false
             };
-            var playCircle = new Border
+
+            var actionButtons = new StackPanel
             {
-                Width = 46,
-                Height = 46,
-                CornerRadius = new CornerRadius(23),
-                Background = new SolidColorBrush(Color.FromArgb(230, 30, 120, 240)),
+                Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            playCircle.Child = new TextBlock
+
+            var playBtn = CreateCardCircleButton(
+                new TextBlock
+                {
+                    Text = "▶",
+                    FontSize = 16,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(2.5, 0, 0, 0)
+                },
+                bgColor: Color.FromArgb(235, 30, 120, 240),
+                hoverBgColor: Color.FromArgb(255, 51, 137, 255),
+                borderColor: Color.FromArgb(210, 100, 175, 255),
+                tooltip: "Avvia gioco");
+            playBtn.Margin = new Thickness(0, 0, 10, 0);
+            playBtn.Click += async (_, args) =>
             {
-                Text = "▶",
-                FontSize = 18,
-                Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(3, 0, 0, 0)
+                args.Handled = true;
+                await LaunchGameAsync(game);
             };
-            playOverlay.Child = playCircle;
+
+            var infoBtn = CreateCardCircleButton(
+                new TextBlock
+                {
+                    Text = "i",
+                    FontFamily = new FontFamily("Georgia"),
+                    FontStyle = FontStyles.Italic,
+                    FontWeight = FontWeights.Bold,
+                    FontSize = 18,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, -1, 0, 0)
+                },
+                bgColor: Color.FromArgb(218, 28, 32, 42),
+                hoverBgColor: Color.FromArgb(245, 44, 50, 66),
+                borderColor: isInspected ? Color.FromRgb(30, 120, 240) : Color.FromArgb(175, 215, 224, 242),
+                tooltip: "Dettagli gioco, storia e screenshot");
+            infoBtn.Click += async (_, args) =>
+            {
+                args.Handled = true;
+                await ToggleOrShowGameInfoAsync(game);
+            };
+
+            actionButtons.Children.Add(playBtn);
+            actionButtons.Children.Add(infoBtn);
+            playOverlay.Child = actionButtons;
             artGrid.Children.Add(playOverlay);
 
             artBox.Child = artGrid;
@@ -683,7 +732,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(2, 8, 2, 1)
             };
             stack.Children.Add(titleBlock);
-            _cardArtMap[game.Id] = (artBox, artGrid, playOverlay, titleBlock, slotWidth, slotHeight);
+            _cardArtMap[game.Id] = (artBox, artGrid, playOverlay, infoBtn, titleBlock, slotWidth, slotHeight);
 
             stack.Children.Add(new TextBlock
             {
@@ -698,23 +747,66 @@ public partial class MainWindow : Window
             card.MouseEnter += (_, _) =>
             {
                 playOverlay.Opacity = 1;
+                playOverlay.IsHitTestVisible = true;
                 artBox.BorderBrush = (Brush)FindResource("AccentBlueBrush");
             };
             card.MouseLeave += (_, _) =>
             {
                 playOverlay.Opacity = 0;
-                artBox.BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62));
-            };
-
-            card.MouseLeftButtonDown += async (_, args) =>
-            {
-                if (args.ClickCount == 2)
-                    await LaunchGameAsync(game);
+                playOverlay.IsHitTestVisible = false;
+                bool active = _inspectedGame?.Id == game.Id;
+                artBox.BorderBrush = active
+                    ? (Brush)FindResource("AccentBlueBrush")
+                    : new SolidColorBrush(Color.FromRgb(48, 52, 62));
+                artBox.BorderThickness = new Thickness(active ? 1.5 : 1);
             };
 
             card.ContextMenu = BuildGameContextMenu(game);
             GamesWrapPanel.Children.Add(card);
         }
+    }
+
+    private static Button CreateCardCircleButton(
+        UIElement content,
+        Color bgColor,
+        Color hoverBgColor,
+        Color borderColor,
+        string tooltip)
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var borderFactory = new FrameworkElementFactory(typeof(Border));
+        borderFactory.Name = "CircleBd";
+        borderFactory.SetValue(Border.WidthProperty, 42.0);
+        borderFactory.SetValue(Border.HeightProperty, 42.0);
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(21));
+        borderFactory.SetValue(Border.BackgroundProperty, new SolidColorBrush(bgColor));
+        borderFactory.SetValue(Border.BorderBrushProperty, new SolidColorBrush(borderColor));
+        borderFactory.SetValue(Border.BorderThicknessProperty, new Thickness(1.5));
+
+        var presenterFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenterFactory.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenterFactory.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        borderFactory.AppendChild(presenterFactory);
+        template.VisualTree = borderFactory;
+
+        var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(hoverBgColor), "CircleBd"));
+        template.Triggers.Add(hoverTrigger);
+
+        var pressTrigger = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
+        pressTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.82, "CircleBd"));
+        template.Triggers.Add(pressTrigger);
+
+        return new Button
+        {
+            Width = 42,
+            Height = 42,
+            Cursor = Cursors.Hand,
+            ToolTip = tooltip,
+            Content = content,
+            Template = template,
+            Focusable = false
+        };
     }
 
     private ContextMenu BuildGameContextMenu(GameEntry game)
@@ -724,6 +816,10 @@ public partial class MainWindow : Window
         var play = new MenuItem { Header = "▶  Gioca", FontWeight = FontWeights.SemiBold };
         play.Click += async (_, _) => await LaunchGameAsync(game);
         cm.Items.Add(play);
+
+        var infoItem = new MenuItem { Header = "ℹ  Informazioni gioco..." };
+        infoItem.Click += async (_, _) => await ShowGameInfoAsync(game, forceRefresh: false);
+        cm.Items.Add(infoItem);
 
         cm.Items.Add(new Separator());
 
@@ -797,6 +893,8 @@ public partial class MainWindow : Window
         var remove = new MenuItem { Header = "Rimuovi dalla libreria", Foreground = new SolidColorBrush(Color.FromRgb(255, 110, 110)) };
         remove.Click += (_, _) =>
         {
+            if (_inspectedGame?.Id == game.Id)
+                CloseGameInfoPanel();
             App.Library.RemoveGame(game);
             RebuildSidebar();
             RefreshCurrentView();
@@ -1397,6 +1495,336 @@ public partial class MainWindow : Window
     {
         if (GamesListView.SelectedItem is GameEntry game)
             await LaunchGameAsync(game);
+    }
+
+    // -------------------------------------------------------------------------
+    // Game Inspector Side Panel (Option 2) + Expandable Modal & Lightbox
+    // -------------------------------------------------------------------------
+
+    private async Task ToggleOrShowGameInfoAsync(GameEntry game)
+    {
+        if (GameInfoPanel.Visibility == Visibility.Visible && _inspectedGame?.Id == game.Id)
+        {
+            CloseGameInfoPanel();
+            return;
+        }
+        await ShowGameInfoAsync(game, forceRefresh: false);
+    }
+
+    private async Task ShowGameInfoAsync(GameEntry game, bool forceRefresh)
+    {
+        _infoCts?.Cancel();
+        _infoCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _infoCts = cts;
+        var ct = cts.Token;
+
+        _inspectedGame = game;
+        GameInfoHairline.Visibility = Visibility.Visible;
+        GameInfoPanel.Visibility = Visibility.Visible;
+        UpdateInspectedCardHighlights();
+
+        var cached = forceRefresh ? null : App.Library.GameInfo.GetCached(game);
+        _inspectedGameData = cached;
+        RenderGameInfoPanel(game, cached);
+
+        bool needsFetch = forceRefresh ||
+                          cached == null ||
+                          (string.IsNullOrWhiteSpace(cached.Overview) &&
+                           string.IsNullOrWhiteSpace(cached.History) &&
+                           cached.Screenshots.Count == 0);
+        if (!needsFetch)
+            return;
+
+        GameInfoLoadingBar.Visibility = Visibility.Visible;
+        GameInfoRefreshBtn.IsEnabled = false;
+        GameInfoStatusText.Text = "Ricerca informazioni, storia e screenshot online...";
+        GameInfoStatusText.Visibility = Visibility.Visible;
+
+        try
+        {
+            var data = await App.Library.GameInfo.FetchGameInfoAsync(game, forceRefresh, ct);
+            if (ct.IsCancellationRequested || _inspectedGame?.Id != game.Id)
+                return;
+
+            _inspectedGameData = data;
+            RenderGameInfoPanel(game, data);
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            if (!ct.IsCancellationRequested && _inspectedGame?.Id == game.Id)
+            {
+                GameInfoStatusText.Text = "Impossibile recuperare alcuni dati online (verifica la connessione).";
+                GameInfoStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_infoCts, cts))
+            {
+                GameInfoLoadingBar.Visibility = Visibility.Collapsed;
+                GameInfoRefreshBtn.IsEnabled = true;
+            }
+        }
+    }
+
+    private void RenderGameInfoPanel(GameEntry game, GameInfoData? data)
+    {
+        GameInfoCoverImg.Source = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!) : null;
+        GameInfoTitleText.Text = !string.IsNullOrWhiteSpace(data?.ResolvedTitle) ? data!.ResolvedTitle : game.Title;
+
+        string sub = !string.IsNullOrWhiteSpace(data?.Year)
+            ? $"{game.SystemShortName}  •  {data.Year}"
+            : game.SystemName;
+        GameInfoSubText.Text = sub;
+
+        string? devPub = !string.IsNullOrWhiteSpace(data?.Developer) && !string.IsNullOrWhiteSpace(data?.Publisher)
+            ? (data.Developer.Equals(data.Publisher, StringComparison.OrdinalIgnoreCase)
+                ? data.Developer
+                : $"{data.Developer} • {data.Publisher}")
+            : data?.Developer ?? data?.Publisher;
+        GameInfoDevText.Text = devPub ?? "";
+        GameInfoDevText.Visibility = string.IsNullOrWhiteSpace(devPub) ? Visibility.Collapsed : Visibility.Visible;
+
+        if (!string.IsNullOrWhiteSpace(data?.Genre))
+        {
+            GameInfoGenreText.Text = data.Genre!;
+            GameInfoGenreBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            GameInfoGenreBadge.Visibility = Visibility.Collapsed;
+        }
+
+        GameInfoWikiBtn.Visibility = !string.IsNullOrWhiteSpace(data?.WikipediaUrl ?? data?.ReferenceUrl)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        // Screenshots preview strip inside side panel
+        var validShots = data?.Screenshots.Where(s => s.Exists).ToList() ?? new List<GameInfoScreenshot>();
+        _lightboxShots = validShots;
+        GameInfoScreenshotsPanel.Children.Clear();
+
+        if (validShots.Count > 0)
+        {
+            GameInfoScreenshotsSection.Visibility = Visibility.Visible;
+            for (int i = 0; i < validShots.Count; i++)
+            {
+                int idx = i;
+                var shot = validShots[i];
+                var thumbCard = new Border
+                {
+                    Width = 172,
+                    Margin = new Thickness(0, 0, 8, 8),
+                    Background = new SolidColorBrush(Color.FromRgb(23, 25, 32)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(48, 53, 66)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(5),
+                    Cursor = Cursors.Hand
+                };
+                var sp = new StackPanel();
+                var holder = new Border
+                {
+                    Height = 104,
+                    CornerRadius = new CornerRadius(4),
+                    Background = Brushes.Black,
+                    ClipToBounds = true
+                };
+                holder.Child = new Image
+                {
+                    Source = LoadBitmapSafe(shot.LocalPath),
+                    Stretch = Stretch.Uniform
+                };
+                sp.Children.Add(holder);
+                sp.Children.Add(new TextBlock
+                {
+                    Text = shot.Label,
+                    FontSize = 10.5,
+                    Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 5, 0, 0),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                thumbCard.Child = sp;
+
+                thumbCard.MouseEnter += (_, _) => thumbCard.BorderBrush = (Brush)FindResource("AccentBlueBrush");
+                thumbCard.MouseLeave += (_, _) => thumbCard.BorderBrush = new SolidColorBrush(Color.FromRgb(48, 53, 66));
+                thumbCard.MouseLeftButtonDown += (_, _) => OpenLightbox(idx);
+                GameInfoScreenshotsPanel.Children.Add(thumbCard);
+            }
+        }
+        else
+        {
+            GameInfoScreenshotsSection.Visibility = Visibility.Collapsed;
+        }
+
+        GameInfoStatusText.Visibility = Visibility.Collapsed;
+        if (!string.IsNullOrWhiteSpace(data?.Overview))
+        {
+            GameInfoOverviewText.Text = data!.Overview!;
+            GameInfoOverviewText.Foreground = new SolidColorBrush(Color.FromRgb(212, 217, 228));
+        }
+        else if (data == null)
+        {
+            GameInfoOverviewText.Text = "Caricamento descrizione in corso...";
+            GameInfoOverviewText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        }
+        else
+        {
+            GameInfoOverviewText.Text = "Nessuna descrizione disponibile online per questo titolo.";
+            GameInfoOverviewText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        }
+
+        if (!string.IsNullOrWhiteSpace(data?.History))
+        {
+            GameInfoHistoryTitle.Visibility = Visibility.Visible;
+            GameInfoHistoryText.Text = data!.History!;
+            GameInfoHistoryText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            GameInfoHistoryTitle.Visibility = Visibility.Collapsed;
+            GameInfoHistoryText.Text = "";
+            GameInfoHistoryText.Visibility = Visibility.Collapsed;
+        }
+
+        GameInfoPlayersText.Text = !string.IsNullOrWhiteSpace(data?.Players)
+            ? $"Giocatori: {data.Players}"
+            : (!string.IsNullOrWhiteSpace(data?.Crc32 ?? game.Crc32) ? $"CRC32: {data?.Crc32 ?? game.Crc32}" : "");
+        GameInfoStatsText.Text = $"Partite: {game.PlayCount}";
+        GameInfoSourcesText.Text = data is { Sources.Count: > 0 }
+            ? $"Fonti: {string.Join(", ", data.Sources)}"
+            : "Fonti: Libreria locale";
+    }
+
+    private void CloseGameInfoPanel()
+    {
+        _infoCts?.Cancel();
+        _infoCts?.Dispose();
+        _infoCts = null;
+
+        _inspectedGame = null;
+        _inspectedGameData = null;
+        GameInfoLoadingBar.Visibility = Visibility.Collapsed;
+        GameInfoPanel.Visibility = Visibility.Collapsed;
+        GameInfoHairline.Visibility = Visibility.Collapsed;
+        UpdateInspectedCardHighlights();
+    }
+
+    private void UpdateInspectedCardHighlights()
+    {
+        var defaultBorder = new SolidColorBrush(Color.FromRgb(48, 52, 62));
+        var activeBrush = (Brush)FindResource("AccentBlueBrush");
+
+        foreach (var (gameId, entry) in _cardArtMap)
+        {
+            bool active = _inspectedGame?.Id == gameId;
+            entry.artBox.BorderBrush = active ? activeBrush : defaultBorder;
+            entry.artBox.BorderThickness = new Thickness(active ? 1.5 : 1);
+            entry.infoBtn.Tag = active;
+        }
+    }
+
+    private async void GameInfoPlay_Click(object sender, RoutedEventArgs e)
+    {
+        if (_inspectedGame != null)
+            await LaunchGameAsync(_inspectedGame);
+    }
+
+    private async void GameInfoRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (_inspectedGame != null)
+            await ShowGameInfoAsync(_inspectedGame, forceRefresh: true);
+    }
+
+    private void GameInfoWiki_Click(object sender, RoutedEventArgs e)
+    {
+        string? url = _inspectedGameData?.WikipediaUrl ?? _inspectedGameData?.ReferenceUrl;
+        if (!string.IsNullOrWhiteSpace(url))
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private void CloseGameInfo_Click(object sender, RoutedEventArgs e) => CloseGameInfoPanel();
+
+    private void ExpandGameInfo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_inspectedGame == null) return;
+        var win = new GameInfoWindow(_inspectedGame, _inspectedGameData, _currentDisplayedGames)
+        {
+            Owner = this
+        };
+        win.PlayRequested += async g => await LaunchGameAsync(g);
+        win.InfoUpdated += (g, updatedData) =>
+        {
+            if (_inspectedGame?.Id == g.Id)
+            {
+                _inspectedGameData = updatedData;
+                RenderGameInfoPanel(g, updatedData);
+            }
+        };
+        win.ShowDialog();
+    }
+
+    private void OpenLightbox(int index)
+    {
+        if (_lightboxShots.Count == 0) return;
+        _lightboxIndex = Math.Clamp(index, 0, _lightboxShots.Count - 1);
+        var shot = _lightboxShots[_lightboxIndex];
+        LightboxImg.Source = LoadBitmapSafe(shot.LocalPath);
+        LightboxCaptionText.Text = string.IsNullOrWhiteSpace(shot.Source)
+            ? shot.Label
+            : $"{shot.Label}  •  {shot.Source} ({_lightboxIndex + 1}/{_lightboxShots.Count})";
+        ScreenshotLightboxOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void LightboxPrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lightboxShots.Count <= 1) return;
+        OpenLightbox((_lightboxIndex - 1 + _lightboxShots.Count) % _lightboxShots.Count);
+    }
+
+    private void LightboxNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lightboxShots.Count <= 1) return;
+        OpenLightbox((_lightboxIndex + 1) % _lightboxShots.Count);
+    }
+
+    private void LightboxClose_Click(object sender, RoutedEventArgs e) => ScreenshotLightboxOverlay.Visibility = Visibility.Collapsed;
+    private void LightboxBackdrop_Click(object sender, MouseButtonEventArgs e) => ScreenshotLightboxOverlay.Visibility = Visibility.Collapsed;
+    private void LightboxCard_StopPropagation(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (GameCanvas.Visibility == Visibility.Visible)
+            return;
+
+        if (ScreenshotLightboxOverlay.Visibility == Visibility.Visible)
+        {
+            if (e.Key == Key.Escape)
+            {
+                ScreenshotLightboxOverlay.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Left)
+            {
+                LightboxPrev_Click(sender, new RoutedEventArgs());
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Right)
+            {
+                LightboxNext_Click(sender, new RoutedEventArgs());
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (e.Key == Key.Escape && GameInfoPanel.Visibility == Visibility.Visible)
+        {
+            CloseGameInfoPanel();
+            e.Handled = true;
+        }
     }
 
     private static BitmapImage? LoadBitmapSafe(string path)

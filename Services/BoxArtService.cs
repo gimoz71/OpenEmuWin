@@ -39,6 +39,14 @@ public class BoxArtService
 
     public OpenVgdbService OpenVgdb { get; }
     public RomIdentifierService RomIdentifier { get; }
+    internal HttpClient SharedHttp => _http;
+    internal SemaphoreSlim ArcadeItaliaGate => _arcadeItaliaLock;
+
+    public List<string> BuildTitleSearchCandidates(params string?[] raw) => BuildSearchCandidates(raw);
+    internal static string StripTitleTags(string s) => StripTags(s);
+    internal static string NormalizeTitleKey(string s) => NormalizeForMatching(s);
+    internal static double TitleSimilarity(string a, string b) => ComputeSimilarity(a, b);
+    internal static string? DetectValidImageExtension(byte[] b) => DetectImageExtension(b);
 
     private sealed class RepoIndex
     {
@@ -429,6 +437,69 @@ public class BoxArtService
 
     private static string BuildRawGitHubUrl(string repo, string folder, string fileName) =>
         $"https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/{folder}/{Uri.EscapeDataString(fileName)}";
+
+    /// <summary>
+    /// Resolves Libretro Named_Titles ("Titolo") and Named_Snaps ("In-Game") sample screenshot URLs
+    /// for the given console system and title candidates without downloading them yet.
+    /// </summary>
+    public async Task<List<(string Label, string Url, string Source)>> FindLibretroSampleScreenshotsAsync(
+        ConsoleSystem system,
+        IEnumerable<string> titleCandidates,
+        CancellationToken ct = default)
+    {
+        var candidates = titleCandidates.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().ToList();
+        var results = new List<(string Label, string Url, string Source)>();
+        if (candidates.Count == 0 || system.ThumbnailRepos.Length == 0)
+            return results;
+
+        var foundLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var folders = new[] { ("Named_Titles", "Titolo"), ("Named_Snaps", "In-Game") };
+
+        foreach (var repo in system.ThumbnailRepos)
+        {
+            if (foundLabels.Count == folders.Length) break;
+
+            RepoIndex? index = null;
+            try
+            {
+                index = await GetOrLoadRepoIndexAsync(repo, ct);
+            }
+            catch { }
+
+            if (index != null && index.Entries.Count > 0)
+            {
+                foreach (var (folder, label) in folders)
+                {
+                    if (foundLabels.Contains(label)) continue;
+                    var match = FindBestIndexMatch(index, folder, candidates);
+                    if (match != null)
+                    {
+                        string url = BuildRawGitHubUrl(repo, match.Value.Folder, match.Value.FileName);
+                        results.Add((label, url, "Libretro"));
+                        foundLabels.Add(label);
+                    }
+                }
+            }
+        }
+
+        if (foundLabels.Count < folders.Length)
+        {
+            string primaryRepo = system.ThumbnailRepos[0];
+            foreach (var (folder, label) in folders)
+            {
+                if (foundLabels.Contains(label)) continue;
+                foreach (var title in BuildDirectProbeNames(candidates).Take(2))
+                {
+                    string sanitized = Regex.Replace(title, @"[&\*/:`<>\?\\|]", "_").Trim();
+                    string url = BuildRawGitHubUrl(primaryRepo, folder, $"{sanitized}.png");
+                    if (!results.Any(r => r.Url.Equals(url, StringComparison.OrdinalIgnoreCase)))
+                        results.Add((label, url, "Libretro"));
+                }
+            }
+        }
+
+        return results;
+    }
 
     // -------------------------------------------------------------------------
     // Source 3A: Arcade Italia (MAME / FBNeo shortnames)

@@ -1,0 +1,365 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OpenEmuWin.Models;
+
+namespace OpenEmuWin.Views;
+
+public partial class GameInfoWindow : Window
+{
+    private readonly List<GameEntry> _games;
+    private int _currentIndex;
+    private GameInfoData? _currentData;
+    private CancellationTokenSource? _fetchCts;
+    private List<GameInfoScreenshot> _lightboxShots = new();
+    private int _lightboxIndex;
+
+    public event Action<GameEntry>? PlayRequested;
+    public event Action<GameEntry, GameInfoData>? InfoUpdated;
+
+    public GameInfoWindow(GameEntry game, GameInfoData? initialData, List<GameEntry>? contextGames = null)
+    {
+        InitializeComponent();
+
+        _games = contextGames is { Count: > 0 } ? contextGames : new List<GameEntry> { game };
+        _currentIndex = _games.FindIndex(g => g.Id == game.Id);
+        if (_currentIndex < 0)
+        {
+            _games.Insert(0, game);
+            _currentIndex = 0;
+        }
+
+        LoadCurrentGame(initialData);
+    }
+
+    private GameEntry CurrentGame => _games[_currentIndex];
+
+    private void LoadCurrentGame(GameInfoData? preloaded)
+    {
+        _fetchCts?.Cancel();
+        _fetchCts?.Dispose();
+        _fetchCts = null;
+
+        var game = CurrentGame;
+        PrevGameBtn.IsEnabled = _games.Count > 1;
+        NextGameBtn.IsEnabled = _games.Count > 1;
+        HeaderTitleText.Text = $"{game.Title} — Informazioni gioco";
+        Title = $"{game.Title} — Informazioni gioco — OpenEmu";
+
+        var data = preloaded ?? App.Library?.GameInfo.GetCached(game);
+        RenderImmediate(game, data);
+
+        if (data == null || (string.IsNullOrWhiteSpace(data.Overview) && string.IsNullOrWhiteSpace(data.History) && data.Screenshots.Count == 0))
+            _ = FetchForCurrentAsync(forceRefresh: false);
+    }
+
+    private async Task FetchForCurrentAsync(bool forceRefresh)
+    {
+        _fetchCts?.Cancel();
+        _fetchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _fetchCts = cts;
+        var ct = cts.Token;
+
+        var targetGame = CurrentGame;
+        LoadingBar.Visibility = Visibility.Visible;
+        RefreshBtn.IsEnabled = false;
+        StatusBannerText.Text = "Ricerca informazioni, storia e screenshot nei database online...";
+        StatusBannerText.Visibility = Visibility.Visible;
+
+        try
+        {
+            var data = await App.Library.GameInfo.FetchGameInfoAsync(targetGame, forceRefresh, ct);
+            if (ct.IsCancellationRequested || targetGame.Id != CurrentGame.Id)
+                return;
+
+            RenderImmediate(targetGame, data);
+            InfoUpdated?.Invoke(targetGame, data);
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            if (!ct.IsCancellationRequested && targetGame.Id == CurrentGame.Id)
+            {
+                StatusBannerText.Text = "Impossibile contattare alcuni database online (verifica la connessione).";
+                StatusBannerText.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_fetchCts, cts))
+            {
+                LoadingBar.Visibility = Visibility.Collapsed;
+                RefreshBtn.IsEnabled = true;
+            }
+        }
+    }
+
+    private void RenderImmediate(GameEntry game, GameInfoData? data)
+    {
+        _currentData = data;
+
+        HeroCoverImg.Source = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!) : null;
+
+        string title = !string.IsNullOrWhiteSpace(data?.ResolvedTitle) ? data!.ResolvedTitle : game.Title;
+        GameTitleText.Text = title;
+
+        string? devPub = !string.IsNullOrWhiteSpace(data?.Developer) && !string.IsNullOrWhiteSpace(data?.Publisher)
+            ? (data.Developer.Equals(data.Publisher, StringComparison.OrdinalIgnoreCase)
+                ? data.Developer
+                : $"{data.Developer} • {data.Publisher}")
+            : data?.Developer ?? data?.Publisher;
+
+        DeveloperEyebrowText.Text = devPub ?? "";
+        DeveloperEyebrowText.Visibility = string.IsNullOrWhiteSpace(devPub) ? Visibility.Collapsed : Visibility.Visible;
+
+        MetaChipsPanel.Children.Clear();
+        AddMetaChip(game.SystemName, Color.FromArgb(45, 30, 120, 240), Color.FromRgb(128, 184, 255));
+        if (!string.IsNullOrWhiteSpace(data?.Year))
+            AddMetaChip(data.Year!, Color.FromArgb(35, 255, 255, 255), Color.FromRgb(220, 224, 232));
+        if (!string.IsNullOrWhiteSpace(data?.Genre))
+            AddMetaChip(data.Genre!, Color.FromArgb(40, 42, 184, 130), Color.FromRgb(120, 230, 180));
+        if (!string.IsNullOrWhiteSpace(data?.Players))
+            AddMetaChip(data.Players!, Color.FromArgb(45, 160, 100, 240), Color.FromRgb(205, 170, 255));
+
+        string crc = !string.IsNullOrWhiteSpace(data?.Crc32) ? data!.Crc32! : game.Crc32;
+        string plays = game.PlayCount == 1 ? "Giocato 1 volta" : $"Giocato {game.PlayCount} volte";
+        LocalStatsText.Text = string.IsNullOrWhiteSpace(crc)
+            ? $"{plays}  •  Ultimo avvio: {game.LastPlayedDisplay}"
+            : $"{plays}  •  Ultimo avvio: {game.LastPlayedDisplay}  •  CRC32: {crc}";
+
+        WikiBtn.Visibility = !string.IsNullOrWhiteSpace(data?.WikipediaUrl ?? data?.ReferenceUrl)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        // Screenshots gallery
+        var validShots = data?.Screenshots.Where(s => s.Exists).ToList() ?? new List<GameInfoScreenshot>();
+        _lightboxShots = validShots;
+        ScreenshotsStrip.Children.Clear();
+
+        if (validShots.Count > 0)
+        {
+            ScreenshotsSection.Visibility = Visibility.Visible;
+            for (int i = 0; i < validShots.Count; i++)
+            {
+                int idx = i;
+                var shot = validShots[i];
+                var thumbCard = new Border
+                {
+                    Width = 224,
+                    Margin = new Thickness(0, 0, 12, 4),
+                    Background = new SolidColorBrush(Color.FromRgb(24, 26, 33)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(50, 55, 68)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(6),
+                    Cursor = Cursors.Hand
+                };
+                var sp = new StackPanel();
+                var imgHolder = new Border
+                {
+                    Height = 132,
+                    CornerRadius = new CornerRadius(5),
+                    Background = Brushes.Black,
+                    ClipToBounds = true
+                };
+                imgHolder.Child = new Image
+                {
+                    Source = LoadBitmapSafe(shot.LocalPath),
+                    Stretch = Stretch.Uniform
+                };
+                sp.Children.Add(imgHolder);
+                sp.Children.Add(new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(shot.Source) ? shot.Label : $"{shot.Label} ({shot.Source})",
+                    FontSize = 11,
+                    Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 6, 0, 1),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                thumbCard.Child = sp;
+
+                thumbCard.MouseEnter += (_, _) => thumbCard.BorderBrush = (Brush)FindResource("AccentBlueBrush");
+                thumbCard.MouseLeave += (_, _) => thumbCard.BorderBrush = new SolidColorBrush(Color.FromRgb(50, 55, 68));
+                thumbCard.MouseLeftButtonDown += (_, _) => OpenLightbox(idx);
+                ScreenshotsStrip.Children.Add(thumbCard);
+            }
+        }
+        else
+        {
+            ScreenshotsSection.Visibility = Visibility.Collapsed;
+        }
+
+        // Description & History
+        StatusBannerText.Visibility = Visibility.Collapsed;
+        if (!string.IsNullOrWhiteSpace(data?.Overview))
+        {
+            OverviewText.Text = data!.Overview!;
+            OverviewText.Foreground = new SolidColorBrush(Color.FromRgb(218, 222, 232));
+        }
+        else if (data == null)
+        {
+            OverviewText.Text = "Caricamento descrizione in corso...";
+            OverviewText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        }
+        else
+        {
+            OverviewText.Text = "Nessuna descrizione testuale trovata per questo titolo nei database consultati. Puoi riprovare con Aggiorna o consultare i dettagli tecnici qui sopra.";
+            OverviewText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        }
+
+        if (!string.IsNullOrWhiteSpace(data?.History))
+        {
+            HistoryHeading.Visibility = Visibility.Visible;
+            HistoryText.Text = data!.History!;
+            HistoryText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            HistoryHeading.Visibility = Visibility.Collapsed;
+            HistoryText.Text = "";
+            HistoryText.Visibility = Visibility.Collapsed;
+        }
+
+        SourcesFooterText.Text = data is { Sources.Count: > 0 }
+            ? $"Fonti: {string.Join(" • ", data.Sources)}"
+            : "Fonti: Libreria locale";
+    }
+
+    private void AddMetaChip(string text, Color bg, Color fg)
+    {
+        var pill = new Border
+        {
+            Background = new SolidColorBrush(bg),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(80, fg.R, fg.G, fg.B)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(9, 3, 9, 3),
+            Margin = new Thickness(0, 0, 7, 6)
+        };
+        pill.Child = new TextBlock
+        {
+            Text = text,
+            FontSize = 11.5,
+            FontWeight = FontWeights.Medium,
+            Foreground = new SolidColorBrush(fg)
+        };
+        MetaChipsPanel.Children.Add(pill);
+    }
+
+    private void OpenLightbox(int index)
+    {
+        if (_lightboxShots.Count == 0) return;
+        _lightboxIndex = Math.Clamp(index, 0, _lightboxShots.Count - 1);
+        var shot = _lightboxShots[_lightboxIndex];
+        LightboxImg.Source = LoadBitmapSafe(shot.LocalPath);
+        LightboxCaptionText.Text = string.IsNullOrWhiteSpace(shot.Source)
+            ? shot.Label
+            : $"{shot.Label}  •  {shot.Source} ({_lightboxIndex + 1}/{_lightboxShots.Count})";
+        LightboxOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void Play_Click(object sender, RoutedEventArgs e)
+    {
+        var game = CurrentGame;
+        Close();
+        PlayRequested?.Invoke(game);
+    }
+
+    private async void Refresh_Click(object sender, RoutedEventArgs e) => await FetchForCurrentAsync(forceRefresh: true);
+
+    private void OpenWiki_Click(object sender, RoutedEventArgs e)
+    {
+        string? url = _currentData?.WikipediaUrl ?? _currentData?.ReferenceUrl;
+        if (!string.IsNullOrWhiteSpace(url))
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private void PrevGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (_games.Count <= 1) return;
+        _currentIndex = (_currentIndex - 1 + _games.Count) % _games.Count;
+        LoadCurrentGame(null);
+    }
+
+    private void NextGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (_games.Count <= 1) return;
+        _currentIndex = (_currentIndex + 1) % _games.Count;
+        LoadCurrentGame(null);
+    }
+
+    private void LightboxPrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lightboxShots.Count <= 1) return;
+        OpenLightbox((_lightboxIndex - 1 + _lightboxShots.Count) % _lightboxShots.Count);
+    }
+
+    private void LightboxNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lightboxShots.Count <= 1) return;
+        OpenLightbox((_lightboxIndex + 1) % _lightboxShots.Count);
+    }
+
+    private void LightboxClose_Click(object sender, RoutedEventArgs e) => LightboxOverlay.Visibility = Visibility.Collapsed;
+    private void LightboxBackdrop_Click(object sender, MouseButtonEventArgs e) => LightboxOverlay.Visibility = Visibility.Collapsed;
+    private void LightboxCard_StopPropagation(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            if (LightboxOverlay.Visibility == Visibility.Visible)
+                LightboxOverlay.Visibility = Visibility.Collapsed;
+            else
+                Close();
+            e.Handled = true;
+            return;
+        }
+
+        if (LightboxOverlay.Visibility == Visibility.Visible)
+        {
+            if (e.Key == Key.Left) { LightboxPrev_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+            else if (e.Key == Key.Right) { LightboxNext_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+            return;
+        }
+
+        if (e.Key == Key.Left) { PrevGame_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+        else if (e.Key == Key.Right) { NextGame_Click(sender, new RoutedEventArgs()); e.Handled = true; }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _fetchCts?.Cancel();
+        _fetchCts?.Dispose();
+        base.OnClosed(e);
+    }
+
+    private static BitmapImage? LoadBitmapSafe(string path)
+    {
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
