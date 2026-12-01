@@ -44,6 +44,7 @@
 
     <!-- OpenEmu Toolbar Pill Button -->
     <Style x:Key="ToolbarButtonStyle" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Background" Value="#2D3036"/>
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
         <Setter Property="BorderBrush" Value="#3E414A"/>
@@ -79,6 +80,7 @@
 
     <!-- Primary Accent Button -->
     <Style x:Key="AccentButtonStyle" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Background" Value="{StaticResource AccentBlueBrush}"/>
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="BorderThickness" Value="0"/>
@@ -136,6 +138,7 @@
 
     <!-- HUD Icon + Label Button -->
     <Style x:Key="HudButtonStyle" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="#E0E3EB"/>
         <Setter Property="BorderThickness" Value="0"/>
@@ -166,6 +169,7 @@
 
     <!-- Sidebar Item Button -->
     <Style x:Key="SidebarItemStyle" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Foreground" Value="#C8CDD8"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Height" Value="30"/>

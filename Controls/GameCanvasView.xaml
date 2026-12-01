@@ -200,8 +200,9 @@
                         <TextBlock x:Name="QuickControlsTitle" Text="Mappa Comandi" FontSize="15" FontWeight="SemiBold" Foreground="#ECEEF2"/>
                         <TextBlock x:Name="QuickControlsSubtitle" Text="Tasti configurati per la console corrente" FontSize="11.5" Foreground="#8E939E" Margin="0,2,0,0"/>
                     </StackPanel>
-                    <Button Focusable="False" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Top"
-                            Background="Transparent" BorderThickness="0" Foreground="#9CA3B2" FontSize="13" Cursor="Hand"
+                    <Button Focusable="False" Content="✕" Width="24" Height="24"
+                            Style="{StaticResource GhostIconButtonStyle}" FontSize="12"
+                            HorizontalAlignment="Right" VerticalAlignment="Top"
                             Click="CloseQuickControls_Click"/>
                 </Grid>
 

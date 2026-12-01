@@ -171,21 +171,15 @@
                     <!-- Storage Location Bar with Mode Badge -->
                     <TextBlock x:Name="LibraryLocationText" Text="" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
                                TextTrimming="CharacterEllipsis" Margin="0,12,0,6"/>
-                    <Grid Margin="0,2,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Orientation="Horizontal">
-                            <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Click="OpenLibraryFolder_Click"/>
-                            <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="OpenBiosFolder_Click"/>
-                            <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Padding="12,5" Margin="8,0,0,0" Click="MoveLibrary_Click"/>
-                        </StackPanel>
-                        <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
+                    <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
+                        <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="OpenLibraryFolder_Click"/>
+                        <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="OpenBiosFolder_Click"/>
+                        <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Padding="12,5" Margin="0,0,10,6" Click="MoveLibrary_Click"/>
+                        <Border VerticalAlignment="Center" Margin="0,0,0,6"
                                 Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="8,3">
                             <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold" Foreground="#4CC38A"/>
                         </Border>
-                    </Grid>
+                    </WrapPanel>
                 </StackPanel>
             </ScrollViewer>
 
@@ -417,9 +411,14 @@
                 <Border Grid.Row="2" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,10,0,0">
                     <StackPanel>
                         <Grid Margin="0,0,0,6">
-                            <TextBlock Text="Trackball / Mouse Arcade (Raw Input)" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <CheckBox x:Name="PrefTrackballCaptureCheck" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                      Content="Cattura esclusiva cursore in gioco (F8 sblocca)"
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Trackball / Mouse Arcade (Raw Input)" FontSize="12.5" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <CheckBox x:Name="PrefTrackballCaptureCheck" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                      Content="Cattura esclusiva cursore in gioco (F8 sblocca)" Margin="12,0,0,0"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5"
                                       Checked="PrefTrackballOption_Changed" Unchecked="PrefTrackballOption_Changed"/>
                         </Grid>

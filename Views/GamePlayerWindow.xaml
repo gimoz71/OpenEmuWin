@@ -15,8 +15,8 @@
             <Border Background="#1E2027" BorderBrush="#353945" BorderThickness="1" CornerRadius="12"
                     Padding="28,22" Width="380" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
-                    <TextBlock x:Name="LoadingTitleText" Text="Avvio gioco..." FontSize="15" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="LoadingSubText" Text="Caricamento in corso..." FontSize="12"
+                    <TextBlock x:Name="LoadingTitleText" Text="Avvio gioco..." FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="LoadingSubText" Text="Caricamento in corso..." FontSize="12" TextWrapping="Wrap"
                                Foreground="{StaticResource TextSecondaryBrush}" Margin="0,6,0,12"/>
                     <ProgressBar x:Name="LoadingProgress" Height="6" Minimum="0" Maximum="100"
                                  Foreground="{StaticResource AccentBlueBrush}" Background="#2B2E38" BorderThickness="0"/>

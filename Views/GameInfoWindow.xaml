@@ -68,7 +68,7 @@
                     <StackPanel Grid.Column="2" VerticalAlignment="Top">
                         <TextBlock x:Name="DeveloperEyebrowText" FontSize="12" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4"
-                                   Visibility="Collapsed"/>
+                                   TextWrapping="Wrap" Visibility="Collapsed"/>
 
                         <TextBlock x:Name="GameTitleText" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"
                                    Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12"/>
@@ -78,23 +78,23 @@
 
                         <!-- Local Play Stats -->
                         <TextBlock x:Name="LocalStatsText" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}"
-                                   Margin="0,0,0,16"/>
+                                   TextWrapping="Wrap" Margin="0,0,0,16"/>
 
                         <!-- Action Row -->
-                        <StackPanel Orientation="Horizontal">
+                        <WrapPanel Orientation="Horizontal">
                             <Button x:Name="PlayBtn" Content="▶  Avvia gioco" Style="{StaticResource AccentButtonStyle}"
-                                    Padding="18,8" FontSize="13" Click="Play_Click"/>
+                                    Margin="0,0,10,8" Padding="18,8" FontSize="13" Click="Play_Click"/>
                             <Button x:Name="FavBtn" Content="☆" Style="{StaticResource ToolbarButtonStyle}"
-                                    Margin="10,0,0,0" Padding="12,8" FontSize="14" ToolTip="Aggiungi / rimuovi dai Preferiti"
+                                    Margin="0,0,10,8" Padding="12,8" FontSize="14" ToolTip="Aggiungi / rimuovi dai Preferiti"
                                     Click="Fav_Click"/>
                             <Button x:Name="RefreshBtn" Content="↻  Aggiorna" Style="{StaticResource ToolbarButtonStyle}"
-                                    Margin="10,0,0,0" Padding="14,8" Click="Refresh_Click"/>
+                                    Margin="0,0,10,8" Padding="14,8" Click="Refresh_Click"/>
                             <Button x:Name="ManualBtn" Content="📖  Manuale PDF" Style="{StaticResource ToolbarButtonStyle}"
-                                    Margin="10,0,0,0" Padding="14,8" Click="Manual_Click"/>
+                                    Margin="0,0,10,8" Padding="14,8" Click="Manual_Click"/>
                             <Button x:Name="WikiBtn" Content="Scheda web ↗" Style="{StaticResource ToolbarButtonStyle}"
-                                    Margin="10,0,0,0" Padding="14,8" ToolTip="Apri scheda web / fonte online"
+                                    Margin="0,0,0,8" Padding="14,8" ToolTip="Apri scheda web / fonte online"
                                     Visibility="Collapsed" Click="OpenWiki_Click"/>
-                        </StackPanel>
+                        </WrapPanel>
                     </StackPanel>
                 </Grid>
 

@@ -30,9 +30,9 @@
                 <!-- Status / Gamepad info -->
                 <StackPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,6,0,0">
                     <TextBlock x:Name="ListenPromptText" Text="Clicca un pulsante sul controller o nella lista per rimapparlo"
-                               FontSize="11.5" Foreground="#8E939E" HorizontalAlignment="Center"/>
+                               FontSize="11.5" Foreground="#8E939E" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
                     <TextBlock x:Name="GamepadStatusText" Text="Gamepad XInput: pronto (plug &amp; play)"
-                               FontSize="11" Foreground="#4CC38A" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                               FontSize="11" Foreground="#4CC38A" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"/>
                 </StackPanel>
             </Grid>
         </Border>

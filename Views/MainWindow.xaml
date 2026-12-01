@@ -78,12 +78,17 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Center: Section Title + Add ROM -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock x:Name="HeaderTitleText" Text="Tutti i Giochi" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="HeaderCountText" Text="0 giochi" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                    <!-- Center: Section Title + Count -->
+                    <Grid Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="HeaderTitleText" Grid.Column="0" Text="Tutti i Giochi" FontSize="14" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="HeaderCountText" Grid.Column="1" Text="0 giochi" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
                                    VerticalAlignment="Center" Margin="8,1,0,0"/>
-                    </StackPanel>
+                    </Grid>
 
                     <!-- Right: Scan Library, Add ROM, Search, Preferences -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -271,8 +276,8 @@
                             <TextBlock x:Name="EmptyTitleText" Text="Trascina qui le tue ROM" FontSize="20" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" Margin="0,16,0,6"/>
                             <TextBlock x:Name="EmptySubText"
-                                       Text="Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.&#x0a;OpenEmuWin scarica automaticamente copertine e core."
-                                       TextAlignment="Center" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" MaxWidth="460"/>
+                                       Text="Supporta 32 console (cartucce, CD/DVD, Arcade/MAME) e archivi .zip / .7z.&#x0a;OpenEmuWin scarica automaticamente copertine e core."
+                                       TextAlignment="Center" TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" MaxWidth="520"/>
                             <Button Content="Seleziona file ROM..." Style="{StaticResource AccentButtonStyle}"
                                     HorizontalAlignment="Center" Margin="0,18,0,0" Click="AddRoms_Click"/>
                         </StackPanel>
@@ -462,8 +467,8 @@
             <Border Background="#1E2027" BorderBrush="#353945" BorderThickness="1" CornerRadius="12"
                     Padding="28,22" Width="380" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
-                    <TextBlock x:Name="LoadingTitleText" Text="Preparazione emulatore..." FontSize="15" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="LoadingSubText" Text="Download del core in corso..." FontSize="12"
+                    <TextBlock x:Name="LoadingTitleText" Text="Preparazione emulatore..." FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="LoadingSubText" Text="Download del core in corso..." FontSize="12" TextWrapping="Wrap"
                                Foreground="{StaticResource TextSecondaryBrush}" Margin="0,6,0,12"/>
                     <ProgressBar x:Name="LoadingProgress" Height="6" Minimum="0" Maximum="100"
                                  Foreground="{StaticResource AccentBlueBrush}" Background="#2B2E38" BorderThickness="0"/>

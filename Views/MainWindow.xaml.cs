@@ -573,7 +573,7 @@ public partial class MainWindow : Window
                 ShowEmptyState("Nessun gioco avviato di recente", "Avvia un gioco dalla libreria per vederlo qui.");
             else
                 ShowEmptyState("Trascina qui le tue ROM",
-                    "Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.\nOpenEmuWin scarica automaticamente copertine e core.");
+                    "Supporta 32 console (cartucce, CD/DVD, Arcade/MAME) e archivi .zip / .7z.\nOpenEmuWin scarica automaticamente copertine e core.");
             return;
         }
 

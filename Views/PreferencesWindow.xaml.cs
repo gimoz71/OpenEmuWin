@@ -231,7 +231,7 @@ public partial class PreferencesWindow : Window
     {
         GroupMultiDiscBtn.IsEnabled = false;
         LibraryActionStatusText.Visibility = Visibility.Visible;
-        LibraryActionStatusText.Text = "Ricerca giochi multi-disco PS1/PSP...";
+        LibraryActionStatusText.Text = "Ricerca giochi multi-disco (CD/DVD)...";
         try
         {
             var res = await App.Library.DetectAndGroupMultiDiscAsync();
