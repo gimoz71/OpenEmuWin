@@ -137,6 +137,8 @@
                         <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Click="AddRomFolder_Click"/>
                         <Button Content="Rimuovi" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="RemoveRomFolder_Click"/>
                         <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="ScanNow_Click"/>
+                        <Button x:Name="CleanupLibraryBtn" Content="Pulisci libreria" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="CleanupLibrary_Click"
+                                ToolTip="Rimuove dalla libreria i giochi i cui file ROM non esistono più (inclusi dischi esterni scollegati) e le voci duplicate. Non elimina file, stati salvati o screenshot."/>
                         <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="FetchMissingArt_Click"/>
                     </StackPanel>
                     <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF" Margin="0,0,0,6" Visibility="Collapsed"/>

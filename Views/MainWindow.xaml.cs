@@ -216,12 +216,23 @@ public partial class MainWindow : Window
         var ct = _scanCts.Token;
 
         int added = 0;
+        int removedMissing = 0;
         bool canceled = false;
         string? errorMsg = null;
 
         BeginScanUi(includeFolderScan ? "Scansione cartelle ROM..." : "Aggiornamento libreria...");
         try
         {
+            // 1) Reconcile DB with disk: drop entries whose ROM files no longer exist
+            UpdateScanUi("Verifica file della libreria...", null, null, true);
+            var cleanup = await App.Library.CleanupLibraryAsync(includeOfflineVolumes: false, ct);
+            removedMissing = cleanup.TotalRemoved;
+            if (removedMissing > 0)
+            {
+                RebuildSidebar();
+                RefreshCurrentView();
+            }
+
             if (includeFolderScan)
             {
                 var scanProgress = new Progress<ScanProgress>(p =>
@@ -282,17 +293,18 @@ public partial class MainWindow : Window
             _scanCts?.Dispose();
             _scanCts = null;
 
+            string removedPart = removedMissing > 0 ? $" • rimossi {removedMissing} non più presenti" : "";
             string finalStatus;
             if (errorMsg != null)
                 finalStatus = $"Errore scansione: {errorMsg}";
             else if (canceled)
                 finalStatus = "Scansione interrotta";
             else if (added > 0)
-                finalStatus = $"Trovati {added} nuovi giochi • {App.Library.Games.Count} totali";
+                finalStatus = $"Trovati {added} nuovi giochi • {App.Library.Games.Count} totali{removedPart}";
             else if (App.Library.Games.Count > 0)
-                finalStatus = $"Libreria pronta • {App.Library.Games.Count} giochi";
+                finalStatus = $"Libreria pronta • {App.Library.Games.Count} giochi{removedPart}";
             else
-                finalStatus = "Libreria pronta";
+                finalStatus = "Libreria pronta" + removedPart;
 
             EndScanUi(finalStatus);
         }
@@ -1221,7 +1233,16 @@ public partial class MainWindow : Window
 
         if (!File.Exists(game.RomPath))
         {
-            MessageBox.Show(this, $"File ROM non trovato:\n{game.RomPath}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Warning);
+            var ansMissing = MessageBox.Show(this,
+                $"File ROM non trovato:\n{game.RomPath}\n\nVuoi rimuovere \"{game.Title}\" dalla libreria?\n(Se il file tornerà disponibile verrà reimportato alla prossima scansione.)",
+                "OpenEmuWin", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (ansMissing == MessageBoxResult.Yes)
+            {
+                App.Library.ForgetGame(game);
+                CloseGameInfoPanel();
+                RebuildSidebar();
+                RefreshCurrentView();
+            }
             return;
         }
 

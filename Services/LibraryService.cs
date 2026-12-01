@@ -19,6 +19,18 @@ namespace OpenEmuWin.Services;
 
 public readonly record struct ScanProgress(string Phase, int Done, int Total, int Added, string CurrentItem, bool IsIndeterminate = false);
 
+/// <summary>Outcome of <see cref="LibraryService.CleanupLibraryAsync"/>.</summary>
+public sealed record LibraryCleanupResult(
+    int RemovedMissing,
+    int RemovedJunk,
+    int RemovedDuplicates,
+    int KeptOffline,
+    int RemovedStaleExclusions,
+    IReadOnlyList<string> RemovedTitles)
+{
+    public int TotalRemoved => RemovedMissing + RemovedJunk + RemovedDuplicates;
+}
+
 public class LibraryData
 {
     public List<GameEntry> Games { get; set; } = new();
@@ -1134,6 +1146,129 @@ public class LibraryService
         return Games.Count - before;
     }
 
+    /// <summary>
+    /// Reconciles the library database with the files really present on disk:
+    ///  • removes entries whose ROM file (and source archive, if any) no longer exists;
+    ///  • removes macOS junk entries (._*, .DS_Store, __MACOSX) and duplicate entries pointing to the same file;
+    ///  • drops stale "removed ROM" exclusions for files that no longer exist.
+    /// Entries on an unavailable volume (unplugged USB / offline network share) are kept unless
+    /// <paramref name="includeOfflineVolumes"/> is true. Save states and screenshots are never deleted.
+    /// </summary>
+    public async Task<LibraryCleanupResult> CleanupLibraryAsync(bool includeOfflineVolumes = false, CancellationToken ct = default)
+    {
+        var disp = Application.Current?.Dispatcher;
+        List<GameEntry> snapshot = disp != null && !disp.CheckAccess()
+            ? disp.Invoke(() => Games.ToList())
+            : Games.ToList();
+        List<string> removedSnapshot = disp != null && !disp.CheckAccess()
+            ? disp.Invoke(() => Settings.RemovedRomPaths.ToList())
+            : Settings.RemovedRomPaths.ToList();
+
+        var (toRemove, dupRemap, missing, junk, dups, offline, staleExclusions) = await Task.Run(() =>
+        {
+            var volumeCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            bool VolumeOnline(string path)
+            {
+                try
+                {
+                    string? root = Path.GetPathRoot(Path.GetFullPath(path));
+                    if (string.IsNullOrEmpty(root)) return true;
+                    if (!volumeCache.TryGetValue(root, out bool online))
+                    {
+                        online = Directory.Exists(root);
+                        volumeCache[root] = online;
+                    }
+                    return online;
+                }
+                catch { return true; }
+            }
+
+            var remove = new HashSet<GameEntry>();
+            var remap = new Dictionary<string, string>(StringComparer.Ordinal);
+            int nMissing = 0, nJunk = 0, nDup = 0, nOffline = 0;
+
+            foreach (var g in snapshot)
+            {
+                if (ct.IsCancellationRequested) break;
+                if (string.IsNullOrWhiteSpace(g.RomPath) || IsJunkFile(g.RomPath))
+                {
+                    remove.Add(g); nJunk++;
+                    continue;
+                }
+
+                bool present = File.Exists(g.RomPath)
+                    || (!string.IsNullOrEmpty(g.SourceArchive) && File.Exists(g.SourceArchive));
+                if (present) continue;
+
+                if (!includeOfflineVolumes && !VolumeOnline(g.RomPath))
+                {
+                    nOffline++;
+                    continue;
+                }
+                remove.Add(g); nMissing++;
+            }
+
+            // Duplicate entries pointing to the same physical file: keep the richest one
+            foreach (var grp in snapshot.Where(g => !remove.Contains(g))
+                         .GroupBy(g => NormalizePathKey(g.RomPath), StringComparer.OrdinalIgnoreCase)
+                         .Where(x => x.Count() > 1))
+            {
+                var keep = grp
+                    .OrderByDescending(g => g.HasCoverArt)
+                    .ThenByDescending(g => g.HasCanonicalTitle)
+                    .ThenByDescending(g => g.PlayCount)
+                    .ThenBy(g => g.DateAdded)
+                    .First();
+                foreach (var d in grp.Where(g => !ReferenceEquals(g, keep)))
+                {
+                    remove.Add(d);
+                    remap[d.Id] = keep.Id;
+                    if (d.PlayCount > keep.PlayCount) keep.PlayCount = d.PlayCount;
+                    if (d.LastPlayed.HasValue && (!keep.LastPlayed.HasValue || d.LastPlayed > keep.LastPlayed))
+                        keep.LastPlayed = d.LastPlayed;
+                    foreach (var cid in d.CollectionIds)
+                        if (!keep.CollectionIds.Contains(cid)) keep.CollectionIds.Add(cid);
+                    nDup++;
+                }
+            }
+
+            var stale = removedSnapshot
+                .Where(r => !File.Exists(r) && (includeOfflineVolumes || VolumeOnline(r)))
+                .ToList();
+
+            return (remove, remap, nMissing, nJunk, nDup, nOffline, stale);
+        }, ct);
+
+        var result = new LibraryCleanupResult(missing, junk, dups, offline, staleExclusions.Count,
+            toRemove.Select(g => g.Title).OrderBy(t => t, StringComparer.CurrentCultureIgnoreCase).ToList());
+
+        if (ct.IsCancellationRequested || (toRemove.Count == 0 && staleExclusions.Count == 0))
+            return result;
+
+        void Apply()
+        {
+            foreach (var g in toRemove) Games.Remove(g);
+            foreach (var s in SaveStates)
+                if (dupRemap.TryGetValue(s.GameId, out var newId)) s.GameId = newId;
+            foreach (var sc in Screenshots)
+                if (dupRemap.TryGetValue(sc.GameId, out var newId)) sc.GameId = newId;
+            var staleSet = new HashSet<string>(staleExclusions, StringComparer.OrdinalIgnoreCase);
+            Settings.RemovedRomPaths.RemoveAll(r => staleSet.Contains(r));
+            Save();
+        }
+
+        if (disp != null && !disp.CheckAccess()) disp.Invoke(Apply);
+        else Apply();
+
+        return result;
+    }
+
+    private static string NormalizePathKey(string path)
+    {
+        try { return Path.GetFullPath(path).TrimEnd('\\', '/'); }
+        catch { return path; }
+    }
+
     public (string id, string statePath) PrepareSaveStatePaths(GameEntry game)
     {
         string id = Guid.NewGuid().ToString("N");
@@ -1224,6 +1359,13 @@ public class LibraryService
         Games.Remove(game);
         if (!Settings.RemovedRomPaths.Contains(game.RomPath, StringComparer.OrdinalIgnoreCase))
             Settings.RemovedRomPaths.Add(game.RomPath);
+        Save();
+    }
+
+    /// <summary>Drops a game whose file is gone, without blacklisting its path (it will be re-imported if it reappears).</summary>
+    public void ForgetGame(GameEntry game)
+    {
+        Games.Remove(game);
         Save();
     }
 

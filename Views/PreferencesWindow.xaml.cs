@@ -136,11 +136,54 @@ public partial class PreferencesWindow : Window
         IsEnabled = false;
         try
         {
+            await App.Library.CleanupLibraryAsync(includeOfflineVolumes: false);
             await System.Threading.Tasks.Task.Run(() => App.Library.ScanFoldersAsync());
         }
         finally
         {
             IsEnabled = true;
+            SettingsUpdated?.Invoke();
+        }
+    }
+
+    private async void CleanupLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        CleanupLibraryBtn.IsEnabled = false;
+        LibraryActionStatusText.Visibility = Visibility.Visible;
+        LibraryActionStatusText.Text = "Verifica dei file ROM in corso...";
+        try
+        {
+            var result = await App.Library.CleanupLibraryAsync(includeOfflineVolumes: true);
+            if (result.TotalRemoved == 0 && result.RemovedStaleExclusions == 0)
+            {
+                LibraryActionStatusText.Text = $"Libreria già allineata: tutti i {App.Library.Games.Count} giochi sono presenti su disco.";
+            }
+            else
+            {
+                var parts = new List<string>();
+                if (result.RemovedMissing > 0) parts.Add($"{result.RemovedMissing} non più presenti");
+                if (result.RemovedDuplicates > 0) parts.Add($"{result.RemovedDuplicates} duplicati");
+                if (result.RemovedJunk > 0) parts.Add($"{result.RemovedJunk} file di sistema macOS");
+                if (result.RemovedStaleExclusions > 0) parts.Add($"{result.RemovedStaleExclusions} esclusioni obsolete");
+                LibraryActionStatusText.Text = $"Pulizia completata: rimossi {string.Join(", ", parts)} • {App.Library.Games.Count} giochi in libreria.";
+
+                if (result.RemovedTitles.Count > 0)
+                {
+                    var preview = string.Join("\n  • ", result.RemovedTitles.Take(25));
+                    string more = result.RemovedTitles.Count > 25 ? $"\n  … e altri {result.RemovedTitles.Count - 25}" : "";
+                    MessageBox.Show(this,
+                        $"Rimossi dalla libreria {result.TotalRemoved} giochi:\n\n  • {preview}{more}\n\nNessun file è stato eliminato dal disco; stati salvati e screenshot sono stati conservati.",
+                        "Pulizia libreria", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            LibraryActionStatusText.Text = $"Errore durante la pulizia: {ex.Message}";
+        }
+        finally
+        {
+            CleanupLibraryBtn.IsEnabled = true;
             SettingsUpdated?.Invoke();
         }
     }
