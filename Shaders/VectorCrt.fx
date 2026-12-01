@@ -38,12 +38,16 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float2 edgeDist = min(pos, 1.0 - pos);
     float maskEdge = smoothstep(0.0, 0.008, edgeDist.x) * smoothstep(0.0, 0.008, edgeDist.y);
 
-    float4 center = SampleVec(pos);
+    // Analog deflection-coil micro-jitter along X-Y beam path (un-jittered pos preserved for bezel/vignette)
+    float2 jitter = float2(sin(phase * 7.1 + pos.y * 17.0), cos(phase * 6.3 + pos.x * 19.0)) * (0.35 * beamFlicker / outSz);
+    float2 beamPos = pos + jitter;
+
+    float4 center = SampleVec(beamPos);
     float2 step1 = (1.15 + max(0.0, beamW - 1.0) * 1.15) / outSz;
-    float4 nT = SampleVec(pos + float2(0.0, -step1.y));
-    float4 nB = SampleVec(pos + float2(0.0,  step1.y));
-    float4 nL = SampleVec(pos + float2(-step1.x, 0.0));
-    float4 nR = SampleVec(pos + float2( step1.x, 0.0));
+    float4 nT = SampleVec(beamPos + float2(0.0, -step1.y));
+    float4 nB = SampleVec(beamPos + float2(0.0,  step1.y));
+    float4 nL = SampleVec(beamPos + float2(-step1.x, 0.0));
+    float4 nR = SampleVec(beamPos + float2( step1.x, 0.0));
 
     // Continuous Beam Width:
     //  < 1.0: tightens Gaussian cross-section into crisp subpixel-thin filament
@@ -67,27 +71,31 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     // Tight 4-tap inner glow + wide 8-tap electron-beam halation scaled by BeamGlow
     float glowSpread = lerp(0.85, 1.45, saturate(beamGlow * 0.5));
     float2 rInner = (2.0 * glowSpread) / outSz;
-    float4 ig1 = SampleVec(pos + float2( rInner.x, 0.0));
-    float4 ig2 = SampleVec(pos + float2(-rInner.x, 0.0));
-    float4 ig3 = SampleVec(pos + float2(0.0,  rInner.y));
-    float4 ig4 = SampleVec(pos + float2(0.0, -rInner.y));
+    float4 ig1 = SampleVec(beamPos + float2( rInner.x, 0.0));
+    float4 ig2 = SampleVec(beamPos + float2(-rInner.x, 0.0));
+    float4 ig3 = SampleVec(beamPos + float2(0.0,  rInner.y));
+    float4 ig4 = SampleVec(beamPos + float2(0.0, -rInner.y));
     float4 innerAvg = (ig1 + ig2 + ig3 + ig4) * 0.25;
 
     float2 rOuter = (5.2 * glowSpread) / outSz;
     float2 rOuterD = rOuter * 0.7071;
-    float4 og = (SampleVec(pos + float2( rOuter.x,  0.0)) +
-                 SampleVec(pos + float2(-rOuter.x,  0.0)) +
-                 SampleVec(pos + float2( 0.0,   rOuter.y)) +
-                 SampleVec(pos + float2( 0.0,  -rOuter.y)) +
-                 SampleVec(pos + float2( rOuterD.x,  rOuterD.y)) +
-                 SampleVec(pos + float2(-rOuterD.x,  rOuterD.y)) +
-                 SampleVec(pos + float2( rOuterD.x, -rOuterD.y)) +
-                 SampleVec(pos + float2(-rOuterD.x, -rOuterD.y))) * 0.125;
+    float4 og = (SampleVec(beamPos + float2( rOuter.x,  0.0)) +
+                 SampleVec(beamPos + float2(-rOuter.x,  0.0)) +
+                 SampleVec(beamPos + float2( 0.0,   rOuter.y)) +
+                 SampleVec(beamPos + float2( 0.0,  -rOuter.y)) +
+                 SampleVec(beamPos + float2( rOuterD.x,  rOuterD.y)) +
+                 SampleVec(beamPos + float2(-rOuterD.x,  rOuterD.y)) +
+                 SampleVec(beamPos + float2( rOuterD.x, -rOuterD.y)) +
+                 SampleVec(beamPos + float2(-rOuterD.x, -rOuterD.y))) * 0.125;
 
-    // Organic X-Y phosphor redraw flicker (global refresh beat + subtle beam-travel ripple)
-    float fGlobal = 0.52 * sin(phase * 2.13) + 0.33 * sin(phase * 3.47 + 1.1) + 0.15 * sin(phase * 5.21 + 2.3);
-    float fSpatial = 0.35 * sin(pos.y * 19.0 + pos.x * 13.0 + phase * 4.3);
-    float flickerMul = 1.0 - beamFlicker * (0.21 * saturate(0.5 + 0.5 * (fGlobal + fSpatial)));
+    // Asynchronous X-Y electron-beam redraw flicker:
+    // Segment phosphor decay + per-segment redraw shimmer (no global screen dimming)
+    float tourOrder = frac(pos.x * 1.37 + pos.y * 2.19 + 0.25 * sin(pos.x * 8.0 - pos.y * 6.0));
+    float age = frac(tourOrder - phase * 0.618034);
+    float2 cell = floor(pos * 24.0);
+    float segHash = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+    float segShimmer = sin(phase * 5.73 + segHash * 6.28318);
+    float beamEnergy = 1.0 + beamFlicker * ((0.22 - 0.50 * age) + 0.16 * segShimmer);
 
     float2 vig = pos * (1.0 - pos);
     float vignette = pow(saturate(vig.x * vig.y * 16.0), 0.14);
@@ -99,17 +107,17 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float3 hotCoreColor = lerp(normCoreTint, float3(1.0, 1.0, 1.0), 0.56 * saturate(coreLuma));
         float3 scaledCore = hotCoreColor * (coreLuma * lerp(1.12, 1.32, saturate(beamW - 0.5)));
         float3 halo = (innerAvg.rgb * 0.85 + og.rgb * 0.72) * beamGlow;
-        col = scaledCore + halo + float3(0.010, 0.012, 0.016) * vignette;
+        col = (scaledCore + halo) * beamEnergy + float3(0.010, 0.012, 0.016) * vignette;
     }
     else
     {
         float3 tint = TintColor.rgb;
         float3 hotCoreColor = lerp(tint, float3(1.0, 1.0, 1.0), 0.68);
-        col = hotCoreColor * (coreLuma * lerp(1.12, 1.30, saturate(beamW - 0.5)))
-            + tint * ((innerAvg.w * 0.80 + og.w * 0.68) * beamGlow)
-            + tint * (0.014 * vignette);
+        float3 scaledCore = hotCoreColor * (coreLuma * lerp(1.12, 1.30, saturate(beamW - 0.5)));
+        float3 halo = tint * ((innerAvg.w * 0.80 + og.w * 0.68) * beamGlow);
+        col = (scaledCore + halo) * beamEnergy + tint * (0.014 * vignette);
     }
 
-    col *= flickerMul * maskEdge * lerp(0.84, 1.0, vignette);
+    col *= maskEdge * lerp(0.84, 1.0, vignette);
     return float4(saturate(pow(max(col, 0.0001), 0.92)), 1.0);
 }

@@ -431,7 +431,7 @@ public partial class GameCanvasView : UserControl
 
         if (_isVectorActive && _activeShader != null && _currentVectorStyle != VectorDisplayStyle.VectorClean)
         {
-            _vectorFlickerPhase = (_vectorFlickerPhase + 0.34) % 6283.185;
+            _vectorFlickerPhase = (_vectorFlickerPhase + 1.13) % 6283.185;
             _activeShader.BeamSettings = new Point3D(_beamWidth, _beamGlow, _beamFlicker);
             _activeShader.FlickerPhase = _vectorFlickerPhase;
         }
