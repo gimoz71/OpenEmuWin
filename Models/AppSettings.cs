@@ -97,6 +97,11 @@ public class AppSettings
     public double Volume { get; set; } = 0.85;
     public double CoverZoom { get; set; } = 165.0;
     public Dictionary<string, InputMappingProfile> SystemControls { get; set; } = new();
+    public Dictionary<string, Dictionary<int, InputMappingProfile>> SystemExtraPortControls { get; set; } = new();
+    public Dictionary<string, string> PortDeviceAssignments { get; set; } = new();
+    public Dictionary<string, bool> GameTrackballOverrides { get; set; } = new();
+    public Dictionary<string, double> GameTrackballSensitivity { get; set; } = new();
+    public Dictionary<string, bool> GamePsxAnalogOverrides { get; set; } = new();
 
     // Optional RetroAchievements Web API integration
     public bool RetroAchievementsEnabled { get; set; } = false;
@@ -117,17 +122,53 @@ public class AppSettings
         SystemVideoFilters[systemId] = mode;
     }
 
-    public InputMappingProfile GetControlsFor(string systemId)
+    public InputMappingProfile GetControlsFor(string systemId, int port = 0)
     {
-        if (!SystemControls.TryGetValue(systemId, out var profile))
+        if (port <= 0)
         {
-            profile = new InputMappingProfile();
-            SystemControls[systemId] = profile;
+            if (!SystemControls.TryGetValue(systemId, out var profile))
+            {
+                profile = new InputMappingProfile();
+                SystemControls[systemId] = profile;
+            }
+            EnsureProfileMaps(profile);
+            return profile;
         }
+
+        SystemExtraPortControls ??= new();
+        if (!SystemExtraPortControls.TryGetValue(systemId, out var portDict))
+        {
+            portDict = new Dictionary<int, InputMappingProfile>();
+            SystemExtraPortControls[systemId] = portDict;
+        }
+        if (!portDict.TryGetValue(port, out var extra))
+        {
+            extra = new InputMappingProfile();
+            portDict[port] = extra;
+        }
+        EnsureProfileMaps(extra);
+        return extra;
+    }
+
+    private static void EnsureProfileMaps(InputMappingProfile profile)
+    {
         if (profile.KeyboardMap == null || profile.KeyboardMap.Count == 0)
             profile.KeyboardMap = InputMappingProfile.DefaultKeyboardMap();
         if (profile.GamepadMap == null || profile.GamepadMap.Count == 0)
             profile.GamepadMap = InputMappingProfile.DefaultGamepadMap();
-        return profile;
+    }
+
+    public string GetPortDevice(string systemId, int port)
+    {
+        PortDeviceAssignments ??= new();
+        return PortDeviceAssignments.TryGetValue($"{systemId}:{port}", out var dev) && !string.IsNullOrWhiteSpace(dev)
+            ? dev
+            : "auto";
+    }
+
+    public void SetPortDevice(string systemId, int port, string deviceId)
+    {
+        PortDeviceAssignments ??= new();
+        PortDeviceAssignments[$"{systemId}:{port}"] = string.IsNullOrWhiteSpace(deviceId) ? "auto" : deviceId;
     }
 }

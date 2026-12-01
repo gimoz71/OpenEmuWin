@@ -677,6 +677,7 @@ public partial class PreferencesWindow : Window
         }
 
         ControlsSystemCombo.SelectedItem = toSelect ?? ControlsSystemCombo.Items[0];
+        ControlsPortCombo.SelectedIndex = 0;
         ControlsDeviceCombo.SelectedIndex = (UsbJoystickReader.IsConnected() || XInputReader.IsConnected(0)) ? 1 : 0;
         ControllerDiagram.MappingChanged += () =>
         {
@@ -684,11 +685,16 @@ public partial class PreferencesWindow : Window
             SettingsUpdated?.Invoke();
         };
 
+        RefreshPortSourceCombo();
         LoadSelectedControlsSystem();
     }
 
+    private int SelectedControlsPort =>
+        ControlsPortCombo.SelectedItem is ComboBoxItem pi && int.TryParse(pi.Tag?.ToString(), out int p) ? p : 0;
+
     private void ControlsSystemCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!_isInitializing) RefreshPortSourceCombo();
         LoadSelectedControlsSystem();
     }
 
@@ -698,6 +704,70 @@ public partial class PreferencesWindow : Window
             LoadSelectedControlsSystem();
     }
 
+    private void ControlsPortCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        RefreshPortSourceCombo();
+        LoadSelectedControlsSystem();
+    }
+
+    private void ControlsPortSourceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (ControlsSystemCombo.SelectedItem is ComboBoxItem sysItem && sysItem.Tag is string sysId &&
+            ControlsPortSourceCombo.SelectedItem is ComboBoxItem srcItem && srcItem.Tag is string devTag)
+        {
+            App.Library.Settings.SetPortDevice(sysId, SelectedControlsPort, devTag);
+            App.Library.Save();
+            SettingsUpdated?.Invoke();
+        }
+    }
+
+    private void RefreshPortSourceCombo()
+    {
+        if (ControlsPortSourceCombo == null || ControlsSystemCombo.SelectedItem is not ComboBoxItem sysItem || sysItem.Tag is not string sysId)
+            return;
+
+        bool prev = _isInitializing;
+        _isInitializing = true;
+        try
+        {
+            string current = App.Library.Settings.GetPortDevice(sysId, SelectedControlsPort);
+            ControlsPortSourceCombo.Items.Clear();
+
+            var options = new System.Collections.Generic.List<(string tag, string label)>
+            {
+                ("auto", "Automatico (consigliato)"),
+                ("keyboard", "Solo Tastiera")
+            };
+            for (uint u = 0; u < 4; u++)
+            {
+                bool conn = XInputReader.IsConnected(u);
+                options.Add(($"xinput:{u}", conn ? $"Controller XInput #{u + 1} (connesso)" : $"Controller XInput #{u + 1}"));
+            }
+            foreach (var (devId, name) in UsbJoystickReader.EnumerateConnectedDevices())
+            {
+                options.Add(($"usb:{devId}", $"USB #{devId + 1}: {name}"));
+            }
+            if (!options.Any(o => o.tag == current))
+                options.Add((current, current));
+
+            ComboBoxItem? sel = null;
+            foreach (var (tag, label) in options)
+            {
+                var ci = new ComboBoxItem { Content = label, Tag = tag };
+                ControlsPortSourceCombo.Items.Add(ci);
+                if (string.Equals(tag, current, StringComparison.OrdinalIgnoreCase))
+                    sel = ci;
+            }
+            ControlsPortSourceCombo.SelectedItem = sel ?? ControlsPortSourceCombo.Items[0];
+        }
+        finally
+        {
+            _isInitializing = prev;
+        }
+    }
+
     private void LoadSelectedControlsSystem()
     {
         if (ControlsSystemCombo.SelectedItem is ComboBoxItem item && item.Tag is string id)
@@ -705,7 +775,7 @@ public partial class PreferencesWindow : Window
             var sys = ConsoleSystem.GetById(id);
             bool isGamepad = ControlsDeviceCombo.SelectedItem is ComboBoxItem dev && dev.Tag?.ToString() == "Gamepad";
             if (sys != null)
-                ControllerDiagram.LoadSystem(sys, App.Library.Settings.GetControlsFor(sys.Id), isGamepad);
+                ControllerDiagram.LoadSystem(sys, App.Library.Settings.GetControlsFor(sys.Id, SelectedControlsPort), isGamepad);
         }
     }
 

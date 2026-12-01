@@ -9,9 +9,19 @@
 
 #define SHIM_EXPORT __declspec(dllexport)
 
-#define RETRO_DEVICE_JOYPAD 1
+#define RETRO_DEVICE_JOYPAD   1
+#define RETRO_DEVICE_MOUSE    2
 #define RETRO_DEVICE_KEYBOARD 3
-#define RETRO_DEVICE_ANALOG 5
+#define RETRO_DEVICE_ANALOG   5
+#define RETRO_DEVICE_ID_JOYPAD_MASK 256
+#define RETRO_DEVICE_ID_MOUSE_X      0
+#define RETRO_DEVICE_ID_MOUSE_Y      1
+#define RETRO_DEVICE_ID_MOUSE_LEFT   2
+#define RETRO_DEVICE_ID_MOUSE_RIGHT  3
+#define RETRO_DEVICE_ID_MOUSE_WHEELUP   4
+#define RETRO_DEVICE_ID_MOUSE_WHEELDOWN 5
+#define RETRO_DEVICE_ID_MOUSE_MIDDLE 6
+#define MAX_INPUT_PORTS 4
 #define RETROK_MAX 512
 
 #define RETRO_PIXEL_FORMAT_0RGB1555 0
@@ -188,11 +198,11 @@ static struct {
     uint8_t audio_buf[MAX_AUDIO_BYTES];
     int audio_bytes;
 
-    int16_t joypad[16];
-    int16_t analog_lx;
-    int16_t analog_ly;
-    int16_t analog_rx;
-    int16_t analog_ry;
+    uint16_t joypad_mask[MAX_INPUT_PORTS];
+    int16_t analog[MAX_INPUT_PORTS][4];
+    int16_t mouse_dx[MAX_INPUT_PORTS];
+    int16_t mouse_dy[MAX_INPUT_PORTS];
+    uint8_t mouse_buttons[MAX_INPUT_PORTS];
     uint8_t keyboard[RETROK_MAX];
     retro_keyboard_event_t kb_cb;
 
@@ -810,21 +820,33 @@ static void __cdecl shim_input_poll_cb(void) {
 }
 
 static int16_t __cdecl shim_input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
-    (void)index;
     if (device == RETRO_DEVICE_KEYBOARD) {
         return id < RETROK_MAX ? (int16_t)g_shim.keyboard[id] : 0;
     }
-    if (port != 0) return 0;
+    if (port >= MAX_INPUT_PORTS) return 0;
     if (device == RETRO_DEVICE_JOYPAD) {
-        return id < 16 ? g_shim.joypad[id] : 0;
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK)
+            return (int16_t)g_shim.joypad_mask[port];
+        return id < 16 ? (int16_t)((g_shim.joypad_mask[port] >> id) & 1) : 0;
     }
     if (device == RETRO_DEVICE_ANALOG) {
         if (index == 0) {
-            if (id == 0) return g_shim.analog_lx;
-            if (id == 1) return g_shim.analog_ly;
+            if (id == 0) return g_shim.analog[port][0];
+            if (id == 1) return g_shim.analog[port][1];
         } else if (index == 1) {
-            if (id == 0) return g_shim.analog_rx;
-            if (id == 1) return g_shim.analog_ry;
+            if (id == 0) return g_shim.analog[port][2];
+            if (id == 1) return g_shim.analog[port][3];
+        }
+    }
+    if (device == RETRO_DEVICE_MOUSE) {
+        uint8_t btns = g_shim.mouse_buttons[port];
+        switch (id) {
+            case RETRO_DEVICE_ID_MOUSE_X:      return g_shim.mouse_dx[port];
+            case RETRO_DEVICE_ID_MOUSE_Y:      return g_shim.mouse_dy[port];
+            case RETRO_DEVICE_ID_MOUSE_LEFT:   return (btns & 1) ? 1 : 0;
+            case RETRO_DEVICE_ID_MOUSE_RIGHT:  return (btns & 2) ? 1 : 0;
+            case RETRO_DEVICE_ID_MOUSE_MIDDLE: return (btns & 4) ? 1 : 0;
+            default: return 0;
         }
     }
     return 0;
@@ -848,11 +870,11 @@ SHIM_EXPORT void __cdecl shim_reset(const char* system_dir, const char* save_dir
     g_shim.video_h = 0;
     g_shim.video_dirty = 0;
     g_shim.audio_bytes = 0;
-    memset(g_shim.joypad, 0, sizeof(g_shim.joypad));
-    g_shim.analog_lx = 0;
-    g_shim.analog_ly = 0;
-    g_shim.analog_rx = 0;
-    g_shim.analog_ry = 0;
+    memset(g_shim.joypad_mask, 0, sizeof(g_shim.joypad_mask));
+    memset(g_shim.analog, 0, sizeof(g_shim.analog));
+    memset(g_shim.mouse_dx, 0, sizeof(g_shim.mouse_dx));
+    memset(g_shim.mouse_dy, 0, sizeof(g_shim.mouse_dy));
+    memset(g_shim.mouse_buttons, 0, sizeof(g_shim.mouse_buttons));
     memset(g_shim.keyboard, 0, sizeof(g_shim.keyboard));
     g_shim.kb_cb = NULL;
     g_shim.av_dirty_mask = 0;
@@ -868,11 +890,33 @@ SHIM_EXPORT void __cdecl shim_set_option(const char* key, const char* value) {
 }
 
 SHIM_EXPORT void __cdecl shim_set_input(const int16_t* joypad16, int16_t lx, int16_t ly, int16_t rx, int16_t ry) {
-    if (joypad16) memcpy(g_shim.joypad, joypad16, sizeof(g_shim.joypad));
-    g_shim.analog_lx = lx;
-    g_shim.analog_ly = ly;
-    g_shim.analog_rx = rx;
-    g_shim.analog_ry = ry;
+    uint16_t mask = 0;
+    if (joypad16) {
+        for (int i = 0; i < 16; i++) {
+            if (joypad16[i]) mask |= (uint16_t)(1u << i);
+        }
+    }
+    g_shim.joypad_mask[0] = mask;
+    g_shim.analog[0][0] = lx;
+    g_shim.analog[0][1] = ly;
+    g_shim.analog[0][2] = rx;
+    g_shim.analog[0][3] = ry;
+}
+
+SHIM_EXPORT void __cdecl shim_set_input_port(unsigned port, uint16_t buttons_mask, int16_t lx, int16_t ly, int16_t rx, int16_t ry) {
+    if (port >= MAX_INPUT_PORTS) return;
+    g_shim.joypad_mask[port] = buttons_mask;
+    g_shim.analog[port][0] = lx;
+    g_shim.analog[port][1] = ly;
+    g_shim.analog[port][2] = rx;
+    g_shim.analog[port][3] = ry;
+}
+
+SHIM_EXPORT void __cdecl shim_set_mouse_port(unsigned port, int16_t dx, int16_t dy, uint8_t buttons_mask) {
+    if (port >= MAX_INPUT_PORTS) return;
+    g_shim.mouse_dx[port] = dx;
+    g_shim.mouse_dy[port] = dy;
+    g_shim.mouse_buttons[port] = buttons_mask;
 }
 
 SHIM_EXPORT void __cdecl shim_send_key(unsigned keycode, int down, uint32_t character, uint16_t mods) {

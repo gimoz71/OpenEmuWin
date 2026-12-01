@@ -9,6 +9,7 @@ public static class LibretroNative
 
     public const uint RETRO_DEVICE_NONE = 0;
     public const uint RETRO_DEVICE_JOYPAD = 1;
+    public const uint RETRO_DEVICE_MOUSE = 2;
     public const uint RETRO_DEVICE_ANALOG = 5;
 
     public const uint RETRO_PIXEL_FORMAT_0RGB1555 = 0;

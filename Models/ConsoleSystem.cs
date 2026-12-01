@@ -589,6 +589,7 @@ public class ConsoleSystem
                         ["mame2003-plus_brightness"] = "1.0",
                         ["mame2003-plus_tate_mode"] = "disabled",
                         ["mame2003-plus_analog"] = "digital",
+                        ["mame2003-plus_mouse_device"] = "mouse",
                         ["mame2003-plus_vector_resolution"] = "1024x768",
                         ["mame2003-plus_vector_antialias"] = "enabled",
                         ["mame2003-plus_vector_beam_width"] = "1",
@@ -764,5 +765,49 @@ public class ConsoleSystem
         }
 
         return ArcadeVectorKind.None;
+    }
+
+    private static readonly (string StemPrefix, string TitleSub)[] KnownTrackballArcadeTitles =
+    {
+        ("marble",   "marble madness"),
+        ("centiped", "centipede"),
+        ("milliped", "millipede"),
+        ("missile",  "missile command"),
+        ("ccastles", "crystal castles"),
+        ("tempest",  "tempest"),
+        ("arkanoid", "arkanoid"),
+        ("tron",     "tron"),
+        ("quantum",  "quantum"),
+        ("reactor",  "reactor"),
+        ("cabal",    "cabal"),
+        ("cameltry", "cameltry"),
+        ("syvalion", "syvalion"),
+        ("ghox",     "ghox"),
+        ("plumpop",  "plum pop"),
+        ("puzzloop", "puzz loop"),
+        ("sprint",   "sprint"),
+        ("superoff", "off road"),
+        ("offroad",  "off road"),
+        ("indyheat", "indy heat"),
+        ("polepos",  "pole position"),
+        ("wcbowl",   "world class bowling"),
+        ("gtg",      "golden tee"),
+        ("kicker",   "kicker"),
+        ("sinistar", "sinistar")
+    };
+
+    public static bool IsLikelyTrackballGame(string romPath, string title)
+    {
+        string stem = System.IO.Path.GetFileNameWithoutExtension(romPath ?? "").ToLowerInvariant();
+        string normTitle = (title ?? "").ToLowerInvariant();
+        foreach (var (prefix, titleSub) in KnownTrackballArcadeTitles)
+        {
+            if ((!string.IsNullOrEmpty(stem) && stem.StartsWith(prefix, StringComparison.Ordinal)) ||
+                normTitle.Contains(titleSub, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }

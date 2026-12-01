@@ -114,54 +114,100 @@ public static class UsbJoystickReader
     public static bool TryGetPrimaryState(out UsbJoystickState state)
     {
         state = default;
+        uint maxDevs = Math.Min(joyGetNumDevs(), 16u);
+        for (uint id = 0; id < maxDevs; id++)
+        {
+            if (TryGetState(id, out state))
+                return true;
+        }
+        return false;
+    }
+
+    public static bool TryGetState(uint id, out UsbJoystickState state)
+    {
+        state = default;
+        try
+        {
+            var info = new JOYINFOEX
+            {
+                dwSize = _joyInfoSize,
+                dwFlags = JOY_RETURNALL
+            };
+
+            if (joyGetPosEx(id, ref info) != JOYERR_NOERROR)
+                return false;
+
+            var cached = GetOrLoadCaps(id);
+            var c = cached.Caps;
+
+            state = new UsbJoystickState
+            {
+                DeviceId = id,
+                Vid = c.wMid,
+                Pid = c.wPid,
+                Name = cached.FriendlyName,
+                ButtonCount = c.wNumButtons,
+                AxisCount = c.wNumAxes,
+                X = info.dwXpos,
+                Y = info.dwYpos,
+                Z = info.dwZpos,
+                R = info.dwRpos,
+                XMin = c.wXmin,
+                XMax = c.wXmax > c.wXmin ? c.wXmax : 65535u,
+                YMin = c.wYmin,
+                YMax = c.wYmax > c.wYmin ? c.wYmax : 65535u,
+                ZMin = c.wZmin,
+                ZMax = c.wZmax > c.wZmin ? c.wZmax : 65535u,
+                RMin = c.wRmin,
+                RMax = c.wRmax > c.wRmin ? c.wRmax : 65535u,
+                Buttons = info.dwButtons,
+                Pov = info.dwPOV
+            };
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static List<(uint DeviceId, string Name)> EnumerateConnectedDevices()
+    {
+        var list = new List<(uint, string)>();
         try
         {
             uint maxDevs = Math.Min(joyGetNumDevs(), 16u);
             for (uint id = 0; id < maxDevs; id++)
             {
-                var info = new JOYINFOEX
-                {
-                    dwSize = _joyInfoSize,
-                    dwFlags = JOY_RETURNALL
-                };
-
-                if (joyGetPosEx(id, ref info) != JOYERR_NOERROR)
-                    continue;
-
-                var cached = GetOrLoadCaps(id);
-                var c = cached.Caps;
-
-                state = new UsbJoystickState
-                {
-                    DeviceId = id,
-                    Vid = c.wMid,
-                    Pid = c.wPid,
-                    Name = cached.FriendlyName,
-                    ButtonCount = c.wNumButtons,
-                    AxisCount = c.wNumAxes,
-                    X = info.dwXpos,
-                    Y = info.dwYpos,
-                    Z = info.dwZpos,
-                    R = info.dwRpos,
-                    XMin = c.wXmin,
-                    XMax = c.wXmax > c.wXmin ? c.wXmax : 65535u,
-                    YMin = c.wYmin,
-                    YMax = c.wYmax > c.wYmin ? c.wYmax : 65535u,
-                    ZMin = c.wZmin,
-                    ZMax = c.wZmax > c.wZmin ? c.wZmax : 65535u,
-                    RMin = c.wRmin,
-                    RMax = c.wRmax > c.wRmin ? c.wRmax : 65535u,
-                    Buttons = info.dwButtons,
-                    Pov = info.dwPOV
-                };
-                return true;
+                if (TryGetState(id, out var st))
+                    list.Add((id, st.Name));
             }
         }
-        catch
+        catch { }
+        return list;
+    }
+
+    public static (short lx, short ly, short rx, short ry) GetAnalogAxes(in UsbJoystickState s, short deadzone = 6000)
+    {
+        short rawLx = NormalizeAxisSigned(s.X, s.XMin, s.XMax);
+        short rawLy = (short)-NormalizeAxisSigned(s.Y, s.YMin, s.YMax); // invert to match XInput Y+ up before radial inversion
+        var (lx, ly) = XInputReader.ApplyRadialDeadzone(rawLx, rawLy, deadzone);
+
+        short rx = 0, ry = 0;
+        if (s.AxisCount >= 4)
         {
-            // Ignore driver errors
+            short rawRx = NormalizeAxisSigned(s.Z, s.ZMin, s.ZMax);
+            short rawRy = (short)-NormalizeAxisSigned(s.R, s.RMin, s.RMax);
+            (rx, ry) = XInputReader.ApplyRadialDeadzone(rawRx, rawRy, deadzone);
         }
-        return false;
+        return (lx, ly, rx, ry);
+    }
+
+    private static short NormalizeAxisSigned(uint raw, uint min, uint max)
+    {
+        if (max <= min) return 0;
+        double norm = ((double)(raw - min) / (max - min)) * 2.0 - 1.0;
+        return (short)Math.Clamp(Math.Round(norm * 32767.0), -32767, 32767);
     }
 
     public static bool IsConnected() => TryGetPrimaryState(out _);

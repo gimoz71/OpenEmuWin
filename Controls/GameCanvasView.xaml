@@ -223,6 +223,41 @@
             </Grid>
         </Border>
 
+        <!-- Trackball / Mouse Sensitivity Popup (Arcade) -->
+        <Border x:Name="TrackballPopup"
+                VerticalAlignment="Bottom"
+                HorizontalAlignment="Center"
+                Margin="140,0,0,88"
+                Width="270"
+                Background="#F21E2027"
+                BorderBrush="#424756"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12"
+                Visibility="Collapsed">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.75" Color="Black"/>
+            </Border.Effect>
+            <StackPanel>
+                <TextBlock Text="Trackball / Mouse (Raw Input)" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <CheckBox x:Name="TrackballEnabledCheck" Content="Abilita controllo Trackball / Mouse"
+                          Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,10"
+                          Checked="TrackballOption_Changed" Unchecked="TrackballOption_Changed"/>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Sensibilità:" FontSize="11.5" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TrackballSensText" Grid.Column="1" Text="1.0×" FontSize="11.5" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                </Grid>
+                <Slider x:Name="TrackballSensSlider" Focusable="False" Minimum="0.25" Maximum="3.0" Value="1.0"
+                        TickFrequency="0.25" IsSnapToTickEnabled="True" ValueChanged="TrackballSensSlider_ValueChanged"/>
+                <TextBlock Text="F8 per sbloccare/bloccare il cursore durante la partita." FontSize="10.5"
+                           Foreground="#8E939E" TextWrapping="Wrap" Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
         <!-- Authentic OpenEmu Floating Translucent HUD Pill -->
         <Border x:Name="HudBar"
                 VerticalAlignment="Bottom"
@@ -362,6 +397,36 @@
                                   Stroke="#ECEEF2" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
                         </Viewbox>
                         <TextBlock x:Name="ArcadeMenuLabel" Text="MAME" FontSize="10" Foreground="#ECEEF2" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <!-- Trackball / Mouse Toggle & Sensitivity (visible for Arcade) -->
+                <Button x:Name="TrackballBtn" Focusable="False" Style="{StaticResource HudButtonStyle}"
+                        Visibility="Collapsed"
+                        ToolTip="Impostazioni Trackball / Spinner / Mouse (F8)"
+                        Click="TrackballMenu_Click">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Viewbox Width="15" Height="15" Margin="0,1,0,3">
+                            <Grid>
+                                <Ellipse Width="12" Height="12" Stroke="#ECEEF2" StrokeThickness="1.4" Fill="Transparent"/>
+                                <Ellipse Width="4" Height="4" Fill="#ECEEF2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Viewbox>
+                        <TextBlock x:Name="TrackballLabel" Text="Track" FontSize="10" Foreground="#D4D8E2" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <!-- PS1 DualShock Analog Toggle (visible for PS1) -->
+                <Button x:Name="DualShockBtn" Focusable="False" Style="{StaticResource HudButtonStyle}"
+                        Visibility="Collapsed"
+                        ToolTip="Alterna controller PS1: Pad Digitale / DualShock Analogico"
+                        Click="DualShockToggle_Click">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Viewbox Width="15" Height="15" Margin="0,1,0,3">
+                            <Path Data="M 2,8 A 3,3 0 1,1 7.9,8 M 8.1,8 A 3,3 0 1,1 14,8 M 5,6 V 10 M 11,6 V 10"
+                                  Stroke="#ECEEF2" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
+                        </Viewbox>
+                        <TextBlock x:Name="DualShockLabel" Text="Digitale" FontSize="10" Foreground="#D4D8E2" HorizontalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 

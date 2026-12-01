@@ -79,6 +79,25 @@ public static class XInputReader
 
     public static bool IsConnected(uint userIndex = 0) => TryGetState(userIndex, out _);
 
+    /// <summary>
+    /// Applies a smooth circular (radial) deadzone and rescales the remaining magnitude to [0..32767],
+    /// eliminating axial cross-snap on N64/PS1/PSP 3D analog sticks.
+    /// </summary>
+    public static (short x, short y) ApplyRadialDeadzone(short rawX, short rawY, short deadzone = 6000)
+    {
+        double fx = rawX;
+        double fy = rawY;
+        double mag = Math.Sqrt(fx * fx + fy * fy);
+        if (mag <= deadzone)
+            return (0, 0);
+
+        double norm = Math.Min(1.0, (mag - deadzone) / (32767.0 - deadzone));
+        double scale = (norm * 32767.0) / mag;
+        short ox = (short)Math.Clamp(Math.Round(fx * scale), -32767, 32767);
+        short oy = (short)Math.Clamp(Math.Round(-fy * scale), -32767, 32767); // Libretro Y+ is down
+        return (ox, oy);
+    }
+
     public static bool IsButtonPressed(in XInputState state, RetroButton button)
     {
         var g = state.Gamepad;

@@ -26,6 +26,10 @@ public partial class GameCanvasView : UserControl
     private const string PlayGlyphData = "M 4,2 L 13.5,8 L 4,14 Z";
 
     private readonly LibretroHost _host = new();
+    private readonly RawMouseInput _rawMouse = new();
+    private bool _trackballActive;
+    private bool _cursorLocked;
+    private bool _psxDualShockActive;
     private WriteableBitmap?[] _bitmapRing = new WriteableBitmap?[3];
     private int _bitmapRingIndex;
     private WriteableBitmap? _bitmap;
@@ -67,7 +71,8 @@ public partial class GameCanvasView : UserControl
         SavePopup.Visibility == Visibility.Visible ||
         LoadPopup.Visibility == Visibility.Visible ||
         FilterPopup.Visibility == Visibility.Visible ||
-        QuickControlsPopup.Visibility == Visibility.Visible;
+        QuickControlsPopup.Visibility == Visibility.Visible ||
+        TrackballPopup.Visibility == Visibility.Visible;
 
     public GameCanvasView()
     {
@@ -193,6 +198,7 @@ public partial class GameCanvasView : UserControl
         var options = coreOptions ?? system.CoreOptions;
 
         bool isArcade = system.Id == "arcade";
+        bool isPsx = system.Id == "psx";
         bool isFbneo = Path.GetFileName(coreDllPath).Contains("fbneo", StringComparison.OrdinalIgnoreCase);
         _host.EnableArcadeKeyboardNavigation = isArcade && !isFbneo;
         ArcadeMenuBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
@@ -201,8 +207,33 @@ public partial class GameCanvasView : UserControl
             ? "Apri menu diagnostico / Soft DIPs (F2)"
             : "Apri menu configurazione MAME (F2) • Service/Test (F3)";
 
+        TrackballBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
+        DualShockBtn.Visibility = isPsx ? Visibility.Visible : Visibility.Collapsed;
+
         var ownerWin = Window.GetWindow(this);
         SyncWindowFocusState(ownerWin, ownerWin?.IsActive ?? true);
+        if (ownerWin != null)
+            _rawMouse.Attach(ownerWin);
+        _host.RawMouse = _rawMouse;
+
+        ApplyMultiPortInputProfile();
+
+        // Trackball / Mouse state for Arcade
+        bool tbDefault = isArcade && ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title);
+        _trackballActive = isArcade && (App.Library.Settings.GameTrackballOverrides.TryGetValue(game.Id, out bool tbOv) ? tbOv : tbDefault);
+        double tbSens = App.Library.Settings.GameTrackballSensitivity.TryGetValue(game.Id, out double sVal) ? sVal : 1.0;
+        _host.TrackballEnabled = _trackballActive;
+        _host.TrackballSensitivity = tbSens;
+        _rawMouse.IsActive = _trackballActive;
+        _cursorLocked = _trackballActive;
+        TrackballEnabledCheck.IsChecked = _trackballActive;
+        TrackballSensSlider.Value = Math.Clamp(tbSens, 0.25, 3.0);
+        TrackballSensText.Text = $"{tbSens:0.0#}×";
+        UpdateTrackballVisuals();
+
+        // PS1 DualShock state
+        _psxDualShockActive = isPsx && App.Library.Settings.GamePsxAnalogOverrides.TryGetValue(game.Id, out bool psxOv) && psxOv;
+        UpdateDualShockVisuals();
 
         bool loadedState = false;
         await Task.Run(() =>
@@ -224,6 +255,12 @@ public partial class GameCanvasView : UserControl
 
         if (loadedState)
             ShowToast("Stato caricato");
+
+        if (_psxDualShockActive)
+        {
+            _host.SetControllerPortDevice(0, LibretroNative.RETRO_DEVICE_ANALOG);
+            _host.SetControllerPortDevice(1, LibretroNative.RETRO_DEVICE_ANALOG);
+        }
 
         game.LastPlayed = DateTime.Now;
         game.PlayCount++;
@@ -294,10 +331,18 @@ public partial class GameCanvasView : UserControl
         }
 
         _host.Stop();
+        _rawMouse.IsActive = false;
+        _rawMouse.Detach();
+        _trackballActive = false;
+        _cursorLocked = false;
+        GameImage.Cursor = Cursors.Arrow;
+        _host.TrackballEnabled = false;
         _host.SetVectorPersistence(false);
         _isVectorActive = false;
         _detectedArcadeVectorKind = ArcadeVectorKind.None;
         ArcadeMenuBtn.Visibility = Visibility.Collapsed;
+        TrackballBtn.Visibility = Visibility.Collapsed;
+        DualShockBtn.Visibility = Visibility.Collapsed;
         Interlocked.Exchange(ref _framePending, 0);
         _bitmapRing = new WriteableBitmap?[3];
         _bitmapRingIndex = 0;
@@ -312,8 +357,20 @@ public partial class GameCanvasView : UserControl
 
     public void RefreshInputProfile()
     {
-        if (_currentSystem != null)
-            _host.SetInputProfile(App.Library.Settings.GetControlsFor(_currentSystem.Id));
+        ApplyMultiPortInputProfile();
+    }
+
+    private void ApplyMultiPortInputProfile()
+    {
+        if (_currentSystem == null) return;
+        var profiles = new InputMappingProfile[4];
+        var devices = new string[4];
+        for (int p = 0; p < 4; p++)
+        {
+            profiles[p] = App.Library.Settings.GetControlsFor(_currentSystem.Id, p);
+            devices[p] = App.Library.Settings.GetPortDevice(_currentSystem.Id, p);
+        }
+        _host.SetInputConfiguration(profiles, devices);
     }
 
     public void RefreshVideoFilter()
@@ -523,7 +580,9 @@ public partial class GameCanvasView : UserControl
         LoadPopup.Visibility = Visibility.Collapsed;
         FilterPopup.Visibility = Visibility.Collapsed;
         QuickControlsPopup.Visibility = Visibility.Collapsed;
+        TrackballPopup.Visibility = Visibility.Collapsed;
         PopupBackdrop.Visibility = Visibility.Collapsed;
+        UpdateCursorCaptureState();
     }
 
     private void PopupBackdrop_MouseDown(object sender, MouseButtonEventArgs e)
@@ -551,6 +610,14 @@ public partial class GameCanvasView : UserControl
         if (key == Key.F1)
         {
             ToggleQuickControlsPopup();
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.F8 && _trackballActive)
+        {
+            _cursorLocked = !_cursorLocked;
+            UpdateCursorCaptureState();
+            ShowToast(_cursorLocked ? "Cursore bloccato per Trackball (F8 per sbloccare)" : "Cursore sbloccato");
             e.Handled = true;
             return;
         }
@@ -1468,5 +1535,87 @@ public partial class GameCanvasView : UserControl
         CloseAllPopups();
         FullscreenToggleRequested?.Invoke();
         Focus();
+    }
+
+    private void TrackballMenu_Click(object sender, RoutedEventArgs e)
+    {
+        bool open = TrackballPopup.Visibility == Visibility.Visible;
+        CloseAllPopups();
+        if (!open)
+        {
+            PopupBackdrop.Visibility = Visibility.Visible;
+            TrackballPopup.Visibility = Visibility.Visible;
+            SetHudVisibility(true);
+            UpdateCursorCaptureState();
+        }
+        else
+        {
+            RestoreFocus();
+        }
+    }
+
+    private void TrackballOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_currentGame == null) return;
+        _trackballActive = TrackballEnabledCheck.IsChecked == true;
+        _host.TrackballEnabled = _trackballActive;
+        _rawMouse.IsActive = _trackballActive;
+        _cursorLocked = _trackballActive;
+        App.Library.Settings.GameTrackballOverrides[_currentGame.Id] = _trackballActive;
+        App.Library.ScheduleSave();
+        UpdateTrackballVisuals();
+        UpdateCursorCaptureState();
+    }
+
+    private void TrackballSensSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TrackballSensText == null) return;
+        double val = Math.Clamp(e.NewValue, 0.25, 3.0);
+        TrackballSensText.Text = $"{val:0.0#}×";
+        _host.TrackballSensitivity = val;
+        if (_currentGame != null)
+        {
+            App.Library.Settings.GameTrackballSensitivity[_currentGame.Id] = val;
+            App.Library.ScheduleSave();
+        }
+    }
+
+    private void UpdateTrackballVisuals()
+    {
+        if (TrackballLabel == null) return;
+        TrackballLabel.Text = _trackballActive ? "Track On" : "Track";
+        TrackballLabel.Foreground = new SolidColorBrush(_trackballActive
+            ? Color.FromRgb(105, 195, 255)
+            : Color.FromRgb(212, 216, 226));
+    }
+
+    private void UpdateCursorCaptureState()
+    {
+        bool hideCursor = _trackballActive && _cursorLocked && !_host.IsPaused && !IsAnyPopupOpen;
+        GameImage.Cursor = hideCursor ? Cursors.None : Cursors.Arrow;
+    }
+
+    private void DualShockToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentGame == null || _currentSystem?.Id != "psx") return;
+        _psxDualShockActive = !_psxDualShockActive;
+        App.Library.Settings.GamePsxAnalogOverrides[_currentGame.Id] = _psxDualShockActive;
+        App.Library.Save();
+
+        uint dev = _psxDualShockActive ? LibretroNative.RETRO_DEVICE_ANALOG : LibretroNative.RETRO_DEVICE_JOYPAD;
+        _host.SetControllerPortDevice(0, dev);
+        _host.SetControllerPortDevice(1, dev);
+        UpdateDualShockVisuals();
+        ShowToast(_psxDualShockActive ? "Controller PS1: DualShock (Analogico)" : "Controller PS1: Pad Digitale");
+        Focus();
+    }
+
+    private void UpdateDualShockVisuals()
+    {
+        if (DualShockLabel == null) return;
+        DualShockLabel.Text = _psxDualShockActive ? "DualShock" : "Digitale";
+        DualShockLabel.Foreground = new SolidColorBrush(_psxDualShockActive
+            ? Color.FromRgb(105, 195, 255)
+            : Color.FromRgb(212, 216, 226));
     }
 }

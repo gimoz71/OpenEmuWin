@@ -363,14 +363,27 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
-                    <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="0,0,10,0"/>
-                    <ComboBox x:Name="ControlsSystemCombo" Width="240" SelectionChanged="ControlsSystemCombo_SelectionChanged"/>
-                    <TextBlock Text="Dispositivo:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="20,0,10,0"/>
-                    <ComboBox x:Name="ControlsDeviceCombo" Width="215" SelectionChanged="ControlsDeviceCombo_SelectionChanged">
-                        <ComboBoxItem Content="Tastiera" Tag="Keyboard"/>
-                        <ComboBoxItem Content="Gamepad / Joystick USB" Tag="Gamepad"/>
-                    </ComboBox>
+                <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                        <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                        <ComboBox x:Name="ControlsSystemCombo" Width="235" SelectionChanged="ControlsSystemCombo_SelectionChanged"/>
+                        <TextBlock Text="Mappa:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="18,0,10,0"/>
+                        <ComboBox x:Name="ControlsDeviceCombo" Width="210" SelectionChanged="ControlsDeviceCombo_SelectionChanged">
+                            <ComboBoxItem Content="Tastiera" Tag="Keyboard"/>
+                            <ComboBoxItem Content="Gamepad / Joystick USB" Tag="Gamepad"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Giocatore:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                        <ComboBox x:Name="ControlsPortCombo" Width="130" SelectionChanged="ControlsPortCombo_SelectionChanged">
+                            <ComboBoxItem Content="Giocatore 1 (P1)" Tag="0"/>
+                            <ComboBoxItem Content="Giocatore 2 (P2)" Tag="1"/>
+                            <ComboBoxItem Content="Giocatore 3 (P3)" Tag="2"/>
+                            <ComboBoxItem Content="Giocatore 4 (P4)" Tag="3"/>
+                        </ComboBox>
+                        <TextBlock Text="Dispositivo assegnato:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="18,0,10,0"/>
+                        <ComboBox x:Name="ControlsPortSourceCombo" Width="255" SelectionChanged="ControlsPortSourceCombo_SelectionChanged"/>
+                    </StackPanel>
                 </StackPanel>
 
                 <controls:ControllerDiagramControl x:Name="ControllerDiagram" Grid.Row="1"/>

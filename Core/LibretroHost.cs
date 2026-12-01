@@ -41,6 +41,7 @@ public sealed class LibretroHost : IDisposable
     private LibretroNative.RetroUnserializeDelegate? _retroUnserialize;
     private LibretroNative.RetroGetMemoryDataDelegate? _retroGetMemoryData;
     private LibretroNative.RetroGetMemorySizeDelegate? _retroGetMemorySize;
+    private LibretroNative.RetroSetControllerPortDeviceDelegate? _retroSetControllerPortDevice;
 
     private string _sramPath = "";
     private IReadOnlyDictionary<string, string>? _coreOptions;
@@ -51,7 +52,6 @@ public sealed class LibretroHost : IDisposable
     private byte[] _rotatedFrameBgra = Array.Empty<byte>();
     private readonly byte[] _audioDrainBuf = new byte[131072];
     private readonly byte[] _messageBuf = new byte[512];
-    private readonly short[] _joypadSnapshot = new short[16];
     private volatile bool _vectorPersistence;
     private volatile int _vectorDecay256 = 174;
     private int _frameWidth;
@@ -77,13 +77,20 @@ public sealed class LibretroHost : IDisposable
     private readonly int[] _activeButtonPulseFrames = new int[16];
     private readonly object _pulseLock = new();
     private volatile bool _clearKeyboardRequested;
-    private InputMappingProfile _inputProfile = new();
+    private const int MaxInputPorts = 4;
+    private readonly InputMappingProfile[] _portProfiles = { new(), new(), new(), new() };
+    private readonly string[] _portDevices = { "auto", "auto", "auto", "auto" };
     private volatile bool _inputEnabled = true;
     private IntPtr _ownerHwnd = IntPtr.Zero;
-    private XInputReader.XInputState _xinputState;
-    private bool _xinputConnected;
-    private UsbJoystickReader.UsbJoystickState _usbJoyState;
-    private bool _usbJoyConnected;
+    private readonly XInputReader.XInputState[] _xinputStates = new XInputReader.XInputState[4];
+    private readonly bool[] _xinputConnected = new bool[4];
+    private readonly List<uint> _usbDeviceIds = new();
+    private readonly Dictionary<uint, UsbJoystickReader.UsbJoystickState> _usbStates = new();
+    private int _deviceProbeCounter;
+
+    public RawMouseInput? RawMouse { get; set; }
+    public bool TrackballEnabled { get; set; }
+    public double TrackballSensitivity { get; set; } = 1.0;
 
     public string ActiveCoreDllName { get; private set; } = "";
     public bool EnableArcadeKeyboardNavigation { get; set; }
@@ -111,7 +118,24 @@ public sealed class LibretroHost : IDisposable
     public event Action<byte[], int, int>? FrameReady;
     public event Action<string>? CoreMessage;
 
-    public void SetInputProfile(InputMappingProfile profile) => _inputProfile = profile;
+    public void SetInputProfile(InputMappingProfile profile) => _portProfiles[0] = profile;
+
+    public void SetInputConfiguration(InputMappingProfile[] profiles, string[] portDevices)
+    {
+        for (int i = 0; i < MaxInputPorts; i++)
+        {
+            if (i < profiles.Length && profiles[i] != null)
+                _portProfiles[i] = profiles[i];
+            if (i < portDevices.Length && !string.IsNullOrWhiteSpace(portDevices[i]))
+                _portDevices[i] = portDevices[i];
+        }
+    }
+
+    public void SetControllerPortDevice(uint port, uint device)
+    {
+        if (!_running || _retroSetControllerPortDevice == null) return;
+        RunOnCoreThread(() => _retroSetControllerPortDevice?.Invoke(port, device));
+    }
     public void SetVideoFilter(VideoFilterMode mode) => _videoFilter = mode;
 
     public void SetVectorPersistence(bool enabled, double persistenceAmount = 0.68)
@@ -276,7 +300,7 @@ public sealed class LibretroHost : IDisposable
         Directory.CreateDirectory(saveDir);
         Directory.CreateDirectory(Path.GetDirectoryName(sramPath)!);
 
-        _inputProfile = inputProfile;
+        _portProfiles[0] = inputProfile;
         _volume = (float)Math.Clamp(volume, 0.0, 1.0);
         _videoFilter = filterMode;
         _sramPath = sramPath;
@@ -343,6 +367,8 @@ public sealed class LibretroHost : IDisposable
             _retroUnserialize = GetFunc<LibretroNative.RetroUnserializeDelegate>("retro_unserialize");
             _retroGetMemoryData = GetFunc<LibretroNative.RetroGetMemoryDataDelegate>("retro_get_memory_data");
             _retroGetMemorySize = GetFunc<LibretroNative.RetroGetMemorySizeDelegate>("retro_get_memory_size");
+            try { _retroSetControllerPortDevice = GetFunc<LibretroNative.RetroSetControllerPortDeviceDelegate>("retro_set_controller_port_device"); }
+            catch { _retroSetControllerPortDevice = null; }
 
             // Register pure native C callbacks so NO managed code ever executes inside libco fiber stacks
             setEnv(LibretroShimLoader.GetEnvCb());
@@ -572,18 +598,18 @@ public sealed class LibretroHost : IDisposable
 
         if (!IsInputActiveNow())
         {
-            _xinputConnected = false;
-            _usbJoyConnected = false;
+            Array.Clear(_xinputConnected, 0, _xinputConnected.Length);
+            _usbStates.Clear();
             while (_pendingKbEvents.TryDequeue(out _)) { }
             if (_activeRetroKeyPulses.Count > 0)
                 _activeRetroKeyPulses.Clear();
             lock (_pulseLock)
                 Array.Clear(_activeButtonPulseFrames, 0, _activeButtonPulseFrames.Length);
             LibretroShimLoader.ClearKeyboard();
-            Array.Clear(_joypadSnapshot, 0, _joypadSnapshot.Length);
-            fixed (short* jpZero = _joypadSnapshot)
+            for (uint p = 0; p < MaxInputPorts; p++)
             {
-                LibretroShimLoader.SetInput((IntPtr)jpZero, 0, 0, 0, 0);
+                LibretroShimLoader.SetInputPort(p, 0, 0, 0, 0, 0);
+                LibretroShimLoader.SetMousePort(p, 0, 0, 0);
             }
             return;
         }
@@ -620,51 +646,115 @@ public sealed class LibretroHost : IDisposable
             }
         }
 
-        _xinputConnected = XInputReader.TryGetState(0, out _xinputState);
-        _usbJoyConnected = UsbJoystickReader.TryGetPrimaryState(out _usbJoyState);
-
-        lock (_pulseLock)
+        bool fullProbe = (_deviceProbeCounter++ % 60) == 0;
+        for (uint u = 0; u < 4; u++)
         {
-            for (int i = 0; i < 16; i++)
+            if (_xinputConnected[u] || fullProbe)
+                _xinputConnected[u] = XInputReader.TryGetState(u, out _xinputStates[u]);
+        }
+
+        if (fullProbe)
+        {
+            _usbDeviceIds.Clear();
+            foreach (var (devId, _) in UsbJoystickReader.EnumerateConnectedDevices())
+                _usbDeviceIds.Add(devId);
+        }
+        foreach (uint devId in _usbDeviceIds)
+        {
+            if (UsbJoystickReader.TryGetState(devId, out var st))
+                _usbStates[devId] = st;
+            else
+                _usbStates.Remove(devId);
+        }
+
+        // Build ordered pool of auto-assignable physical pads (excluding explicitly pinned ones)
+        var pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int p = 0; p < MaxInputPorts; p++)
+        {
+            string cfg = _portDevices[p];
+            if (cfg.StartsWith("xinput:", StringComparison.OrdinalIgnoreCase) ||
+                cfg.StartsWith("usb:", StringComparison.OrdinalIgnoreCase))
+                pinned.Add(cfg);
+        }
+
+        var autoPool = new List<string>(8);
+        for (uint u = 0; u < 4; u++)
+        {
+            string key = $"xinput:{u}";
+            if (_xinputConnected[u] && !pinned.Contains(key)) autoPool.Add(key);
+        }
+        foreach (uint devId in _usbDeviceIds)
+        {
+            string key = $"usb:{devId}";
+            if (_usbStates.ContainsKey(devId) && !pinned.Contains(key)) autoPool.Add(key);
+        }
+
+        int autoIdx = 0;
+        for (int port = 0; port < MaxInputPorts; port++)
+        {
+            string cfg = _portDevices[port];
+            string? resolvedPad = cfg switch
             {
-                bool pulsed = false;
-                if (_activeButtonPulseFrames[i] > 0)
+                "keyboard" => null,
+                "auto" => autoIdx < autoPool.Count ? autoPool[autoIdx++] : null,
+                _ => cfg
+            };
+            bool allowKeyboard = cfg == "keyboard" || (cfg == "auto" && port == 0);
+
+            ushort buttonsMask = 0;
+            var profile = _portProfiles[port];
+
+            lock (_pulseLock)
+            {
+                for (int i = 0; i < 16; i++)
                 {
-                    _activeButtonPulseFrames[i]--;
-                    pulsed = true;
+                    bool pulsed = false;
+                    if (port == 0 && _activeButtonPulseFrames[i] > 0)
+                    {
+                        _activeButtonPulseFrames[i]--;
+                        pulsed = true;
+                    }
+                    if (pulsed || IsRetroButtonDown(profile, (RetroButton)i, allowKeyboard, resolvedPad))
+                        buttonsMask |= (ushort)(1u << i);
                 }
-                _joypadSnapshot[i] = (pulsed || IsRetroButtonDown((RetroButton)i)) ? (short)1 : (short)0;
             }
+
+            short lx = 0, ly = 0, rx = 0, ry = 0;
+            if (resolvedPad != null && resolvedPad.StartsWith("xinput:", StringComparison.OrdinalIgnoreCase) &&
+                uint.TryParse(resolvedPad.AsSpan(7), out uint xSlot) && xSlot < 4 && _xinputConnected[xSlot])
+            {
+                var gp = _xinputStates[xSlot].Gamepad;
+                (lx, ly) = XInputReader.ApplyRadialDeadzone(gp.sThumbLX, gp.sThumbLY, 6000);
+                (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, 6000);
+            }
+            else if (resolvedPad != null && resolvedPad.StartsWith("usb:", StringComparison.OrdinalIgnoreCase) &&
+                     uint.TryParse(resolvedPad.AsSpan(4), out uint usbId) && _usbStates.TryGetValue(usbId, out var usbSt))
+            {
+                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, 6000);
+            }
+
+            if (lx == 0)
+            {
+                if ((buttonsMask & (1 << (int)RetroButton.Left)) != 0) lx = -32767;
+                else if ((buttonsMask & (1 << (int)RetroButton.Right)) != 0) lx = 32767;
+            }
+            if (ly == 0)
+            {
+                if ((buttonsMask & (1 << (int)RetroButton.Up)) != 0) ly = -32767;
+                else if ((buttonsMask & (1 << (int)RetroButton.Down)) != 0) ly = 32767;
+            }
+
+            LibretroShimLoader.SetInputPort((uint)port, buttonsMask, lx, ly, rx, ry);
         }
 
-        short lx = 0, ly = 0, rx = 0, ry = 0;
-        const short thumbDeadzone = 5000;
-        if (_xinputConnected)
+        if (TrackballEnabled && RawMouse != null)
         {
-            if (Math.Abs(_xinputState.Gamepad.sThumbLX) > thumbDeadzone)
-                lx = _xinputState.Gamepad.sThumbLX;
-            if (Math.Abs(_xinputState.Gamepad.sThumbLY) > thumbDeadzone)
-                ly = (short)Math.Clamp(-(int)_xinputState.Gamepad.sThumbLY, -32767, 32767);
-            if (Math.Abs(_xinputState.Gamepad.sThumbRX) > thumbDeadzone)
-                rx = _xinputState.Gamepad.sThumbRX;
-            if (Math.Abs(_xinputState.Gamepad.sThumbRY) > thumbDeadzone)
-                ry = (short)Math.Clamp(-(int)_xinputState.Gamepad.sThumbRY, -32767, 32767);
+            var (dx, dy, btns) = RawMouse.ConsumeAggregate(TrackballSensitivity);
+            LibretroShimLoader.SetMousePort(0, dx, dy, btns);
         }
-
-        if (lx == 0)
+        else
         {
-            if (_joypadSnapshot[(int)RetroButton.Left] != 0) lx = -32767;
-            else if (_joypadSnapshot[(int)RetroButton.Right] != 0) lx = 32767;
-        }
-        if (ly == 0)
-        {
-            if (_joypadSnapshot[(int)RetroButton.Up] != 0) ly = -32767;
-            else if (_joypadSnapshot[(int)RetroButton.Down] != 0) ly = 32767;
-        }
-
-        fixed (short* jp = _joypadSnapshot)
-        {
-            LibretroShimLoader.SetInput((IntPtr)jp, lx, ly, rx, ry);
+            LibretroShimLoader.SetMousePort(0, 0, 0, 0);
         }
     }
 
@@ -983,29 +1073,33 @@ public sealed class LibretroHost : IDisposable
         return (outW, outH);
     }
 
-    private bool IsRetroButtonDown(RetroButton btn)
+    private bool IsRetroButtonDown(InputMappingProfile profile, RetroButton btn, bool allowKeyboard, string? padSource)
     {
-        if (_inputProfile.KeyboardMap.TryGetValue(btn, out Key mappedKey))
+        if (allowKeyboard && profile.KeyboardMap.TryGetValue(btn, out Key mappedKey))
         {
             if (_pressedKeys.TryGetValue(mappedKey, out bool down) && down)
                 return true;
         }
 
-        _inputProfile.GamepadMap.TryGetValue(btn, out string? padBinding);
-        if (_usbJoyConnected && !string.IsNullOrEmpty(padBinding) && UsbJoystickReader.IsBindingActive(in _usbJoyState, padBinding))
-            return true;
+        if (string.IsNullOrEmpty(padSource))
+            return false;
 
-        if (_xinputConnected)
+        profile.GamepadMap.TryGetValue(btn, out string? padBinding);
+
+        if (padSource.StartsWith("usb:", StringComparison.OrdinalIgnoreCase) &&
+            uint.TryParse(padSource.AsSpan(4), out uint usbId) &&
+            _usbStates.TryGetValue(usbId, out var usbSt))
         {
+            return !string.IsNullOrEmpty(padBinding) && UsbJoystickReader.IsBindingActive(in usbSt, padBinding);
+        }
+
+        if (padSource.StartsWith("xinput:", StringComparison.OrdinalIgnoreCase) &&
+            uint.TryParse(padSource.AsSpan(7), out uint xSlot) && xSlot < 4 && _xinputConnected[xSlot])
+        {
+            ref var xs = ref _xinputStates[xSlot];
             if (!string.IsNullOrEmpty(padBinding) && padBinding.StartsWith("XPad", StringComparison.Ordinal))
-            {
-                if (XInputReader.IsBindingActive(in _xinputState, padBinding))
-                    return true;
-            }
-            else if (XInputReader.IsButtonPressed(in _xinputState, btn))
-            {
-                return true;
-            }
+                return XInputReader.IsBindingActive(in xs, padBinding);
+            return XInputReader.IsButtonPressed(in xs, btn);
         }
 
         return false;

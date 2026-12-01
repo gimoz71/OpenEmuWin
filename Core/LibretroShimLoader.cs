@@ -20,6 +20,12 @@ internal static class LibretroShimLoader
     internal delegate void ShimSetInputDelegate(IntPtr joypad16, short lx, short ly, short rx, short ry);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void ShimSetInputPortDelegate(uint port, ushort buttonsMask, short lx, short ly, short rx, short ry);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void ShimSetMousePortDelegate(uint port, short dx, short dy, byte buttonsMask);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void ShimSendKeyDelegate(uint keycode, int down, uint character, ushort mods);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -52,6 +58,8 @@ internal static class LibretroShimLoader
     internal static ShimResetDelegate Reset { get; private set; } = null!;
     internal static ShimSetOptionDelegate SetOption { get; private set; } = null!;
     internal static ShimSetInputDelegate SetInput { get; private set; } = null!;
+    internal static ShimSetInputPortDelegate SetInputPort { get; private set; } = null!;
+    internal static ShimSetMousePortDelegate SetMousePort { get; private set; } = null!;
     internal static ShimSendKeyDelegate SendKey { get; private set; } = null!;
     internal static ShimClearKeysDelegate ClearKeyboard { get; private set; } = null!;
     internal static ShimGetPtrDelegate GetEnvCb { get; private set; } = null!;
@@ -105,6 +113,8 @@ internal static class LibretroShimLoader
             Reset = Bind<ShimResetDelegate>(handle, "shim_reset");
             SetOption = Bind<ShimSetOptionDelegate>(handle, "shim_set_option");
             SetInput = Bind<ShimSetInputDelegate>(handle, "shim_set_input");
+            SetInputPort = Bind<ShimSetInputPortDelegate>(handle, "shim_set_input_port");
+            SetMousePort = Bind<ShimSetMousePortDelegate>(handle, "shim_set_mouse_port");
             SendKey = Bind<ShimSendKeyDelegate>(handle, "shim_send_key");
             ClearKeyboard = Bind<ShimClearKeysDelegate>(handle, "shim_clear_keys");
             GetEnvCb = Bind<ShimGetPtrDelegate>(handle, "shim_get_env_cb");
