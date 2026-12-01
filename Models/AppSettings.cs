@@ -98,6 +98,11 @@ public class AppSettings
     public double CoverZoom { get; set; } = 165.0;
     public Dictionary<string, InputMappingProfile> SystemControls { get; set; } = new();
 
+    // Optional RetroAchievements Web API integration
+    public bool RetroAchievementsEnabled { get; set; } = false;
+    public string RetroAchievementsUsername { get; set; } = "";
+    public string RetroAchievementsApiKey { get; set; } = "";
+
     public VideoFilterMode GetVideoFilterFor(ConsoleSystem? system)
     {
         if (system == null) return VideoFilter;

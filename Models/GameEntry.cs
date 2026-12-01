@@ -11,7 +11,9 @@ public class GameEntry : INotifyPropertyChanged
     private string? _coverArtPath;
     private DateTime? _lastPlayed;
     private int _playCount;
+    private long _totalPlaySeconds;
     private bool _isFavorite;
+    private string? _manualPath;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string SystemId { get; set; } = "";
@@ -52,10 +54,40 @@ public class GameEntry : INotifyPropertyChanged
         set { _playCount = value; OnPropertyChanged(); }
     }
 
+    public long TotalPlaySeconds
+    {
+        get => _totalPlaySeconds;
+        set { _totalPlaySeconds = value; OnPropertyChanged(); OnPropertyChanged(nameof(PlayTimeDisplay)); }
+    }
+
+    public string PlayTimeDisplay => FormatPlayDuration(_totalPlaySeconds);
+
+    public string? ManualPath
+    {
+        get => _manualPath;
+        set { _manualPath = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasManual)); }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasManual => !string.IsNullOrEmpty(ManualPath) && System.IO.File.Exists(ManualPath);
+
+    public int? RetroAchievementsGameId { get; set; }
+
     public bool IsFavorite
     {
         get => _isFavorite;
         set { _isFavorite = value; OnPropertyChanged(); }
+    }
+
+    public static string FormatPlayDuration(long seconds)
+    {
+        if (seconds <= 0) return "-";
+        if (seconds < 60) return "< 1m";
+        long mins = seconds / 60;
+        if (mins < 60) return $"{mins}m";
+        long hours = mins / 60;
+        long remMins = mins % 60;
+        return $"{hours}h {remMins:D2}m";
     }
 
     public string SystemName => ConsoleSystem.GetById(SystemId)?.Name ?? SystemId;

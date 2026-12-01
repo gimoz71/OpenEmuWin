@@ -38,6 +38,8 @@ public partial class MainWindow : Window
     public bool HasActiveGameWindows => _runningGameProcesses.Values.Any(p => { try { return !p.HasExited; } catch { return false; } });
     private WindowState _prevWindowState;
     private List<GameEntry> _currentDisplayedGames = new();
+    private string _listSortColumn = "title";
+    private bool _listSortDescending;
     private GameEntry? _inspectedGame;
     private GameInfoData? _inspectedGameData;
     private CancellationTokenSource? _infoCts;
@@ -424,6 +426,9 @@ public partial class MainWindow : Window
             rb.Checked += NavLibraryItem_Checked;
 
             var cm = new ContextMenu();
+            var ren = new MenuItem { Header = "Rinomina collezione..." };
+            ren.Click += (_, _) => PromptRenameCollection(col);
+            cm.Items.Add(ren);
             var del = new MenuItem { Header = "Elimina collezione" };
             del.Click += (_, _) =>
             {
@@ -514,7 +519,17 @@ public partial class MainWindow : Window
         // Games view (All, specific console, or collection)
         IEnumerable<GameEntry> games = App.Library.Games;
 
-        if (_currentNavMode.StartsWith("system:"))
+        if (_currentNavMode == "favorites")
+        {
+            HeaderTitleText.Text = "Preferiti";
+            games = games.Where(g => g.IsFavorite);
+        }
+        else if (_currentNavMode == "recent")
+        {
+            HeaderTitleText.Text = "Giocati di recente";
+            games = games.Where(g => g.LastPlayed.HasValue);
+        }
+        else if (_currentNavMode.StartsWith("system:"))
         {
             string sysId = _currentNavMode.Substring("system:".Length);
             var sys = ConsoleSystem.GetById(sysId);
@@ -540,15 +555,25 @@ public partial class MainWindow : Window
                 g.SystemName.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
-        var list = games.OrderBy(g => g.Title).ToList();
+        bool recentDefault = _currentNavMode == "recent" && _listSortColumn == "title" && !_listSortDescending;
+        List<GameEntry> list = recentDefault
+            ? games.OrderByDescending(g => g.LastPlayed).ToList()
+            : SortGames(games, _listSortColumn, _listSortDescending);
+
         _currentDisplayedGames = list;
         HeaderCountText.Text = list.Count == 1 ? "1 gioco" : $"{list.Count} giochi";
+        UpdateListSortHeaders();
 
         if (list.Count == 0)
         {
             CloseGameInfoPanel();
-            ShowEmptyState("Trascina qui le tue ROM",
-                "Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.\nOpenEmuWin scarica automaticamente copertine e core.");
+            if (_currentNavMode == "favorites")
+                ShowEmptyState("Nessun gioco nei Preferiti", "Clicca con il tasto destro su un gioco o usa il pulsante ☆ nella scheda dettagli per aggiungerlo ai Preferiti.");
+            else if (_currentNavMode == "recent")
+                ShowEmptyState("Nessun gioco avviato di recente", "Avvia un gioco dalla libreria per vederlo qui.");
+            else
+                ShowEmptyState("Trascina qui le tue ROM",
+                    "Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.\nOpenEmuWin scarica automaticamente copertine e core.");
             return;
         }
 
@@ -569,6 +594,55 @@ public partial class MainWindow : Window
         EmptyTitleText.Text = title;
         EmptySubText.Text = subtitle;
         EmptyStatePanel.Visibility = Visibility.Visible;
+    }
+
+    private static List<GameEntry> SortGames(IEnumerable<GameEntry> games, string column, bool desc) => (column, desc) switch
+    {
+        ("system", false) => games.OrderBy(g => g.SystemName, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Title).ToList(),
+        ("system", true) => games.OrderByDescending(g => g.SystemName, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Title).ToList(),
+        ("lastplayed", false) => games.OrderBy(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Title).ToList(),
+        ("lastplayed", true) => games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Title).ToList(),
+        ("playcount", false) => games.OrderBy(g => g.PlayCount).ThenBy(g => g.Title).ToList(),
+        ("playcount", true) => games.OrderByDescending(g => g.PlayCount).ThenBy(g => g.Title).ToList(),
+        ("playtime", false) => games.OrderBy(g => g.TotalPlaySeconds).ThenBy(g => g.Title).ToList(),
+        ("playtime", true) => games.OrderByDescending(g => g.TotalPlaySeconds).ThenBy(g => g.Title).ToList(),
+        ("title", true) => games.OrderByDescending(g => g.Title, StringComparer.CurrentCultureIgnoreCase).ToList(),
+        _ => games.OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase).ToList()
+    };
+
+    private void GamesListHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not GridViewColumnHeader header || header.Role == GridViewColumnHeaderRole.Padding || header.Column == null)
+            return;
+
+        string? clicked = ReferenceEquals(header.Column, ColTitle) ? "title"
+            : ReferenceEquals(header.Column, ColSystem) ? "system"
+            : ReferenceEquals(header.Column, ColLastPlayed) ? "lastplayed"
+            : ReferenceEquals(header.Column, ColPlayCount) ? "playcount"
+            : ReferenceEquals(header.Column, ColPlayTime) ? "playtime"
+            : null;
+        if (clicked == null) return;
+
+        if (_listSortColumn == clicked)
+            _listSortDescending = !_listSortDescending;
+        else
+        {
+            _listSortColumn = clicked;
+            _listSortDescending = clicked is "lastplayed" or "playcount" or "playtime";
+        }
+
+        RefreshCurrentView();
+    }
+
+    private void UpdateListSortHeaders()
+    {
+        if (ColTitle == null) return;
+        string arrow = _listSortDescending ? " ▼" : " ▲";
+        ColTitle.Header = "Titolo" + (_listSortColumn == "title" ? arrow : "");
+        ColSystem.Header = "Console" + (_listSortColumn == "system" ? arrow : "");
+        ColLastPlayed.Header = "Ultimo avvio" + (_listSortColumn == "lastplayed" ? arrow : "");
+        ColPlayCount.Header = "Partite" + (_listSortColumn == "playcount" ? arrow : "");
+        ColPlayTime.Header = "Tempo" + (_listSortColumn == "playtime" ? arrow : "");
     }
 
     internal static (double slotWidth, double slotHeight) ComputeCoverSlotSize(double zoom, string navMode)
@@ -1003,6 +1077,13 @@ public partial class MainWindow : Window
         infoItem.Click += async (_, _) => await ShowGameInfoAsync(game, forceRefresh: false);
         cm.Items.Add(infoItem);
 
+        var favItem = new MenuItem
+        {
+            Header = game.IsFavorite ? "★  Rimuovi dai Preferiti" : "☆  Aggiungi ai Preferiti"
+        };
+        favItem.Click += (_, _) => ToggleFavorite(game);
+        cm.Items.Add(favItem);
+
         cm.Items.Add(new Separator());
 
         var renameItem = new MenuItem { Header = "Rinomina gioco..." };
@@ -1045,22 +1126,40 @@ public partial class MainWindow : Window
 
         if (App.Library.Collections.Count > 0)
         {
-            var addToCol = new MenuItem { Header = "Aggiungi a collezione" };
+            var addToCol = new MenuItem { Header = "Collezioni" };
             foreach (var col in App.Library.Collections)
             {
-                var sub = new MenuItem { Header = col.Name };
+                var sub = new MenuItem
+                {
+                    Header = col.Name,
+                    IsCheckable = true,
+                    IsChecked = game.CollectionIds.Contains(col.Id)
+                };
                 sub.Click += (_, _) =>
                 {
-                    if (!game.CollectionIds.Contains(col.Id))
-                    {
+                    if (game.CollectionIds.Contains(col.Id))
+                        game.CollectionIds.Remove(col.Id);
+                    else
                         game.CollectionIds.Add(col.Id);
-                        App.Library.Save();
-                    }
+                    App.Library.Save();
+                    if (_currentNavMode == $"collection:{col.Id}")
+                        RefreshCurrentView();
                 };
                 addToCol.Items.Add(sub);
             }
             cm.Items.Add(addToCol);
         }
+
+        string? existingManual = App.Library.FindOrDiscoverManual(game);
+        if (!string.IsNullOrEmpty(existingManual))
+        {
+            var openManual = new MenuItem { Header = "📖  Apri manuale PDF" };
+            openManual.Click += (_, _) => Process.Start(new ProcessStartInfo(existingManual) { UseShellExecute = true });
+            cm.Items.Add(openManual);
+        }
+        var attachManual = new MenuItem { Header = string.IsNullOrEmpty(existingManual) ? "📖  Associa manuale PDF..." : "Sostituisci manuale PDF..." };
+        attachManual.Click += (_, _) => PromptAttachManual(game);
+        cm.Items.Add(attachManual);
 
         var showExplorer = new MenuItem { Header = "Mostra file ROM in Esplora File" };
         showExplorer.Click += (_, _) =>
@@ -1628,6 +1727,45 @@ public partial class MainWindow : Window
         prompt.ShowDialog();
     }
 
+    private void PromptRenameCollection(CollectionEntry col)
+    {
+        var prompt = new Window
+        {
+            Title = "Rinomina Collezione",
+            Width = 340,
+            Height = 145,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (Brush)FindResource("BgWindowBrush")
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = "Nuovo nome:", Margin = new Thickness(0, 0, 0, 8), FontSize = 12.5 });
+        var tb = new TextBox { Style = (Style)FindResource("SearchBoxStyle"), Height = 30, Text = col.Name };
+        panel.Children.Add(tb);
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var ok = new Button { Content = "Salva", Style = (Style)FindResource("AccentButtonStyle"), IsDefault = true };
+        ok.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(tb.Text))
+            {
+                App.Library.RenameCollection(col, tb.Text);
+                RebuildSidebar();
+                if (_currentNavMode == $"collection:{col.Id}")
+                    RefreshCurrentView();
+                prompt.Close();
+            }
+        };
+        btns.Children.Add(ok);
+        panel.Children.Add(btns);
+        prompt.Content = panel;
+        tb.Focus();
+        tb.SelectAll();
+        prompt.ShowDialog();
+    }
+
     private void PromptRenameGame(GameEntry game)
     {
         var prompt = new Window
@@ -1893,10 +2031,51 @@ public partial class MainWindow : Window
         GameInfoPlayersText.Text = !string.IsNullOrWhiteSpace(data?.Players)
             ? $"Giocatori: {data.Players}"
             : (!string.IsNullOrWhiteSpace(data?.Crc32 ?? game.Crc32) ? $"CRC32: {data?.Crc32 ?? game.Crc32}" : "");
-        GameInfoStatsText.Text = $"Partite: {game.PlayCount}";
+        GameInfoStatsText.Text = game.TotalPlaySeconds > 0
+            ? $"Partite: {game.PlayCount}  •  Tempo: {game.PlayTimeDisplay}"
+            : $"Partite: {game.PlayCount}";
         GameInfoSourcesText.Text = data is { Sources.Count: > 0 }
             ? $"Fonti: {string.Join(", ", data.Sources)}"
             : "Fonti: Libreria locale";
+
+        UpdateInspectorExtraButtons(game);
+    }
+
+    private void UpdateInspectorExtraButtons(GameEntry game)
+    {
+        GameInfoFavBtn.Content = game.IsFavorite ? "★" : "☆";
+        GameInfoFavBtn.Foreground = game.IsFavorite
+            ? new SolidColorBrush(Color.FromRgb(245, 197, 66))
+            : (Brush)FindResource("TextPrimaryBrush");
+
+        string? manual = App.Library.FindOrDiscoverManual(game);
+        GameInfoManualBtn.Content = !string.IsNullOrEmpty(manual) ? "📖  Apri manuale PDF" : "📖  Associa manuale PDF...";
+        GameInfoManualBtn.ToolTip = !string.IsNullOrEmpty(manual) ? manual : "Seleziona un file PDF da associare a questo gioco";
+    }
+
+    private void ToggleFavorite(GameEntry game)
+    {
+        game.IsFavorite = !game.IsFavorite;
+        App.Library.Save();
+        if (_inspectedGame?.Id == game.Id)
+            UpdateInspectorExtraButtons(game);
+        if (_currentNavMode == "favorites")
+            RefreshCurrentView();
+    }
+
+    private void PromptAttachManual(GameEntry game)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = $"Seleziona manuale PDF per {game.Title}",
+            Filter = "Documenti PDF|*.pdf"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            App.Library.AttachManual(game, dlg.FileName);
+            if (_inspectedGame?.Id == game.Id)
+                UpdateInspectorExtraButtons(game);
+        }
     }
 
     private void CloseGameInfoPanel()
@@ -1940,6 +2119,22 @@ public partial class MainWindow : Window
     {
         if (_inspectedGame != null)
             await LaunchGameAsync(_inspectedGame);
+    }
+
+    private void GameInfoFav_Click(object sender, RoutedEventArgs e)
+    {
+        if (_inspectedGame != null)
+            ToggleFavorite(_inspectedGame);
+    }
+
+    private void GameInfoManual_Click(object sender, RoutedEventArgs e)
+    {
+        if (_inspectedGame == null) return;
+        string? manual = App.Library.FindOrDiscoverManual(_inspectedGame);
+        if (!string.IsNullOrEmpty(manual))
+            Process.Start(new ProcessStartInfo(manual) { UseShellExecute = true });
+        else
+            PromptAttachManual(_inspectedGame);
     }
 
     private async void GameInfoRefresh_Click(object sender, RoutedEventArgs e)

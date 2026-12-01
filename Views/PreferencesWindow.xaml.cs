@@ -216,6 +216,74 @@ public partial class PreferencesWindow : Window
         }
     }
 
+    private void Diagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new DiagnosticsWindow { Owner = this };
+        dlg.ShowDialog();
+    }
+
+    private async void GroupMultiDisc_Click(object sender, RoutedEventArgs e)
+    {
+        GroupMultiDiscBtn.IsEnabled = false;
+        LibraryActionStatusText.Visibility = Visibility.Visible;
+        LibraryActionStatusText.Text = "Ricerca giochi multi-disco PS1/PSP...";
+        try
+        {
+            var res = await App.Library.DetectAndGroupMultiDiscAsync();
+            if (res.GroupsCreated == 0)
+            {
+                LibraryActionStatusText.Text = "Nessun set multi-disco (Disc 1/2...) da raggruppare trovato.";
+            }
+            else
+            {
+                LibraryActionStatusText.Text = $"Raggruppati {res.GroupsCreated} giochi multi-disco ({res.DiscsMerged} dischi uniti in playlist .m3u).";
+                SettingsUpdated?.Invoke();
+            }
+        }
+        catch (Exception ex)
+        {
+            LibraryActionStatusText.Text = $"Errore multi-disco: {ex.Message}";
+        }
+        finally
+        {
+            GroupMultiDiscBtn.IsEnabled = true;
+        }
+    }
+
+    private async void ClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        var ans = MessageBox.Show(this,
+            "Vuoi svuotare anche la cache delle copertine e delle schede info (oltre alle cartelle temporanee _extracted non più usate)?\n\n" +
+            "• Sì = Svuota _extracted orfane + copertine + schede info\n" +
+            "• No = Pulisci solo le cartelle temporanee _extracted orfane\n" +
+            "• Annulla = Non fare nulla",
+            "Pulizia cache", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+
+        if (ans == MessageBoxResult.Cancel) return;
+        bool clearAll = ans == MessageBoxResult.Yes;
+
+        ClearCacheBtn.IsEnabled = false;
+        LibraryActionStatusText.Visibility = Visibility.Visible;
+        LibraryActionStatusText.Text = "Pulizia cache in corso...";
+        try
+        {
+            var res = await App.Library.ClearUnusedCacheAsync(clearBoxArt: clearAll, clearGameInfo: clearAll, clearOrphanExtracted: true);
+            double mb = res.BytesFreed / (1024.0 * 1024.0);
+            LibraryActionStatusText.Text =
+                $"Cache pulita ({mb:0.1} MB liberati): {res.OrphanExtractedRemoved} cartelle _extracted, " +
+                $"{res.BoxArtFilesRemoved} copertine, {res.GameInfoFilesRemoved} schede info.";
+            if (clearAll) SettingsUpdated?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            LibraryActionStatusText.Text = $"Errore pulizia cache: {ex.Message}";
+        }
+        finally
+        {
+            ClearCacheBtn.IsEnabled = true;
+        }
+    }
+
     private void SystemToggle_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing || sender is not CheckBox cb || cb.Tag is not string id) return;
@@ -262,6 +330,10 @@ public partial class PreferencesWindow : Window
                     firstEnabled = item;
             }
             GameplaySystemCombo.SelectedItem = toSelect ?? firstEnabled ?? (GameplaySystemCombo.Items.Count > 0 ? GameplaySystemCombo.Items[0] : null);
+
+            RaEnabledCheck.IsChecked = App.Library.Settings.RetroAchievementsEnabled;
+            RaUsernameBox.Text = App.Library.Settings.RetroAchievementsUsername ?? "";
+            RaApiKeyBox.Text = App.Library.Settings.RetroAchievementsApiKey ?? "";
         }
         finally
         {
@@ -816,6 +888,39 @@ public partial class PreferencesWindow : Window
             PopulateCoresTab();
             RefreshArcadeCoreCard();
             SettingsUpdated?.Invoke();
+        }
+    }
+
+    private void RaOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        App.Library.Settings.RetroAchievementsEnabled = RaEnabledCheck.IsChecked == true;
+        App.Library.Settings.RetroAchievementsUsername = RaUsernameBox.Text.Trim();
+        App.Library.Settings.RetroAchievementsApiKey = RaApiKeyBox.Text.Trim();
+        App.Library.Save();
+    }
+
+    private async void RaTest_Click(object sender, RoutedEventArgs e)
+    {
+        RaTestBtn.IsEnabled = false;
+        RaStatusText.Text = "Verifica in corso...";
+        RaStatusText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+
+        App.Library.Settings.RetroAchievementsEnabled = RaEnabledCheck.IsChecked == true;
+        App.Library.Settings.RetroAchievementsUsername = RaUsernameBox.Text.Trim();
+        App.Library.Settings.RetroAchievementsApiKey = RaApiKeyBox.Text.Trim();
+        App.Library.Save();
+
+        try
+        {
+            var ra = new OpenEmuWin.Services.RetroAchievementsService();
+            var (ok, msg) = await ra.TestCredentialsAsync(RaUsernameBox.Text, RaApiKeyBox.Text);
+            RaStatusText.Text = msg;
+            RaStatusText.Foreground = new SolidColorBrush(ok ? Color.FromRgb(76, 195, 138) : Color.FromRgb(255, 105, 105));
+        }
+        finally
+        {
+            RaTestBtn.IsEnabled = true;
         }
     }
 }

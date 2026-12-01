@@ -1,0 +1,46 @@
+<Window x:Class="OpenEmuWin.Views.DiagnosticsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Diagnostica BIOS &amp; Arcade — OpenEmuWin"
+        Icon="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico"
+        Width="720" Height="560"
+        MinWidth="600" MinHeight="440"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgWindowBrush}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="Diagnostica Libreria, BIOS &amp; Arcade (MAME)" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock Text="Controlla i file BIOS richiesti dalle console, i romset Arcade/Neo Geo e l'integrità dei file ROM."
+                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+        </StackPanel>
+
+        <!-- Summary Bar -->
+        <Border Grid.Row="1" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+            <TextBlock x:Name="SummaryText" Text="Analisi in corso..." FontSize="12.5" FontWeight="SemiBold"/>
+        </Border>
+
+        <!-- Results List -->
+        <Border Grid.Row="2" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="8">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ItemsPanel"/>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Actions -->
+        <Grid Grid.Row="3" Margin="0,14,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Click="OpenBios_Click"/>
+                <Button x:Name="RerunBtn" Content="↻ Riesegui controllo" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="Rerun_Click"/>
+            </StackPanel>
+            <Button Content="Chiudi" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" Padding="18,6" Click="Close_Click"/>
+        </Grid>
+    </Grid>
+</Window>

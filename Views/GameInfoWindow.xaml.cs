@@ -10,7 +10,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using OpenEmuWin.Models;
+using OpenEmuWin.Services;
 
 namespace OpenEmuWin.Views;
 
@@ -133,9 +135,12 @@ public partial class GameInfoWindow : Window
 
         string crc = !string.IsNullOrWhiteSpace(data?.Crc32) ? data!.Crc32! : game.Crc32;
         string plays = game.PlayCount == 1 ? "Giocato 1 volta" : $"Giocato {game.PlayCount} volte";
+        string timePart = game.TotalPlaySeconds > 0 ? $"  •  Tempo: {game.PlayTimeDisplay}" : "";
         LocalStatsText.Text = string.IsNullOrWhiteSpace(crc)
-            ? $"{plays}  •  Ultimo avvio: {game.LastPlayedDisplay}"
-            : $"{plays}  •  Ultimo avvio: {game.LastPlayedDisplay}  •  CRC32: {crc}";
+            ? $"{plays}{timePart}  •  Ultimo avvio: {game.LastPlayedDisplay}"
+            : $"{plays}{timePart}  •  Ultimo avvio: {game.LastPlayedDisplay}  •  CRC32: {crc}";
+
+        UpdateExtraActionButtons(game);
 
         string? externalUrl = data?.WikipediaUrl ?? data?.ReferenceUrl;
         if (!string.IsNullOrWhiteSpace(externalUrl))
@@ -243,6 +248,93 @@ public partial class GameInfoWindow : Window
         SourcesFooterText.Text = data is { Sources.Count: > 0 }
             ? $"Fonti: {string.Join(" • ", data.Sources)}"
             : "Fonti: Libreria locale";
+
+        _ = LoadRetroAchievementsAsync(game);
+    }
+
+    private void UpdateExtraActionButtons(GameEntry game)
+    {
+        FavBtn.Content = game.IsFavorite ? "★" : "☆";
+        FavBtn.Foreground = game.IsFavorite
+            ? new SolidColorBrush(Color.FromRgb(245, 197, 66))
+            : (Brush)FindResource("TextPrimaryBrush");
+
+        string? manual = App.Library.FindOrDiscoverManual(game);
+        ManualBtn.Content = !string.IsNullOrEmpty(manual) ? "📖  Apri manuale PDF" : "📖  Associa manuale PDF...";
+        ManualBtn.ToolTip = !string.IsNullOrEmpty(manual) ? manual : "Seleziona un file PDF da associare a questo gioco";
+    }
+
+    private async Task LoadRetroAchievementsAsync(GameEntry game)
+    {
+        AchievementsSection.Visibility = Visibility.Collapsed;
+        AchievementsListPanel.Children.Clear();
+
+        var s = App.Library.Settings;
+        if (!s.RetroAchievementsEnabled ||
+            string.IsNullOrWhiteSpace(s.RetroAchievementsUsername) ||
+            string.IsNullOrWhiteSpace(s.RetroAchievementsApiKey))
+        {
+            return;
+        }
+
+        try
+        {
+            var ra = new RetroAchievementsService();
+            var summary = await ra.GetGameSummaryAsync(game, s.RetroAchievementsUsername, s.RetroAchievementsApiKey);
+            if (summary == null || summary.NumAchievements == 0 || CurrentGame.Id != game.Id)
+                return;
+
+            AchievementsSummaryText.Text = $"{summary.NumAwarded} / {summary.NumAchievements} trofei  ({summary.PointsEarned} / {summary.PointsTotal} pt)";
+            foreach (var ach in summary.Achievements.Take(12))
+            {
+                var row = new Border
+                {
+                    Background = new SolidColorBrush(ach.IsUnlocked ? Color.FromArgb(40, 245, 197, 66) : Color.FromRgb(23, 25, 32)),
+                    BorderBrush = new SolidColorBrush(ach.IsUnlocked ? Color.FromArgb(110, 245, 197, 66) : Color.FromRgb(42, 46, 56)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 3, 0, 3)
+                };
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var ico = new TextBlock
+                {
+                    Text = ach.IsUnlocked ? "🏆" : "🔒",
+                    FontSize = 13,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(ico, 0);
+                grid.Children.Add(ico);
+
+                var stack = new StackPanel { Margin = new Thickness(6, 0, 8, 0) };
+                stack.Children.Add(new TextBlock { Text = ach.Title, FontSize = 12, FontWeight = FontWeights.SemiBold });
+                if (!string.IsNullOrWhiteSpace(ach.Description))
+                    stack.Children.Add(new TextBlock { Text = ach.Description, FontSize = 11, Foreground = (Brush)FindResource("TextSecondaryBrush"), TextWrapping = TextWrapping.Wrap });
+                Grid.SetColumn(stack, 1);
+                grid.Children.Add(stack);
+
+                var pts = new TextBlock
+                {
+                    Text = $"{ach.Points} pt",
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(ach.IsUnlocked ? Color.FromRgb(245, 197, 66) : Color.FromRgb(142, 147, 158)),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(pts, 2);
+                grid.Children.Add(pts);
+
+                row.Child = grid;
+                AchievementsListPanel.Children.Add(row);
+            }
+
+            AchievementsSection.Visibility = Visibility.Visible;
+        }
+        catch { }
     }
 
     private void AddMetaChip(string text, Color bg, Color fg)
@@ -292,6 +384,36 @@ public partial class GameInfoWindow : Window
         string? url = _currentData?.WikipediaUrl ?? _currentData?.ReferenceUrl;
         if (!string.IsNullOrWhiteSpace(url))
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private void Fav_Click(object sender, RoutedEventArgs e)
+    {
+        var game = CurrentGame;
+        game.IsFavorite = !game.IsFavorite;
+        App.Library.Save();
+        UpdateExtraActionButtons(game);
+    }
+
+    private void Manual_Click(object sender, RoutedEventArgs e)
+    {
+        var game = CurrentGame;
+        string? manual = App.Library.FindOrDiscoverManual(game);
+        if (!string.IsNullOrEmpty(manual))
+        {
+            Process.Start(new ProcessStartInfo(manual) { UseShellExecute = true });
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = $"Seleziona manuale PDF per {game.Title}",
+            Filter = "Documenti PDF|*.pdf"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            App.Library.AttachManual(game, dlg.FileName);
+            UpdateExtraActionButtons(game);
+        }
     }
 
     private void PrevGame_Click(object sender, RoutedEventArgs e)

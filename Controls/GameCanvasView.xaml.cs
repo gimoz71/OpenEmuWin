@@ -56,6 +56,8 @@ public partial class GameCanvasView : UserControl
     private readonly DispatcherTimer _hudHideTimer;
     private readonly DispatcherTimer _fpsTimer;
     private readonly DispatcherTimer _toastTimer;
+    private DateTime _lastPlayCheckUtc;
+    private double _playAccumulatedSeconds;
 
     public event Action? StopRequested;
     public event Action? FullscreenToggleRequested;
@@ -64,7 +66,8 @@ public partial class GameCanvasView : UserControl
     private bool IsAnyPopupOpen =>
         SavePopup.Visibility == Visibility.Visible ||
         LoadPopup.Visibility == Visibility.Visible ||
-        FilterPopup.Visibility == Visibility.Visible;
+        FilterPopup.Visibility == Visibility.Visible ||
+        QuickControlsPopup.Visibility == Visibility.Visible;
 
     public GameCanvasView()
     {
@@ -85,7 +88,25 @@ public partial class GameCanvasView : UserControl
         _fpsTimer.Tick += (_, _) =>
         {
             if (_host.IsRunning)
+            {
                 FpsText.Text = $"{_host.CurrentFps:0} FPS";
+                var nowUtc = DateTime.UtcNow;
+                if (!_host.IsPaused && _lastPlayCheckUtc != default)
+                {
+                    double dt = (nowUtc - _lastPlayCheckUtc).TotalSeconds;
+                    if (dt > 0 && dt < 5)
+                    {
+                        _playAccumulatedSeconds += dt;
+                        if (_playAccumulatedSeconds >= 30 && _currentGame != null)
+                        {
+                            int whole = (int)_playAccumulatedSeconds;
+                            _playAccumulatedSeconds -= whole;
+                            App.Library.RecordPlayDuration(_currentGame, whole);
+                        }
+                    }
+                }
+                _lastPlayCheckUtc = nowUtc;
+            }
         };
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.4) };
@@ -152,6 +173,8 @@ public partial class GameCanvasView : UserControl
     {
         _currentGame = game;
         _currentSystem = system;
+        _lastPlayCheckUtc = DateTime.UtcNow;
+        _playAccumulatedSeconds = 0;
         _currentFilter = App.Library.Settings.GetVideoFilterFor(system);
         LoadVectorConfigForCurrentGame();
 
@@ -256,6 +279,14 @@ public partial class GameCanvasView : UserControl
         _fpsTimer.Stop();
         _hudHideTimer.Stop();
         CloseAllPopups();
+
+        if (_currentGame != null && _playAccumulatedSeconds >= 1.0)
+        {
+            int whole = (int)Math.Round(_playAccumulatedSeconds);
+            _playAccumulatedSeconds = 0;
+            App.Library.RecordPlayDuration(_currentGame, whole);
+        }
+        _lastPlayCheckUtc = default;
 
         if (_host.IsRunning && _currentGame != null && App.Library.Settings.AutoSaveOnExit)
         {
@@ -491,6 +522,7 @@ public partial class GameCanvasView : UserControl
         SavePopup.Visibility = Visibility.Collapsed;
         LoadPopup.Visibility = Visibility.Collapsed;
         FilterPopup.Visibility = Visibility.Collapsed;
+        QuickControlsPopup.Visibility = Visibility.Collapsed;
         PopupBackdrop.Visibility = Visibility.Collapsed;
     }
 
@@ -516,6 +548,12 @@ public partial class GameCanvasView : UserControl
             return;
         }
 
+        if (key == Key.F1)
+        {
+            ToggleQuickControlsPopup();
+            e.Handled = true;
+            return;
+        }
         if (key == Key.F5)
         {
             PerformQuickSave();
@@ -1256,6 +1294,102 @@ public partial class GameCanvasView : UserControl
         CloseAllPopups();
         if (_currentSystem != null)
             OpenControlsRequested?.Invoke(_currentSystem.Id);
+    }
+
+    private void QuickControls_Click(object sender, RoutedEventArgs e)
+    {
+        ToggleQuickControlsPopup();
+    }
+
+    private void CloseQuickControls_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        RestoreFocus();
+    }
+
+    private void QuickControlsEdit_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        if (_currentSystem != null)
+            OpenControlsRequested?.Invoke(_currentSystem.Id);
+    }
+
+    private void ToggleQuickControlsPopup()
+    {
+        if (QuickControlsPopup.Visibility == Visibility.Visible)
+        {
+            CloseAllPopups();
+            RestoreFocus();
+            return;
+        }
+
+        CloseAllPopups();
+        if (_currentSystem == null) return;
+
+        var profile = App.Library.Settings.GetControlsFor(_currentSystem.Id);
+        QuickControlsTitle.Text = $"Comandi — {_currentSystem.Name}";
+        QuickControlsSubtitle.Text = $"Core attivo: {Path.GetFileNameWithoutExtension(_host.ActiveCoreDllName)}";
+        QuickControlsRowsPanel.Children.Clear();
+
+        var labels = new (RetroButton btn, string name)[]
+        {
+            (RetroButton.Up, "Su"), (RetroButton.Down, "Giù"),
+            (RetroButton.Left, "Sinistra"), (RetroButton.Right, "Destra"),
+            (RetroButton.A, "Pulsante A"), (RetroButton.B, "Pulsante B"),
+            (RetroButton.X, "Pulsante X"), (RetroButton.Y, "Pulsante Y"),
+            (RetroButton.L, "L / L1"), (RetroButton.R, "R / R1"),
+            (RetroButton.L2, "L2"), (RetroButton.R2, "R2"),
+            (RetroButton.Start, "Start"), (RetroButton.Select, "Select / Coin")
+        };
+
+        // Header row
+        var hdr = new Grid { Margin = new Thickness(4, 0, 4, 6) };
+        hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+        hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+        hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+        AddQuickControlCell(hdr, 0, "Azione", true);
+        AddQuickControlCell(hdr, 1, "Tastiera", true);
+        AddQuickControlCell(hdr, 2, "Gamepad", true);
+        QuickControlsRowsPanel.Children.Add(hdr);
+
+        int idx = 0;
+        foreach (var (btn, name) in labels)
+        {
+            string kb = profile.KeyboardMap.TryGetValue(btn, out var k) ? k.ToString() : "-";
+            string gp = profile.GamepadMap.TryGetValue(btn, out var g) && !string.IsNullOrEmpty(g) ? g : "-";
+            if (kb == "-" && gp == "-") continue;
+
+            var rowBg = idx++ % 2 == 0
+                ? new SolidColorBrush(Color.FromArgb(40, 255, 255, 255))
+                : Brushes.Transparent;
+            var border = new Border { Background = rowBg, CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 5, 6, 5) };
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            AddQuickControlCell(grid, 0, name, false);
+            AddQuickControlCell(grid, 1, kb, false, Color.FromRgb(120, 185, 255));
+            AddQuickControlCell(grid, 2, gp, false, Color.FromRgb(185, 195, 212));
+            border.Child = grid;
+            QuickControlsRowsPanel.Children.Add(border);
+        }
+
+        PopupBackdrop.Visibility = Visibility.Visible;
+        QuickControlsPopup.Visibility = Visibility.Visible;
+        SetHudVisibility(true);
+    }
+
+    private static void AddQuickControlCell(Grid grid, int col, string text, bool header, Color? color = null)
+    {
+        var tb = new TextBlock
+        {
+            Text = text,
+            FontSize = header ? 11 : 12,
+            FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = new SolidColorBrush(header ? Color.FromRgb(142, 147, 158) : (color ?? Color.FromRgb(236, 238, 242)))
+        };
+        Grid.SetColumn(tb, col);
+        grid.Children.Add(tb);
     }
 
     private void ArcadeMenu_Click(object sender, RoutedEventArgs e)

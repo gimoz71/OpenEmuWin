@@ -133,13 +133,21 @@
                     <TextBlock Text="Cartelle ROM (scansionate con tutte le sottocartelle)" FontSize="13" FontWeight="SemiBold"/>
                     <ListBox x:Name="RomFoldersList" Height="78" Margin="0,6,0,6" Background="#1A1C20"
                              BorderBrush="#2C2F37" Foreground="{StaticResource TextPrimaryBrush}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                         <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Click="AddRomFolder_Click"/>
                         <Button Content="Rimuovi" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="RemoveRomFolder_Click"/>
                         <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="ScanNow_Click"/>
                         <Button x:Name="CleanupLibraryBtn" Content="Pulisci libreria" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="CleanupLibrary_Click"
                                 ToolTip="Rimuove dalla libreria i giochi i cui file ROM non esistono più (inclusi dischi esterni scollegati) e le voci duplicate. Non elimina file, stati salvati o screenshot."/>
                         <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="FetchMissingArt_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Button Content="Diagnostica BIOS / Arcade..." Style="{StaticResource ToolbarButtonStyle}" Click="Diagnostics_Click"
+                                ToolTip="Verifica i file BIOS mancanti e l'integrità dei romset Arcade/MAME"/>
+                        <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (PS1/PSP)" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="GroupMultiDisc_Click"
+                                ToolTip="Raggruppa automaticamente giochi (Disc 1), (Disc 2)... creando una playlist .m3u"/>
+                        <Button x:Name="ClearCacheBtn" Content="Pulisci cache..." Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="ClearCache_Click"
+                                ToolTip="Rimuove cartelle _extracted orfane e, a scelta, svuota la cache copertine/info"/>
                     </StackPanel>
                     <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF" Margin="0,0,0,6" Visibility="Collapsed"/>
                     <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona le cartelle ROM all'avvio"
@@ -309,6 +317,40 @@
 
                             <TextBlock Text="Coin = Select • Start = Start 1P • Eventuali file BIOS arcade (es. neogeo.zip) vanno nella cartella delle ROM o in BIOS."
                                        FontSize="11" Foreground="#8E939E" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="RetroAchievements (opzionale)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
+
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
+                        <StackPanel>
+                            <CheckBox x:Name="RaEnabledCheck" Content="Abilita integrazione RetroAchievements nella scheda Info gioco"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,12"
+                                      Checked="RaOption_Changed" Unchecked="RaOption_Changed"/>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Username:" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBox x:Name="RaUsernameBox" Grid.Column="1" Style="{StaticResource SearchBoxStyle}" Height="30"
+                                         LostFocus="RaOption_Changed"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Web API Key:" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBox x:Name="RaApiKeyBox" Grid.Column="1" Style="{StaticResource SearchBoxStyle}" Height="30"
+                                         LostFocus="RaOption_Changed"/>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="RaTestBtn" Content="Verifica connessione" Style="{StaticResource ToolbarButtonStyle}"
+                                        Click="RaTest_Click"/>
+                                <TextBlock x:Name="RaStatusText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>

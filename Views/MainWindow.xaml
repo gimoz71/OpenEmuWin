@@ -147,6 +147,22 @@
                                     </StackPanel>
                                 </RadioButton>
 
+                                <RadioButton x:Name="NavFavorites" GroupName="SidebarNav" Style="{StaticResource SidebarItemStyle}"
+                                             Checked="NavLibraryItem_Checked" Tag="favorites">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="★" Foreground="#F5C542" Width="22"/>
+                                        <TextBlock Text="Preferiti"/>
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavRecent" GroupName="SidebarNav" Style="{StaticResource SidebarItemStyle}"
+                                             Checked="NavLibraryItem_Checked" Tag="recent">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="🕒" Width="22"/>
+                                        <TextBlock Text="Giocati di recente"/>
+                                    </StackPanel>
+                                </RadioButton>
+
                                 <RadioButton x:Name="NavSaveStates" GroupName="SidebarNav" Style="{StaticResource SidebarItemStyle}"
                                              Checked="NavLibraryItem_Checked" Tag="savestates">
                                     <StackPanel Orientation="Horizontal">
@@ -222,14 +238,16 @@
                         <ListView x:Name="GamesListView" Visibility="Collapsed"
                                   Background="Transparent" BorderThickness="0"
                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                  GridViewColumnHeader.Click="GamesListHeader_Click"
                                   MouseDoubleClick="GamesListView_MouseDoubleClick"
                                   Padding="12">
                             <ListView.View>
                                 <GridView>
-                                    <GridViewColumn Header="Titolo" Width="340" DisplayMemberBinding="{Binding Title}"/>
-                                    <GridViewColumn Header="Console" Width="190" DisplayMemberBinding="{Binding SystemName}"/>
-                                    <GridViewColumn Header="Ultimo avvio" Width="160" DisplayMemberBinding="{Binding LastPlayedDisplay}"/>
-                                    <GridViewColumn Header="Partite" Width="80" DisplayMemberBinding="{Binding PlayCount}"/>
+                                    <GridViewColumn x:Name="ColTitle" Header="Titolo ▲" Width="320" DisplayMemberBinding="{Binding Title}"/>
+                                    <GridViewColumn x:Name="ColSystem" Header="Console" Width="180" DisplayMemberBinding="{Binding SystemName}"/>
+                                    <GridViewColumn x:Name="ColLastPlayed" Header="Ultimo avvio" Width="150" DisplayMemberBinding="{Binding LastPlayedDisplay}"/>
+                                    <GridViewColumn x:Name="ColPlayCount" Header="Partite" Width="80" DisplayMemberBinding="{Binding PlayCount}"/>
+                                    <GridViewColumn x:Name="ColPlayTime" Header="Tempo" Width="90" DisplayMemberBinding="{Binding PlayTimeDisplay}"/>
                                 </GridView>
                             </ListView.View>
                         </ListView>
@@ -325,22 +343,29 @@
                                     </Grid>
 
                                     <!-- Primary Play + Utility Bar -->
-                                    <Grid Margin="0,0,0,16">
+                                    <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Button x:Name="GameInfoPlayBtn" Grid.Column="0" Content="▶  Avvia gioco"
                                                 Style="{StaticResource AccentButtonStyle}" Height="34" Padding="12,6"
                                                 Click="GameInfoPlay_Click"/>
-                                        <Button x:Name="GameInfoRefreshBtn" Grid.Column="1" Content="↻" Width="34" Height="34" Padding="0" Margin="8,0,0,0"
+                                        <Button x:Name="GameInfoFavBtn" Grid.Column="1" Content="☆" Width="34" Height="34" Padding="0" Margin="6,0,0,0"
+                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="15"
+                                                ToolTip="Aggiungi / rimuovi dai Preferiti" Click="GameInfoFav_Click"/>
+                                        <Button x:Name="GameInfoRefreshBtn" Grid.Column="2" Content="↻" Width="34" Height="34" Padding="0" Margin="6,0,0,0"
                                                 Style="{StaticResource ToolbarButtonStyle}" FontSize="14"
                                                 ToolTip="Aggiorna metadati e screenshot online" Click="GameInfoRefresh_Click"/>
-                                        <Button x:Name="GameInfoWikiBtn" Grid.Column="2" Content="Web ↗" Height="34" Padding="10,6" Margin="6,0,0,0"
+                                        <Button x:Name="GameInfoWikiBtn" Grid.Column="3" Content="Web ↗" Height="34" Padding="10,6" Margin="6,0,0,0"
                                                 Style="{StaticResource ToolbarButtonStyle}" FontSize="12"
                                                 ToolTip="Apri scheda web / fonte online" Visibility="Collapsed" Click="GameInfoWiki_Click"/>
                                     </Grid>
+                                    <Button x:Name="GameInfoManualBtn" Content="📖  Associa manuale PDF..." Height="30" Padding="10,4" Margin="0,0,0,14"
+                                            Style="{StaticResource ToolbarButtonStyle}" FontSize="11.5" HorizontalAlignment="Left"
+                                            Click="GameInfoManual_Click"/>
 
                                     <!-- Screenshots Section -->
                                     <StackPanel x:Name="GameInfoScreenshotsSection" Margin="0,0,0,16" Visibility="Collapsed">

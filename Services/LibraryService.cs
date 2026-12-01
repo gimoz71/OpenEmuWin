@@ -31,6 +31,10 @@ public sealed record LibraryCleanupResult(
     public int TotalRemoved => RemovedMissing + RemovedJunk + RemovedDuplicates;
 }
 
+public sealed record MultiDiscGroupResult(int GroupsCreated, int DiscsMerged, IReadOnlyList<string> GroupTitles);
+
+public sealed record CacheCleanupResult(int OrphanExtractedRemoved, int BoxArtFilesRemoved, int GameInfoFilesRemoved, long BytesFreed);
+
 public class LibraryData
 {
     public List<GameEntry> Games { get; set; } = new();
@@ -47,6 +51,7 @@ public class LibraryService
     public string BatterySavesDir { get; private set; } = "";
     public string ScreenshotsDir { get; private set; } = "";
     public string SystemBiosDir { get; private set; } = "";
+    public string ManualsDir { get; private set; } = "";
     public StorageLocationInfo Location { get; private set; } = null!;
 
     private string _libraryFile = "";
@@ -89,6 +94,7 @@ public class LibraryService
         BatterySavesDir = Path.Combine(BaseDataDir, "Battery Saves");
         ScreenshotsDir = Path.Combine(BaseDataDir, "Screenshots");
         SystemBiosDir = Path.Combine(BaseDataDir, "BIOS");
+        ManualsDir = Path.Combine(BaseDataDir, "Manuals");
 
         Directory.CreateDirectory(BaseDataDir);
         Directory.CreateDirectory(RomsDir);
@@ -96,6 +102,7 @@ public class LibraryService
         Directory.CreateDirectory(BatterySavesDir);
         Directory.CreateDirectory(ScreenshotsDir);
         Directory.CreateDirectory(SystemBiosDir);
+        Directory.CreateDirectory(ManualsDir);
 
         _libraryFile = Path.Combine(BaseDataDir, "library.json");
         _settingsFile = Path.Combine(BaseDataDir, "settings.json");
@@ -175,6 +182,8 @@ public class LibraryService
                     g.CoverArtPath = RewritePathPrefix(g.CoverArtPath, oldBaseDir, targetDir);
                 if (!string.IsNullOrEmpty(g.SourceArchive))
                     g.SourceArchive = RewritePathPrefix(g.SourceArchive, oldBaseDir, targetDir);
+                if (!string.IsNullOrEmpty(g.ManualPath))
+                    g.ManualPath = RewritePathPrefix(g.ManualPath, oldBaseDir, targetDir);
             }
             foreach (var s in SaveStates)
             {
@@ -233,6 +242,8 @@ public class LibraryService
                             g.CoverArtPath = ResolveStoredPath(g.CoverArtPath);
                         if (!string.IsNullOrEmpty(g.SourceArchive))
                             g.SourceArchive = ResolveStoredPath(g.SourceArchive);
+                        if (!string.IsNullOrEmpty(g.ManualPath))
+                            g.ManualPath = ResolveStoredPath(g.ManualPath);
                         Games.Add(g);
                     }
 
@@ -264,6 +275,22 @@ public class LibraryService
     {
         lock (_saveLock)
             _playedGameIds.Add(game.Id);
+    }
+
+    public void RecordPlayDuration(GameEntry game, int deltaSeconds)
+    {
+        if (deltaSeconds <= 0) return;
+        lock (_saveLock)
+            _playedGameIds.Add(game.Id);
+
+        void Apply()
+        {
+            game.TotalPlaySeconds += deltaSeconds;
+        }
+        var disp = Application.Current?.Dispatcher;
+        if (disp != null && !disp.CheckAccess()) disp.Invoke(Apply);
+        else Apply();
+        ScheduleSave();
     }
 
     private string GetLibraryMutexName()
@@ -323,6 +350,9 @@ public class LibraryService
         CoverArtPath = string.IsNullOrEmpty(g.CoverArtPath) ? null : ToStoredPath(g.CoverArtPath),
         LastPlayed = g.LastPlayed,
         PlayCount = g.PlayCount,
+        TotalPlaySeconds = g.TotalPlaySeconds,
+        ManualPath = string.IsNullOrEmpty(g.ManualPath) ? null : ToStoredPath(g.ManualPath),
+        RetroAchievementsGameId = g.RetroAchievementsGameId,
         IsFavorite = g.IsFavorite
     };
 
@@ -355,6 +385,8 @@ public class LibraryService
             g.CoverArtPath = ResolveStoredPath(g.CoverArtPath);
         if (!string.IsNullOrEmpty(g.SourceArchive))
             g.SourceArchive = ResolveStoredPath(g.SourceArchive);
+        if (!string.IsNullOrEmpty(g.ManualPath))
+            g.ManualPath = ResolveStoredPath(g.ManualPath);
     }
 
     private void ResolveLoadedSaveState(SaveStateEntry s)
@@ -538,6 +570,7 @@ public class LibraryService
             if (diskGamesById.TryGetValue(g.Id, out var dg))
             {
                 if (dg.PlayCount > g.PlayCount) g.PlayCount = dg.PlayCount;
+                if (dg.TotalPlaySeconds > g.TotalPlaySeconds) g.TotalPlaySeconds = dg.TotalPlaySeconds;
                 if (dg.LastPlayed.HasValue && (!g.LastPlayed.HasValue || dg.LastPlayed > g.LastPlayed))
                     g.LastPlayed = dg.LastPlayed;
             }
@@ -583,6 +616,7 @@ public class LibraryService
             if (_playedGameIds.Contains(dg.Id) && memGames.TryGetValue(dg.Id, out var mg))
             {
                 dg.PlayCount = Math.Max(dg.PlayCount, mg.PlayCount);
+                dg.TotalPlaySeconds = Math.Max(dg.TotalPlaySeconds, mg.TotalPlaySeconds);
                 if (mg.LastPlayed.HasValue && (!dg.LastPlayed.HasValue || mg.LastPlayed > dg.LastPlayed))
                     dg.LastPlayed = mg.LastPlayed;
             }
@@ -725,6 +759,28 @@ public class LibraryService
         int total = candidates.Count;
         long lastReportMs = 0;
 
+        // Collect disc paths already referenced by .m3u playlists so individual discs are not duplicated
+        var m3uReferencedDiscs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cand in candidates)
+        {
+            if (string.Equals(Path.GetExtension(cand), ".m3u", StringComparison.OrdinalIgnoreCase) && File.Exists(cand))
+            {
+                string? m3uDir = Path.GetDirectoryName(cand);
+                if (m3uDir == null) continue;
+                try
+                {
+                    foreach (var line in File.ReadAllLines(cand))
+                    {
+                        var trimmed = line.Trim();
+                        if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
+                        string resolved = Path.GetFullPath(Path.IsPathRooted(trimmed) ? trimmed : Path.Combine(m3uDir, trimmed));
+                        m3uReferencedDiscs.Add(resolved);
+                    }
+                }
+                catch { }
+            }
+        }
+
         for (int i = 0; i < total; i++)
         {
             if (ct.IsCancellationRequested) break;
@@ -770,14 +826,14 @@ public class LibraryService
                 else if (system != null && (forced != null || system.Extensions.Contains(ext)))
                 {
                     // Avoid duplicate library entry when a .img accompanies a .ccd or .cue disc sheet in the same folder
-                    bool skipImgCompanion = false;
-                    if (forced == null && ext == ".img" && system.Id == "psx")
+                    bool skipDisc = forced == null && m3uReferencedDiscs.Contains(NormalizePathKey(rawPath));
+                    if (!skipDisc && forced == null && ext == ".img" && system.Id == "psx")
                     {
                         string stem = Path.Combine(Path.GetDirectoryName(rawPath) ?? "", Path.GetFileNameWithoutExtension(rawPath));
                         if (File.Exists(stem + ".ccd") || File.Exists(stem + ".cue"))
-                            skipImgCompanion = true;
+                            skipDisc = true;
                     }
-                    if (!skipImgCompanion)
+                    if (!skipDisc)
                         toAdd.Add((rawPath, system, null));
                 }
 
@@ -1393,6 +1449,266 @@ public class LibraryService
         foreach (var g in Games)
             g.CollectionIds.Remove(col.Id);
         Save();
+    }
+
+    public void RenameCollection(CollectionEntry col, string newName)
+    {
+        string trimmed = (newName ?? "").Trim();
+        if (string.IsNullOrEmpty(trimmed)) return;
+        col.Name = trimmed;
+        Save();
+    }
+
+    /// <summary>
+    /// Returns an existing PDF manual path for the game (either already linked or auto-discovered
+    /// inside Manuals\&lt;systemId&gt;\, Manuals\, or alongside the ROM file).
+    /// </summary>
+    public string? FindOrDiscoverManual(GameEntry game)
+    {
+        if (!string.IsNullOrEmpty(game.ManualPath) && File.Exists(game.ManualPath))
+            return game.ManualPath;
+
+        string[] candidateDirs =
+        {
+            Path.Combine(ManualsDir, game.SystemId),
+            ManualsDir,
+            Path.GetDirectoryName(game.RomPath) ?? ""
+        };
+
+        string romStem = Path.GetFileNameWithoutExtension(game.RomPath);
+        string safeTitle = SanitizeFileName(game.Title);
+
+        foreach (var dir in candidateDirs)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+            string[] exactNames = { $"{romStem}.pdf", $"{safeTitle}.pdf", $"{game.Id}.pdf" };
+            foreach (var name in exactNames)
+            {
+                string p = Path.Combine(dir, name);
+                if (File.Exists(p))
+                {
+                    game.ManualPath = p;
+                    ScheduleSave();
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Copies a user-chosen PDF manual into Manuals\&lt;systemId&gt;\ and links it to the game.</summary>
+    public string AttachManual(GameEntry game, string sourcePdfPath)
+    {
+        string sysDir = Path.Combine(ManualsDir, game.SystemId);
+        Directory.CreateDirectory(sysDir);
+        string safeName = SanitizeFileName(string.IsNullOrWhiteSpace(game.Title) ? game.Id : game.Title);
+        string dest = Path.Combine(sysDir, $"{safeName}.pdf");
+        if (!string.Equals(Path.GetFullPath(sourcePdfPath), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+            File.Copy(sourcePdfPath, dest, overwrite: true);
+        game.ManualPath = dest;
+        Save();
+        return dest;
+    }
+
+    private static string SanitizeFileName(string raw)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(raw.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? "manual" : cleaned;
+    }
+
+    private static readonly Regex MultiDiscTagRegex = new(
+        @"\s*[\(\[]?\b(?:Disc|Disk|CD)\s*0*(\d+)(?:\s*(?:of|di|/)\s*\d+)?[\)\]]?",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Groups multi-disc PS1/PSP games (e.g. "Final Fantasy VII (Disc 1)", "(Disc 2)") into a single
+    /// .m3u playlist entry, preserving play history, favorites, collections, cover art and manuals.
+    /// </summary>
+    public async Task<MultiDiscGroupResult> DetectAndGroupMultiDiscAsync(CancellationToken ct = default)
+    {
+        var disp = Application.Current?.Dispatcher;
+        List<GameEntry> snapshot = disp != null && !disp.CheckAccess()
+            ? disp.Invoke(() => Games.ToList())
+            : Games.ToList();
+
+        var groups = await Task.Run(() =>
+        {
+            var candidates = new List<(GameEntry Game, string Dir, string BaseKey, string DisplayBase, int DiscNum)>();
+            foreach (var g in snapshot)
+            {
+                if (ct.IsCancellationRequested) break;
+                if (g.SystemId is not ("psx" or "psp")) continue;
+                if (string.IsNullOrWhiteSpace(g.RomPath) || !File.Exists(g.RomPath)) continue;
+                if (string.Equals(Path.GetExtension(g.RomPath), ".m3u", StringComparison.OrdinalIgnoreCase)) continue;
+
+                string fileStem = Path.GetFileNameWithoutExtension(g.RomPath);
+                var m = MultiDiscTagRegex.Match(fileStem);
+                if (!m.Success || !int.TryParse(m.Groups[1].Value, out int discNum)) continue;
+
+                string baseStem = MultiDiscTagRegex.Replace(fileStem, "").Trim(' ', '-', '_');
+                if (string.IsNullOrWhiteSpace(baseStem)) continue;
+
+                string dir = Path.GetDirectoryName(g.RomPath) ?? "";
+                string displayBase = MultiDiscTagRegex.Replace(g.Title, "").Trim(' ', '-', '_');
+                if (string.IsNullOrWhiteSpace(displayBase)) displayBase = CleanRomTitle(baseStem);
+
+                candidates.Add((g, dir, $"{g.SystemId}|{dir.ToLowerInvariant()}|{baseStem.ToLowerInvariant()}", displayBase, discNum));
+            }
+
+            return candidates
+                .GroupBy(c => c.BaseKey)
+                .Where(grp => grp.Select(x => x.DiscNum).Distinct().Count() >= 2)
+                .Select(grp => grp.OrderBy(x => x.DiscNum).ToList())
+                .ToList();
+        }, ct);
+
+        if (groups.Count == 0 || ct.IsCancellationRequested)
+            return new MultiDiscGroupResult(0, 0, Array.Empty<string>());
+
+        var titles = new List<string>();
+        int merged = 0;
+
+        void Apply()
+        {
+            foreach (var grp in groups)
+            {
+                var first = grp[0].Game;
+                string dir = grp[0].Dir;
+                string baseName = SanitizeFileName(grp[0].DisplayBase);
+                string m3uPath = Path.Combine(dir, $"{baseName}.m3u");
+
+                var lines = grp.Select(x => Path.GetFileName(x.Game.RomPath)).ToList();
+                File.WriteAllLines(m3uPath, lines);
+
+                var existingM3u = Games.FirstOrDefault(x => string.Equals(NormalizePathKey(x.RomPath), NormalizePathKey(m3uPath), StringComparison.OrdinalIgnoreCase));
+                var target = existingM3u ?? first;
+
+                target.RomPath = m3uPath;
+                target.Title = grp[0].DisplayBase;
+                target.SourceArchive = null;
+                target.TotalPlaySeconds = grp.Sum(x => x.Game.TotalPlaySeconds);
+                target.PlayCount = grp.Sum(x => x.Game.PlayCount);
+                target.LastPlayed = grp.Select(x => x.Game.LastPlayed).Where(d => d.HasValue).Max();
+                target.IsFavorite = grp.Any(x => x.Game.IsFavorite);
+                foreach (var cid in grp.SelectMany(x => x.Game.CollectionIds).Distinct())
+                    if (!target.CollectionIds.Contains(cid)) target.CollectionIds.Add(cid);
+                target.ManualPath ??= grp.Select(x => x.Game.ManualPath).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+
+                foreach (var item in grp)
+                {
+                    if (!ReferenceEquals(item.Game, target))
+                    {
+                        foreach (var s in SaveStates.Where(s => s.GameId == item.Game.Id)) s.GameId = target.Id;
+                        foreach (var sc in Screenshots.Where(sc => sc.GameId == item.Game.Id)) sc.GameId = target.Id;
+                        Games.Remove(item.Game);
+                        merged++;
+                    }
+                }
+                titles.Add(target.Title);
+            }
+            Save();
+        }
+
+        if (disp != null && !disp.CheckAccess()) disp.Invoke(Apply);
+        else Apply();
+
+        return new MultiDiscGroupResult(groups.Count, merged, titles);
+    }
+
+    /// <summary>
+    /// Cleans orphaned _extracted folders and optionally clears BoxArt / GameInfo caches.
+    /// </summary>
+    public async Task<CacheCleanupResult> ClearUnusedCacheAsync(
+        bool clearBoxArt,
+        bool clearGameInfo,
+        bool clearOrphanExtracted = true,
+        CancellationToken ct = default)
+    {
+        var disp = Application.Current?.Dispatcher;
+        var activePaths = (disp != null && !disp.CheckAccess()
+            ? disp.Invoke(() => Games.Select(g => NormalizePathKey(g.RomPath)).ToList())
+            : Games.Select(g => NormalizePathKey(g.RomPath)).ToList());
+
+        var (orphans, boxFiles, infoFiles, freed) = await Task.Run(() =>
+        {
+            int nOrphans = 0, nBox = 0, nInfo = 0;
+            long bytes = 0;
+
+            if (clearOrphanExtracted)
+            {
+                string extractedRoot = Path.Combine(RomsDir, "_extracted");
+                if (Directory.Exists(extractedRoot))
+                {
+                    foreach (var sysDir in Directory.EnumerateDirectories(extractedRoot))
+                    {
+                        foreach (var arcDir in Directory.EnumerateDirectories(sysDir))
+                        {
+                            if (ct.IsCancellationRequested) break;
+                            string prefix = NormalizePathKey(arcDir) + Path.DirectorySeparatorChar;
+                            bool inUse = activePaths.Any(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                            if (!inUse)
+                            {
+                                try
+                                {
+                                    bytes += Directory.EnumerateFiles(arcDir, "*", SearchOption.AllDirectories)
+                                        .Sum(f => new FileInfo(f).Length);
+                                    Directory.Delete(arcDir, recursive: true);
+                                    nOrphans++;
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (clearBoxArt)
+            {
+                string boxDir = Path.Combine(BaseDataDir, "BoxArt");
+                if (Directory.Exists(boxDir))
+                {
+                    foreach (var f in Directory.EnumerateFiles(boxDir, "*", SearchOption.AllDirectories))
+                    {
+                        if (ct.IsCancellationRequested) break;
+                        try { bytes += new FileInfo(f).Length; File.Delete(f); nBox++; } catch { }
+                    }
+                }
+            }
+
+            if (clearGameInfo)
+            {
+                string infoDir = Path.Combine(BaseDataDir, "GameInfo");
+                if (Directory.Exists(infoDir))
+                {
+                    foreach (var f in Directory.EnumerateFiles(infoDir, "*", SearchOption.AllDirectories))
+                    {
+                        if (ct.IsCancellationRequested) break;
+                        try { bytes += new FileInfo(f).Length; File.Delete(f); nInfo++; } catch { }
+                    }
+                }
+            }
+
+            return (nOrphans, nBox, nInfo, bytes);
+        }, ct);
+
+        if (clearBoxArt)
+        {
+            void ResetCovers()
+            {
+                foreach (var g in Games)
+                {
+                    g.CoverArtPath = null;
+                    g.CoverSource = null;
+                    g.CoverFetchAttempted = false;
+                }
+                Save();
+            }
+            if (disp != null && !disp.CheckAccess()) disp.Invoke(ResetCovers);
+            else ResetCovers();
+        }
+
+        return new CacheCleanupResult(orphans, boxFiles, infoFiles, freed);
     }
 
     public static void SaveBgraAsPng(byte[] bgra, int width, int height, string filePath)
