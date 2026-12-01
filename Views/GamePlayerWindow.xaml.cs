@@ -227,8 +227,17 @@ public partial class GamePlayerWindow : Window
         }
     }
 
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        GameCanvas.SyncWindowFocusState(this, true);
+        if (LoadingOverlay.Visibility != Visibility.Visible)
+            GameCanvas.RestoreFocus();
+    }
+
     protected override void OnDeactivated(EventArgs e)
     {
+        GameCanvas.SyncWindowFocusState(this, false);
         GameCanvas.ClearInputState();
         base.OnDeactivated(e);
     }

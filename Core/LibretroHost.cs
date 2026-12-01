@@ -21,6 +21,9 @@ public sealed class LibretroHost : IDisposable
     [DllImport("winmm.dll")]
     private static extern uint timeEndPeriod(uint uPeriod);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
     private IntPtr _dllHandle = IntPtr.Zero;
     private bool _gameLoaded;
 
@@ -66,6 +69,8 @@ public sealed class LibretroHost : IDisposable
     // Input state
     private readonly ConcurrentDictionary<Key, bool> _pressedKeys = new();
     private InputMappingProfile _inputProfile = new();
+    private volatile bool _inputEnabled = true;
+    private IntPtr _ownerHwnd = IntPtr.Zero;
     private XInputReader.XInputState _xinputState;
     private bool _xinputConnected;
     private UsbJoystickReader.UsbJoystickState _usbJoyState;
@@ -107,7 +112,36 @@ public sealed class LibretroHost : IDisposable
         }
     }
 
-    public void SetKeyState(Key key, bool isDown) => _pressedKeys[key] = isDown;
+    public bool IsInputEnabled => _inputEnabled;
+
+    public void SetInputEnabled(bool enabled)
+    {
+        _inputEnabled = enabled;
+        if (!enabled)
+            _pressedKeys.Clear();
+    }
+
+    public void SetOwnerWindowHandle(IntPtr hwnd) => Volatile.Write(ref _ownerHwnd, hwnd);
+
+    internal bool IsInputActiveNow()
+    {
+        if (!_inputEnabled)
+            return false;
+
+        IntPtr owner = Volatile.Read(ref _ownerHwnd);
+        if (owner != IntPtr.Zero && GetForegroundWindow() != owner)
+            return false;
+
+        return true;
+    }
+
+    public void SetKeyState(Key key, bool isDown)
+    {
+        if (!_inputEnabled && isDown)
+            return;
+        _pressedKeys[key] = isDown;
+    }
+
     public void ClearKeys() => _pressedKeys.Clear();
 
     public void SetVolume(double volume)
@@ -475,6 +509,18 @@ public sealed class LibretroHost : IDisposable
 
     private unsafe void PushInputSnapshot()
     {
+        if (!IsInputActiveNow())
+        {
+            _xinputConnected = false;
+            _usbJoyConnected = false;
+            Array.Clear(_joypadSnapshot, 0, _joypadSnapshot.Length);
+            fixed (short* jpZero = _joypadSnapshot)
+            {
+                LibretroShimLoader.SetInput((IntPtr)jpZero, 0, 0, 0, 0);
+            }
+            return;
+        }
+
         _xinputConnected = XInputReader.TryGetState(0, out _xinputState);
         _usbJoyConnected = UsbJoystickReader.TryGetPrimaryState(out _usbJoyState);
 

@@ -25,7 +25,6 @@ public partial class MainWindow : Window
     private bool _isScanning;
     private CancellationTokenSource? _scanCts;
     private WindowStyle _prevWindowStyle;
-    private double _lastGameSlotWidth = 190;
     private readonly Dictionary<string, Process> _runningGameProcesses = new(StringComparer.OrdinalIgnoreCase);
 
     [DllImport("user32.dll")]
@@ -532,61 +531,19 @@ public partial class MainWindow : Window
         return (Math.Max(48, slotHeight * clamped), slotHeight);
     }
 
-    internal static double ComputeElasticMarginX(double availWidth, double itemWidth, int itemCount, double minMarginX = 10.0)
-    {
-        if (availWidth <= itemWidth + minMarginX * 2.0 || itemCount <= 1)
-            return minMarginX;
-
-        int cols = Math.Max(1, (int)Math.Floor(availWidth / (itemWidth + minMarginX * 2.0)));
-        if (cols < 2 || itemCount < cols)
-            return minMarginX;
-
-        double slack = Math.Max(0, availWidth - cols * itemWidth - 2.0);
-        double marginX = Math.Floor((slack / (cols * 2.0)) * 2.0) / 2.0;
-        return Math.Clamp(marginX, minMarginX, Math.Max(minMarginX, itemWidth * 0.45));
-    }
-
-    private void ApplyElasticWrapSpacing(WrapPanel panel, ScrollViewer scroll, double itemWidth, double minMarginX, double topMargin, double bottomMargin)
-    {
-        if (panel.Children.Count == 0) return;
-
-        double vp = scroll.ViewportWidth;
-        double availWidth = vp > 40
-            ? Math.Max(120, vp)
-            : Math.Max(120, Math.Max(200, ActualWidth - 275) - (scroll.Padding.Left + scroll.Padding.Right));
-        double marginX = ComputeElasticMarginX(availWidth, itemWidth, panel.Children.Count, minMarginX);
-
-        foreach (var child in panel.Children)
-        {
-            if (child is Border card)
-                card.Margin = new Thickness(marginX, topMargin, marginX, bottomMargin);
-        }
-    }
-
-    private void GridScroll_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (!e.WidthChanged) return;
-        if (ReferenceEquals(sender, GamesGridScroll))
-            ApplyElasticWrapSpacing(GamesWrapPanel, GamesGridScroll, _lastGameSlotWidth, 10, 10, 16);
-        else if (ReferenceEquals(sender, SaveStatesScroll))
-            ApplyElasticWrapSpacing(SaveStatesWrapPanel, SaveStatesScroll, 220, 10, 10, 10);
-        else if (ReferenceEquals(sender, ScreenshotsScroll))
-            ApplyElasticWrapSpacing(ScreenshotsWrapPanel, ScreenshotsScroll, 230, 10, 10, 10);
-    }
-
     private void RenderGameCards(List<GameEntry> games)
     {
         GamesWrapPanel.Children.Clear();
         _cardArtMap.Clear();
         var (slotWidth, slotHeight) = ComputeCoverSlotSize(ZoomSlider.Value, _currentNavMode);
-        _lastGameSlotWidth = slotWidth;
+        GamesWrapPanel.ItemWidth = slotWidth;
 
         foreach (var game in games)
         {
             var card = new Border
             {
                 Width = slotWidth,
-                Margin = new Thickness(10, 10, 10, 16),
+                Margin = new Thickness(0),
                 Cursor = Cursors.Hand,
                 Background = Brushes.Transparent
             };
@@ -758,8 +715,6 @@ public partial class MainWindow : Window
             card.ContextMenu = BuildGameContextMenu(game);
             GamesWrapPanel.Children.Add(card);
         }
-
-        ApplyElasticWrapSpacing(GamesWrapPanel, GamesGridScroll, slotWidth, 10, 10, 16);
     }
 
     private ContextMenu BuildGameContextMenu(GameEntry game)
@@ -859,7 +814,7 @@ public partial class MainWindow : Window
             var card = new Border
             {
                 Width = 220,
-                Margin = new Thickness(10),
+                Margin = new Thickness(0),
                 Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62)),
                 BorderThickness = new Thickness(1),
@@ -931,8 +886,6 @@ public partial class MainWindow : Window
 
             SaveStatesWrapPanel.Children.Add(card);
         }
-
-        ApplyElasticWrapSpacing(SaveStatesWrapPanel, SaveStatesScroll, 220, 10, 10, 10);
     }
 
     private void RenderScreenshots(List<ScreenshotEntry> shots)
@@ -945,7 +898,7 @@ public partial class MainWindow : Window
             var card = new Border
             {
                 Width = 230,
-                Margin = new Thickness(10),
+                Margin = new Thickness(0),
                 Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(48, 52, 62)),
                 BorderThickness = new Thickness(1),
@@ -991,8 +944,6 @@ public partial class MainWindow : Window
             };
             ScreenshotsWrapPanel.Children.Add(card);
         }
-
-        ApplyElasticWrapSpacing(ScreenshotsWrapPanel, ScreenshotsScroll, 230, 10, 10, 10);
     }
 
     private async Task LaunchGameAsync(GameEntry game, string? initialSaveStatePath = null)
@@ -1335,8 +1286,18 @@ public partial class MainWindow : Window
             GameCanvas.RestoreFocus();
     }
 
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        bool playing = GameCanvas.Visibility == Visibility.Visible;
+        GameCanvas.SyncWindowFocusState(this, playing);
+        if (playing)
+            GameCanvas.RestoreFocus();
+    }
+
     protected override void OnDeactivated(EventArgs e)
     {
+        GameCanvas.SyncWindowFocusState(this, false);
         GameCanvas.ClearInputState();
         base.OnDeactivated(e);
     }

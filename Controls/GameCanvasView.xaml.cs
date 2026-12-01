@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -160,6 +161,9 @@ public partial class GameCanvasView : UserControl
         var filter = _currentFilter;
         var options = coreOptions ?? system.CoreOptions;
 
+        var ownerWin = Window.GetWindow(this);
+        SyncWindowFocusState(ownerWin, ownerWin?.IsActive ?? true);
+
         bool loadedState = false;
         await Task.Run(() =>
         {
@@ -199,9 +203,20 @@ public partial class GameCanvasView : UserControl
     {
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
+            if (NamedSaveBox.IsKeyboardFocusWithin)
+                return;
             Focus();
             Keyboard.Focus(this);
         });
+    }
+
+    public void SetInputEnabled(bool enabled) => _host.SetInputEnabled(enabled);
+
+    public void SyncWindowFocusState(Window? owner, bool isActive)
+    {
+        IntPtr hwnd = owner != null ? new WindowInteropHelper(owner).Handle : IntPtr.Zero;
+        _host.SetOwnerWindowHandle(hwnd);
+        _host.SetInputEnabled(isActive);
     }
 
     public void ClearInputState() => _host.ClearKeys();
