@@ -827,7 +827,8 @@ public class LibraryService
                 {
                     // Avoid duplicate library entry when a .img accompanies a .ccd or .cue disc sheet in the same folder
                     bool skipDisc = forced == null && m3uReferencedDiscs.Contains(NormalizePathKey(rawPath));
-                    if (!skipDisc && forced == null && ext == ".img" && system.Id == "psx")
+                    if (!skipDisc && forced == null && ext == ".img" &&
+                        system.Id is "psx" or "saturn" or "pcfx" or "pcecd" or "segacd")
                     {
                         string stem = Path.Combine(Path.GetDirectoryName(rawPath) ?? "", Path.GetFileNameWithoutExtension(rawPath));
                         if (File.Exists(stem + ".ccd") || File.Exists(stem + ".cue"))
@@ -1538,7 +1539,7 @@ public class LibraryService
             foreach (var g in snapshot)
             {
                 if (ct.IsCancellationRequested) break;
-                if (g.SystemId is not ("psx" or "psp")) continue;
+                if (g.SystemId is not ("psx" or "psp" or "segacd" or "saturn" or "pcfx" or "pcecd" or "gc")) continue;
                 if (string.IsNullOrWhiteSpace(g.RomPath) || !File.Exists(g.RomPath)) continue;
                 if (string.Equals(Path.GetExtension(g.RomPath), ".m3u", StringComparison.OrdinalIgnoreCase)) continue;
 

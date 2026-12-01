@@ -142,7 +142,7 @@
                                 <Button x:Name="ClearCacheBtn" Content="Pulisci cache..." Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="ClearCache_Click"
                                         ToolTip="Rimuove cartelle _extracted orfane e, a scelta, svuota la cache copertine/info"/>
                                 <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="FetchMissingArt_Click"/>
-                                <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (PS1/PSP)" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="GroupMultiDisc_Click"
+                                <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (CD/DVD)" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="GroupMultiDisc_Click"
                                         ToolTip="Raggruppa automaticamente giochi (Disc 1), (Disc 2)... creando una playlist .m3u"/>
                                 <Button Content="Diagnostica BIOS / Arcade..." Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,0,6" Click="Diagnostics_Click"
                                         ToolTip="Verifica i file BIOS mancanti e l'integrità dei romset Arcade/MAME"/>

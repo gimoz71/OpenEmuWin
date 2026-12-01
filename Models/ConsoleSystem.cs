@@ -120,7 +120,7 @@ public class ConsoleSystem
         return AvailableCores[0];
     }
 
-    private static readonly HashSet<string> AmbiguousExtensions = new() { ".bin", ".zip", ".7z", ".rom", ".iso", ".cue" };
+    private static readonly HashSet<string> AmbiguousExtensions = new() { ".bin", ".zip", ".7z", ".rom", ".iso", ".cue", ".chd", ".m3u", ".ccd", ".img", ".pbp" };
 
     private static string Norm(string s) =>
         new string(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
@@ -167,14 +167,50 @@ public class ConsoleSystem
         if (ext == ".iso")
             return DetectIsoFile(contextPath);
 
-        // .cue is always a disc image (PlayStation); other ambiguous ones need the folder hint
-        if (ext == ".cue") return GetById("psx");
+        if (ext == ".cue")
+        {
+            var cueSys = DetectCueTargetSystem(contextPath);
+            if (cueSys != null) return cueSys;
+            return GetById("psx");
+        }
         return null;
     }
 
-    /// <summary>Inspects the ISO-9660 Primary Volume Descriptor (and raw 2352-byte CD offsets) to distinguish PS1 vs PSP ISOs.</summary>
+    private static ConsoleSystem? DetectCueTargetSystem(string cuePath)
+    {
+        try
+        {
+            if (!File.Exists(cuePath)) return null;
+            string? dir = Path.GetDirectoryName(cuePath);
+            if (string.IsNullOrEmpty(dir)) return null;
+            foreach (var line in File.ReadLines(cuePath).Take(12))
+            {
+                var trimmed = line.Trim();
+                if (!trimmed.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)) continue;
+                int q1 = trimmed.IndexOf('"');
+                int q2 = q1 >= 0 ? trimmed.IndexOf('"', q1 + 1) : -1;
+                string trackName = q2 > q1 ? trimmed.Substring(q1 + 1, q2 - q1 - 1) : "";
+                if (!string.IsNullOrEmpty(trackName))
+                {
+                    string trackPath = Path.Combine(dir, trackName);
+                    var hit = DetectIsoFile(trackPath);
+                    if (hit != null) return hit;
+                }
+                break;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>Inspects disc headers / volume descriptors to distinguish GameCube, Saturn, Sega CD, PC-FX, PCE-CD, PSP and PS1 images.</summary>
     public static ConsoleSystem? DetectIsoBytes(ReadOnlySpan<byte> header)
     {
+        // Nintendo GameCube disc magic word 0xC2 0x33 0x9F 0x3D at offset 0x1C
+        if (header.Length >= 0x20 && header[0x1C] == 0xC2 && header[0x1D] == 0x33 &&
+            header[0x1E] == 0x9F && header[0x1F] == 0x3D)
+            return GetById("gc");
+
         static bool MatchPvdAt(ReadOnlySpan<byte> span, int offset, out string sysId)
         {
             sysId = "";
@@ -199,8 +235,17 @@ public class ConsoleSystem
             }
         }
 
-        // Fallback ASCII signature scan in header
+        // Fallback ASCII signature scan in header (covers IP.BIN / sector 0 headers)
         string text = Encoding.ASCII.GetString(header);
+        if (text.Contains("SEGA SEGASATURN", StringComparison.OrdinalIgnoreCase))
+            return GetById("saturn");
+        if (text.Contains("SEGADISCSYSTEM", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("SEGABOOTDISC", StringComparison.OrdinalIgnoreCase))
+            return GetById("segacd");
+        if (text.Contains("PC-FX:Hu_CD-ROM", StringComparison.OrdinalIgnoreCase))
+            return GetById("pcfx");
+        if (text.Contains("PC Engine CD-ROM", StringComparison.OrdinalIgnoreCase))
+            return GetById("pcecd");
         if (text.Contains("PSP GAME", StringComparison.OrdinalIgnoreCase) ||
             text.Contains("UMD_DATA.BIN", StringComparison.OrdinalIgnoreCase))
             return GetById("psp");
@@ -689,6 +734,463 @@ public class ConsoleSystem
                 ["ppsspp_auto_frameskip"] = "disabled",
                 ["ppsspp_frameskip"] = "0"
             }
+        },
+        new ConsoleSystem
+        {
+            Id = "fds",
+            Name = "Famicom Disk System",
+            ShortName = "FDS",
+            Manufacturer = "Nintendo",
+            CoreName = "Nestopia UE",
+            CoreDllName = "nestopia_libretro.dll",
+            CoreDownloadFile = "nestopia_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Family Computer Disk System",
+            ThumbnailRepos = new[] { "Nintendo_-_Family_Computer_Disk_System" },
+            NoIntroDatName = "Nintendo - Family Computer Disk System",
+            OpenVgdbSystemNames = new[] { "Famicom Disk System", "FDS" },
+            AccentColor = "#E53935",
+            IconGlyph = "FDS",
+            Extensions = new[] { ".fds" },
+            RequiredBios = new[] { "disksys.rom" },
+            Hints = new[] { "fds", "famicom disk", "famicomdisksystem" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.85,
+            ControllerStyle = "nes",
+            AvailableCores = new()
+            {
+                new EmulatorCoreInfo
+                {
+                    Id = "nestopia",
+                    Name = "Nestopia UE",
+                    Description = "Predefinito • alta fedeltà Famicom Disk System",
+                    DllName = "nestopia_libretro.dll",
+                    DownloadFile = "nestopia_libretro.dll.zip"
+                },
+                new EmulatorCoreInfo
+                {
+                    Id = "fceumm",
+                    Name = "FCEUmm",
+                    Description = "Alternativo • ampia compatibilità ROM/FDS",
+                    DllName = "fceumm_libretro.dll",
+                    DownloadFile = "fceumm_libretro.dll.zip"
+                }
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "gc",
+            Name = "Nintendo GameCube",
+            ShortName = "GC",
+            Manufacturer = "Nintendo",
+            CoreName = "Dolphin",
+            CoreDllName = "dolphin_libretro.dll",
+            CoreDownloadFile = "dolphin_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - GameCube",
+            ThumbnailRepos = new[] { "Nintendo_-_GameCube" },
+            NoIntroDatName = "Nintendo - GameCube",
+            OpenVgdbSystemNames = new[] { "Nintendo GameCube", "GameCube", "GC" },
+            AccentColor = "#6A5ACD",
+            IconGlyph = "GC",
+            Extensions = new[] { ".gcm", ".iso", ".rvz", ".gcz", ".ciso", ".m3u" },
+            Hints = new[] { "gc", "ngc", "gamecube", "nintendogamecube", "dolphin" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.71,
+            ControllerStyle = "psx",
+            DefaultVideoFilter = VideoFilterMode.SmoothBilinear,
+            CoreOptions = new()
+            {
+                ["dolphin_renderer"] = "Hardware",
+                ["dolphin_efb_scale"] = "x2 (1280x1056)"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "virtualboy",
+            Name = "Virtual Boy",
+            ShortName = "VB",
+            Manufacturer = "Nintendo",
+            CoreName = "Beetle VB",
+            CoreDllName = "mednafen_vb_libretro.dll",
+            CoreDownloadFile = "mednafen_vb_libretro.dll.zip",
+            ThumbnailSystemName = "Nintendo - Virtual Boy",
+            ThumbnailRepos = new[] { "Nintendo_-_Virtual_Boy" },
+            NoIntroDatName = "Nintendo - Virtual Boy",
+            OpenVgdbSystemNames = new[] { "Virtual Boy", "VB" },
+            AccentColor = "#D32F2F",
+            IconGlyph = "VB",
+            Extensions = new[] { ".vb", ".vboy" },
+            Hints = new[] { "vb", "vboy", "virtualboy" },
+            AspectRatio = 384.0 / 224.0,
+            BoxAspectRatio = 1.0,
+            ControllerStyle = "snes",
+            DefaultVideoFilter = VideoFilterMode.NearestPixel
+        },
+        new ConsoleSystem
+        {
+            Id = "sg1000",
+            Name = "Sega SG-1000",
+            ShortName = "SG-1000",
+            Manufacturer = "Sega",
+            CoreName = "Genesis Plus GX",
+            CoreDllName = "genesis_plus_gx_libretro.dll",
+            CoreDownloadFile = "genesis_plus_gx_libretro.dll.zip",
+            ThumbnailSystemName = "Sega - SG-1000",
+            ThumbnailRepos = new[] { "Sega_-_SG-1000" },
+            NoIntroDatName = "Sega - SG-1000",
+            OpenVgdbSystemNames = new[] { "SG-1000", "SG1000" },
+            AccentColor = "#1E88E5",
+            IconGlyph = "SG",
+            Extensions = new[] { ".sg" },
+            Hints = new[] { "sg1000", "sg-1000", "segasg1000" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "nes"
+        },
+        new ConsoleSystem
+        {
+            Id = "segacd",
+            Name = "Sega CD / Mega CD",
+            ShortName = "Sega CD",
+            Manufacturer = "Sega",
+            CoreName = "Genesis Plus GX",
+            CoreDllName = "genesis_plus_gx_libretro.dll",
+            CoreDownloadFile = "genesis_plus_gx_libretro.dll.zip",
+            ThumbnailSystemName = "Sega - Mega-CD - Sega CD",
+            ThumbnailRepos = new[] { "Sega_-_Mega-CD_-_Sega_CD" },
+            NoIntroDatName = "Sega - Mega-CD - Sega CD",
+            OpenVgdbSystemNames = new[] { "Sega CD", "Mega-CD", "SegaCD" },
+            AccentColor = "#1976D2",
+            IconGlyph = "SCD",
+            Extensions = new[] { ".cue", ".chd", ".iso", ".m3u" },
+            RequiredBios = new[] { "bios_CD_U.bin" },
+            Hints = new[] { "segacd", "megacd", "sega cd", "mega cd" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.65,
+            ControllerStyle = "genesis"
+        },
+        new ConsoleSystem
+        {
+            Id = "sega32x",
+            Name = "Sega 32X",
+            ShortName = "32X",
+            Manufacturer = "Sega",
+            CoreName = "PicoDrive",
+            CoreDllName = "picodrive_libretro.dll",
+            CoreDownloadFile = "picodrive_libretro.dll.zip",
+            ThumbnailSystemName = "Sega - 32X",
+            ThumbnailRepos = new[] { "Sega_-_32X" },
+            NoIntroDatName = "Sega - 32X",
+            OpenVgdbSystemNames = new[] { "Sega 32X", "32X" },
+            AccentColor = "#FBC02D",
+            IconGlyph = "32X",
+            Extensions = new[] { ".32x" },
+            Hints = new[] { "32x", "sega32x", "sega 32x" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "genesis"
+        },
+        new ConsoleSystem
+        {
+            Id = "saturn",
+            Name = "Sega Saturn",
+            ShortName = "Saturn",
+            Manufacturer = "Sega",
+            CoreName = "Beetle Saturn",
+            CoreDllName = "mednafen_saturn_libretro.dll",
+            CoreDownloadFile = "mednafen_saturn_libretro.dll.zip",
+            ThumbnailSystemName = "Sega - Saturn",
+            ThumbnailRepos = new[] { "Sega_-_Saturn" },
+            NoIntroDatName = "Sega - Saturn",
+            OpenVgdbSystemNames = new[] { "Sega Saturn", "Saturn" },
+            AccentColor = "#1565C0",
+            IconGlyph = "SAT",
+            Extensions = new[] { ".cue", ".ccd", ".chd", ".m3u" },
+            RequiredBios = new[] { "mpr-17933.bin" },
+            Hints = new[] { "saturn", "segasaturn", "sega saturn" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.65,
+            ControllerStyle = "genesis"
+        },
+        new ConsoleSystem
+        {
+            Id = "atari5200",
+            Name = "Atari 5200",
+            ShortName = "5200",
+            Manufacturer = "Atari",
+            CoreName = "a5200",
+            CoreDllName = "a5200_libretro.dll",
+            CoreDownloadFile = "a5200_libretro.dll.zip",
+            ThumbnailSystemName = "Atari - 5200",
+            ThumbnailRepos = new[] { "Atari_-_5200" },
+            NoIntroDatName = "Atari - 5200",
+            OpenVgdbSystemNames = new[] { "Atari 5200", "5200" },
+            AccentColor = "#D84315",
+            IconGlyph = "5200",
+            Extensions = new[] { ".a52", ".bin" },
+            RequiredBios = new[] { "5200.rom" },
+            Hints = new[] { "atari5200", "atari 5200", "5200" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.73,
+            ControllerStyle = "atari",
+            AvailableCores = new()
+            {
+                new EmulatorCoreInfo
+                {
+                    Id = "a5200",
+                    Name = "a5200",
+                    Description = "Predefinito • dedicato Atari 5200",
+                    DllName = "a5200_libretro.dll",
+                    DownloadFile = "a5200_libretro.dll.zip"
+                },
+                new EmulatorCoreInfo
+                {
+                    Id = "atari800",
+                    Name = "Atari800",
+                    Description = "Alternativo • compatibile 5200 & Atari 8-bit",
+                    DllName = "atari800_libretro.dll",
+                    DownloadFile = "atari800_libretro.dll.zip"
+                }
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "atari7800",
+            Name = "Atari 7800",
+            ShortName = "7800",
+            Manufacturer = "Atari",
+            CoreName = "ProSystem",
+            CoreDllName = "prosystem_libretro.dll",
+            CoreDownloadFile = "prosystem_libretro.dll.zip",
+            ThumbnailSystemName = "Atari - 7800",
+            ThumbnailRepos = new[] { "Atari_-_7800" },
+            NoIntroDatName = "Atari - 7800",
+            OpenVgdbSystemNames = new[] { "Atari 7800", "7800" },
+            AccentColor = "#C62828",
+            IconGlyph = "7800",
+            Extensions = new[] { ".a78" },
+            Hints = new[] { "atari7800", "atari 7800", "7800" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.73,
+            ControllerStyle = "atari"
+        },
+        new ConsoleSystem
+        {
+            Id = "lynx",
+            Name = "Atari Lynx",
+            ShortName = "Lynx",
+            Manufacturer = "Atari",
+            CoreName = "Beetle Lynx",
+            CoreDllName = "mednafen_lynx_libretro.dll",
+            CoreDownloadFile = "mednafen_lynx_libretro.dll.zip",
+            ThumbnailSystemName = "Atari - Lynx",
+            ThumbnailRepos = new[] { "Atari_-_Lynx" },
+            NoIntroDatName = "Atari - Lynx",
+            OpenVgdbSystemNames = new[] { "Atari Lynx", "Lynx" },
+            AccentColor = "#EF6C00",
+            IconGlyph = "LYNX",
+            Extensions = new[] { ".lnx" },
+            RequiredBios = new[] { "lynxboot.img" },
+            Hints = new[] { "lynx", "atarilynx", "atari lynx" },
+            AspectRatio = 160.0 / 102.0,
+            BoxAspectRatio = 0.78,
+            ControllerStyle = "nes",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid,
+            AvailableCores = new()
+            {
+                new EmulatorCoreInfo
+                {
+                    Id = "mednafen_lynx",
+                    Name = "Beetle Lynx",
+                    Description = "Predefinito • accurato",
+                    DllName = "mednafen_lynx_libretro.dll",
+                    DownloadFile = "mednafen_lynx_libretro.dll.zip"
+                },
+                new EmulatorCoreInfo
+                {
+                    Id = "handy",
+                    Name = "Handy",
+                    Description = "Alternativo • leggero",
+                    DllName = "handy_libretro.dll",
+                    DownloadFile = "handy_libretro.dll.zip"
+                }
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "pce",
+            Name = "TurboGrafx-16 / PC Engine",
+            ShortName = "PCE",
+            Manufacturer = "NEC",
+            CoreName = "Beetle PCE",
+            CoreDllName = "mednafen_pce_libretro.dll",
+            CoreDownloadFile = "mednafen_pce_libretro.dll.zip",
+            ThumbnailSystemName = "NEC - PC Engine - TurboGrafx 16",
+            ThumbnailRepos = new[] { "NEC_-_PC_Engine_-_TurboGrafx_16", "NEC_-_PC_Engine_SuperGrafx" },
+            NoIntroDatName = "NEC - PC Engine - TurboGrafx 16",
+            OpenVgdbSystemNames = new[] { "TurboGrafx-16", "PC Engine", "SuperGrafx", "PCE" },
+            AccentColor = "#FF7043",
+            IconGlyph = "PCE",
+            Extensions = new[] { ".pce", ".sgx" },
+            Hints = new[] { "pce", "pcengine", "turbografx", "tg16", "supergrafx" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 1.0,
+            ControllerStyle = "nes",
+            AvailableCores = new()
+            {
+                new EmulatorCoreInfo
+                {
+                    Id = "mednafen_pce",
+                    Name = "Beetle PCE",
+                    Description = "Predefinito • alta precisione PC Engine / SuperGrafx",
+                    DllName = "mednafen_pce_libretro.dll",
+                    DownloadFile = "mednafen_pce_libretro.dll.zip"
+                },
+                new EmulatorCoreInfo
+                {
+                    Id = "mednafen_pce_fast",
+                    Name = "Beetle PCE Fast",
+                    Description = "Alternativo • più veloce",
+                    DllName = "mednafen_pce_fast_libretro.dll",
+                    DownloadFile = "mednafen_pce_fast_libretro.dll.zip"
+                },
+                new EmulatorCoreInfo
+                {
+                    Id = "mednafen_supergrafx",
+                    Name = "Beetle SuperGrafx",
+                    Description = "Dedicato SuperGrafx (.sgx)",
+                    DllName = "mednafen_supergrafx_libretro.dll",
+                    DownloadFile = "mednafen_supergrafx_libretro.dll.zip"
+                }
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "pcecd",
+            Name = "TurboGrafx-CD / PC Engine CD",
+            ShortName = "PCE-CD",
+            Manufacturer = "NEC",
+            CoreName = "Beetle PCE",
+            CoreDllName = "mednafen_pce_libretro.dll",
+            CoreDownloadFile = "mednafen_pce_libretro.dll.zip",
+            ThumbnailSystemName = "NEC - PC Engine CD - TurboGrafx-CD",
+            ThumbnailRepos = new[] { "NEC_-_PC_Engine_CD_-_TurboGrafx-CD" },
+            NoIntroDatName = "NEC - PC Engine CD - TurboGrafx-CD",
+            OpenVgdbSystemNames = new[] { "TurboGrafx-CD", "PC Engine CD", "PCECD" },
+            AccentColor = "#FF5722",
+            IconGlyph = "PCE-CD",
+            Extensions = new[] { ".cue", ".ccd", ".chd", ".m3u" },
+            RequiredBios = new[] { "syscard3.pce" },
+            Hints = new[] { "pcecd", "pcenginecd", "pc engine cd", "turbografx-cd", "turbografx cd", "tgcd" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 1.0,
+            ControllerStyle = "nes",
+            AvailableCores = new()
+            {
+                new EmulatorCoreInfo
+                {
+                    Id = "mednafen_pce",
+                    Name = "Beetle PCE",
+                    Description = "Predefinito • alta precisione PC Engine CD",
+                    DllName = "mednafen_pce_libretro.dll",
+                    DownloadFile = "mednafen_pce_libretro.dll.zip"
+                },
+                new EmulatorCoreInfo
+                {
+                    Id = "mednafen_pce_fast",
+                    Name = "Beetle PCE Fast",
+                    Description = "Alternativo • più veloce",
+                    DllName = "mednafen_pce_fast_libretro.dll",
+                    DownloadFile = "mednafen_pce_fast_libretro.dll.zip"
+                }
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "pcfx",
+            Name = "NEC PC-FX",
+            ShortName = "PC-FX",
+            Manufacturer = "NEC",
+            CoreName = "Beetle PC-FX",
+            CoreDllName = "mednafen_pcfx_libretro.dll",
+            CoreDownloadFile = "mednafen_pcfx_libretro.dll.zip",
+            ThumbnailSystemName = "NEC - PC-FX",
+            ThumbnailRepos = new[] { "NEC_-_PC-FX" },
+            NoIntroDatName = "NEC - PC-FX",
+            OpenVgdbSystemNames = new[] { "PC-FX", "PCFX" },
+            AccentColor = "#5E35B1",
+            IconGlyph = "PCFX",
+            Extensions = new[] { ".cue", ".ccd", ".chd", ".m3u" },
+            RequiredBios = new[] { "pcfx.rom" },
+            Hints = new[] { "pcfx", "pc-fx", "necpcfx" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "snes"
+        },
+        new ConsoleSystem
+        {
+            Id = "ngp",
+            Name = "NeoGeo Pocket",
+            ShortName = "NGP",
+            Manufacturer = "SNK",
+            CoreName = "Beetle NeoPop",
+            CoreDllName = "mednafen_ngp_libretro.dll",
+            CoreDownloadFile = "mednafen_ngp_libretro.dll.zip",
+            ThumbnailSystemName = "SNK - Neo Geo Pocket Color",
+            ThumbnailRepos = new[] { "SNK_-_Neo_Geo_Pocket_Color", "SNK_-_Neo_Geo_Pocket" },
+            NoIntroDatName = "SNK - Neo Geo Pocket Color",
+            OpenVgdbSystemNames = new[] { "Neo Geo Pocket Color", "Neo Geo Pocket", "NGPC", "NGP" },
+            AccentColor = "#0288D1",
+            IconGlyph = "NGP",
+            Extensions = new[] { ".ngp", ".ngc" },
+            Hints = new[] { "ngp", "ngpc", "neogeopocket", "neo geo pocket" },
+            AspectRatio = 160.0 / 152.0,
+            BoxAspectRatio = 0.85,
+            ControllerStyle = "gb",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid
+        },
+        new ConsoleSystem
+        {
+            Id = "wonderswan",
+            Name = "WonderSwan",
+            ShortName = "WS",
+            Manufacturer = "Bandai",
+            CoreName = "Beetle Cygne",
+            CoreDllName = "mednafen_wswan_libretro.dll",
+            CoreDownloadFile = "mednafen_wswan_libretro.dll.zip",
+            ThumbnailSystemName = "Bandai - WonderSwan Color",
+            ThumbnailRepos = new[] { "Bandai_-_WonderSwan_Color", "Bandai_-_WonderSwan" },
+            NoIntroDatName = "Bandai - WonderSwan Color",
+            OpenVgdbSystemNames = new[] { "WonderSwan Color", "WonderSwan", "WSC", "WS" },
+            AccentColor = "#00897B",
+            IconGlyph = "WS",
+            Extensions = new[] { ".ws", ".wsc" },
+            Hints = new[] { "wonderswan", "wsc", "ws", "bandaiwonderswan" },
+            AspectRatio = 224.0 / 144.0,
+            BoxAspectRatio = 0.80,
+            ControllerStyle = "gba",
+            DefaultVideoFilter = VideoFilterMode.LcdGrid
+        },
+        new ConsoleSystem
+        {
+            Id = "odyssey2",
+            Name = "Odyssey² / Videopac+",
+            ShortName = "Odyssey²",
+            Manufacturer = "Magnavox",
+            CoreName = "O2EM",
+            CoreDllName = "o2em_libretro.dll",
+            CoreDownloadFile = "o2em_libretro.dll.zip",
+            ThumbnailSystemName = "Magnavox - Odyssey2",
+            ThumbnailRepos = new[] { "Magnavox_-_Odyssey2" },
+            NoIntroDatName = "Magnavox - Odyssey2",
+            OpenVgdbSystemNames = new[] { "Odyssey 2", "Odyssey2", "Videopac" },
+            AccentColor = "#8E24AA",
+            IconGlyph = "O2",
+            Extensions = new[] { ".o2", ".bin" },
+            RequiredBios = new[] { "o2rom.bin" },
+            Hints = new[] { "odyssey2", "odyssey", "videopac", "o2em" },
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "atari"
         }
     };
 

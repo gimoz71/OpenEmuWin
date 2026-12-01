@@ -1559,7 +1559,7 @@ public partial class MainWindow : Window
         {
             Title = "Importa ROM in OpenEmuWin",
             Multiselect = true,
-            Filter = "Tutte le ROM supportate|*.nes;*.sfc;*.smc;*.gba;*.gb;*.gbc;*.md;*.gen;*.smd;*.sms;*.gg;*.nds;*.cue;*.chd;*.pbp;*.m3u;*.img;*.ccd;*.a26;*.int;*.col;*.cv;*.vec;*.gam;*.z64;*.n64;*.v64;*.iso;*.cso;*.zip;*.7z|Tutti i file|*.*"
+            Filter = "Tutte le ROM supportate|*.nes;*.fds;*.sfc;*.smc;*.gba;*.gb;*.gbc;*.md;*.gen;*.smd;*.sg;*.32x;*.sms;*.gg;*.nds;*.gcm;*.rvz;*.gcz;*.ciso;*.vb;*.vboy;*.cue;*.chd;*.pbp;*.m3u;*.img;*.ccd;*.a26;*.a52;*.a78;*.lnx;*.int;*.col;*.cv;*.vec;*.gam;*.o2;*.pce;*.sgx;*.ngp;*.ngc;*.ws;*.wsc;*.z64;*.n64;*.v64;*.iso;*.cso;*.zip;*.7z|Tutti i file|*.*"
         };
 
         if (dlg.ShowDialog() == true)

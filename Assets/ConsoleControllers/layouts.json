@@ -1193,5 +1193,1228 @@
                                     "HasHotspot":  true
                                 }
                             ]
-            }
+            },
+    "atari5200":  {
+                      "Width":  500,
+                      "Height":  500,
+                      "Buttons":  [
+                                      {
+                                          "Button":  "Up",
+                                          "Label":  "Su (Joystick)",
+                                          "X":  250,
+                                          "Y":  178,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Down",
+                                          "Label":  "Giù (Joystick)",
+                                          "X":  250,
+                                          "Y":  234,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "A",
+                                          "Label":  "Fire 1",
+                                          "X":  180,
+                                          "Y":  150,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "B",
+                                          "Label":  "Fire 2",
+                                          "X":  320,
+                                          "Y":  150,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Left",
+                                          "Label":  "Sinistra",
+                                          "X":  222,
+                                          "Y":  206,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Right",
+                                          "Label":  "Destra",
+                                          "X":  278,
+                                          "Y":  206,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Start",
+                                          "Label":  "Start",
+                                          "X":  210,
+                                          "Y":  130,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Select",
+                                          "Label":  "Pause",
+                                          "X":  250,
+                                          "Y":  130,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "X",
+                                          "Label":  "Reset",
+                                          "X":  290,
+                                          "Y":  130,
+                                          "HasHotspot":  true
+                                      }
+                                  ]
+                  },
+    "atari7800":  {
+                      "Width":  500,
+                      "Height":  500,
+                      "Buttons":  [
+                                      {
+                                          "Button":  "Up",
+                                          "Label":  "Su",
+                                          "X":  244,
+                                          "Y":  216,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Down",
+                                          "Label":  "Giù",
+                                          "X":  244,
+                                          "Y":  261,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "A",
+                                          "Label":  "Fire 1",
+                                          "X":  182,
+                                          "Y":  173,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "B",
+                                          "Label":  "Fire 2",
+                                          "X":  300,
+                                          "Y":  173,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Left",
+                                          "Label":  "Sinistra",
+                                          "X":  222,
+                                          "Y":  239,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Right",
+                                          "Label":  "Destra",
+                                          "X":  264,
+                                          "Y":  239,
+                                          "HasHotspot":  true
+                                      },
+                                      {
+                                          "Button":  "Select",
+                                          "Label":  "Select",
+                                          "X":  0,
+                                          "Y":  500,
+                                          "HasHotspot":  false
+                                      },
+                                      {
+                                          "Button":  "Start",
+                                          "Label":  "Pause",
+                                          "X":  0,
+                                          "Y":  500,
+                                          "HasHotspot":  false
+                                      },
+                                      {
+                                          "Button":  "X",
+                                          "Label":  "Reset",
+                                          "X":  0,
+                                          "Y":  500,
+                                          "HasHotspot":  false
+                                      }
+                                  ]
+                  },
+    "lynx":  {
+                 "Width":  500,
+                 "Height":  500,
+                 "Buttons":  [
+                                 {
+                                     "Button":  "Up",
+                                     "Label":  "Su (D-Pad)",
+                                     "X":  71,
+                                     "Y":  247,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Down",
+                                     "Label":  "Giù (D-Pad)",
+                                     "X":  71,
+                                     "Y":  291,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Left",
+                                     "Label":  "Sinistra",
+                                     "X":  50,
+                                     "Y":  272,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Right",
+                                     "Label":  "Destra",
+                                     "X":  93,
+                                     "Y":  272,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "B",
+                                     "Label":  "B",
+                                     "X":  394,
+                                     "Y":  200,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "A",
+                                     "Label":  "A",
+                                     "X":  433,
+                                     "Y":  190,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "L",
+                                     "Label":  "Option 1",
+                                     "X":  363,
+                                     "Y":  235,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "R",
+                                     "Label":  "Option 2",
+                                     "X":  362,
+                                     "Y":  310,
+                                     "HasHotspot":  true
+                                 }
+                             ]
+             },
+    "fds":  {
+                "Width":  500,
+                "Height":  500,
+                "Buttons":  [
+                                {
+                                    "Button":  "Up",
+                                    "Label":  "Su (D-Pad)",
+                                    "X":  109,
+                                    "Y":  275,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Down",
+                                    "Label":  "Giù (D-Pad)",
+                                    "X":  109,
+                                    "Y":  322,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Left",
+                                    "Label":  "Sinistra",
+                                    "X":  86,
+                                    "Y":  299,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Right",
+                                    "Label":  "Destra",
+                                    "X":  133,
+                                    "Y":  299,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Start",
+                                    "Label":  "Start",
+                                    "X":  259,
+                                    "Y":  320,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Select",
+                                    "Label":  "Select",
+                                    "X":  210,
+                                    "Y":  320,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "A",
+                                    "Label":  "A",
+                                    "X":  399,
+                                    "Y":  317,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "B",
+                                    "Label":  "B",
+                                    "X":  341,
+                                    "Y":  317,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "L",
+                                    "Label":  "Cambia lato disco",
+                                    "X":  341,
+                                    "Y":  317,
+                                    "HasHotspot":  true
+                                }
+                            ]
+            },
+    "ngp":  {
+                "Width":  500,
+                "Height":  500,
+                "Buttons":  [
+                                {
+                                    "Button":  "Up",
+                                    "Label":  "Su (Stick)",
+                                    "X":  100,
+                                    "Y":  240,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Down",
+                                    "Label":  "Giù (Stick)",
+                                    "X":  100,
+                                    "Y":  260,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Left",
+                                    "Label":  "Sinistra",
+                                    "X":  90,
+                                    "Y":  250,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Right",
+                                    "Label":  "Destra",
+                                    "X":  110,
+                                    "Y":  250,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "A",
+                                    "Label":  "A",
+                                    "X":  378,
+                                    "Y":  250,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "B",
+                                    "Label":  "B",
+                                    "X":  418,
+                                    "Y":  216,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Start",
+                                    "Label":  "Option",
+                                    "X":  418,
+                                    "Y":  165,
+                                    "HasHotspot":  true
+                                }
+                            ]
+            },
+    "gc":  {
+               "Width":  500,
+               "Height":  500,
+               "Buttons":  [
+                               {
+                                   "Button":  "Up",
+                                   "Label":  "Su (D-Pad)",
+                                   "X":  182,
+                                   "Y":  265,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "Down",
+                                   "Label":  "Giù (D-Pad)",
+                                   "X":  182,
+                                   "Y":  310,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "Left",
+                                   "Label":  "Sinistra",
+                                   "X":  160,
+                                   "Y":  288,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "Right",
+                                   "Label":  "Destra",
+                                   "X":  205,
+                                   "Y":  288,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "A",
+                                   "Label":  "A",
+                                   "X":  387,
+                                   "Y":  186,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "B",
+                                   "Label":  "B",
+                                   "X":  338,
+                                   "Y":  213,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "X",
+                                   "Label":  "X",
+                                   "X":  436,
+                                   "Y":  176,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "Y",
+                                   "Label":  "Y",
+                                   "X":  380,
+                                   "Y":  138,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "L",
+                                   "Label":  "L",
+                                   "X":  95,
+                                   "Y":  100,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "R",
+                                   "Label":  "R",
+                                   "X":  400,
+                                   "Y":  100,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "R2",
+                                   "Label":  "Z",
+                                   "X":  430,
+                                   "Y":  110,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "Start",
+                                   "Label":  "Start",
+                                   "X":  250,
+                                   "Y":  194,
+                                   "HasHotspot":  true
+                               }
+                           ]
+           },
+    "odyssey2":  {
+                     "Width":  500,
+                     "Height":  500,
+                     "Buttons":  [
+                                     {
+                                         "Button":  "Up",
+                                         "Label":  "Su (Joystick)",
+                                         "X":  249,
+                                         "Y":  245,
+                                         "HasHotspot":  true
+                                     },
+                                     {
+                                         "Button":  "Down",
+                                         "Label":  "Giù (Joystick)",
+                                         "X":  249,
+                                         "Y":  285,
+                                         "HasHotspot":  true
+                                     },
+                                     {
+                                         "Button":  "A",
+                                         "Label":  "Action",
+                                         "X":  198,
+                                         "Y":  185,
+                                         "HasHotspot":  true
+                                     },
+                                     {
+                                         "Button":  "Left",
+                                         "Label":  "Sinistra",
+                                         "X":  230,
+                                         "Y":  265,
+                                         "HasHotspot":  true
+                                     },
+                                     {
+                                         "Button":  "Right",
+                                         "Label":  "Destra",
+                                         "X":  270,
+                                         "Y":  265,
+                                         "HasHotspot":  true
+                                     }
+                                 ]
+                 },
+    "pcfx":  {
+                 "Width":  500,
+                 "Height":  500,
+                 "Buttons":  [
+                                 {
+                                     "Button":  "Up",
+                                     "Label":  "Su (D-Pad)",
+                                     "X":  98,
+                                     "Y":  232,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Down",
+                                     "Label":  "Giù (D-Pad)",
+                                     "X":  98,
+                                     "Y":  294,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Left",
+                                     "Label":  "Sinistra",
+                                     "X":  66,
+                                     "Y":  262,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Right",
+                                     "Label":  "Destra",
+                                     "X":  130,
+                                     "Y":  262,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Start",
+                                     "Label":  "Run",
+                                     "X":  268,
+                                     "Y":  306,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Select",
+                                     "Label":  "Select",
+                                     "X":  228,
+                                     "Y":  306,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "B",
+                                     "Label":  "Pulsante I",
+                                     "X":  450,
+                                     "Y":  262,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "A",
+                                     "Label":  "Pulsante II",
+                                     "X":  406,
+                                     "Y":  274,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "Y",
+                                     "Label":  "Pulsante III",
+                                     "X":  368,
+                                     "Y":  296,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "X",
+                                     "Label":  "Pulsante IV",
+                                     "X":  350,
+                                     "Y":  250,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "L",
+                                     "Label":  "Pulsante V",
+                                     "X":  390,
+                                     "Y":  232,
+                                     "HasHotspot":  true
+                                 },
+                                 {
+                                     "Button":  "R",
+                                     "Label":  "Pulsante VI",
+                                     "X":  432,
+                                     "Y":  220,
+                                     "HasHotspot":  true
+                                 }
+                             ]
+             },
+    "sg1000":  {
+                   "Width":  500,
+                   "Height":  500,
+                   "Buttons":  [
+                                   {
+                                       "Button":  "Up",
+                                       "Label":  "Su",
+                                       "X":  248,
+                                       "Y":  210,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Down",
+                                       "Label":  "Giù",
+                                       "X":  248,
+                                       "Y":  260,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Left",
+                                       "Label":  "Sinistra",
+                                       "X":  220,
+                                       "Y":  238,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Right",
+                                       "Label":  "Destra",
+                                       "X":  278,
+                                       "Y":  238,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "B",
+                                       "Label":  "Pulsante 1",
+                                       "X":  180,
+                                       "Y":  120,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "A",
+                                       "Label":  "Pulsante 2",
+                                       "X":  320,
+                                       "Y":  120,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Start",
+                                       "Label":  "Pause",
+                                       "X":  0,
+                                       "Y":  500,
+                                       "HasHotspot":  false
+                                   }
+                               ]
+               },
+    "sega32x":  {
+                    "Width":  500,
+                    "Height":  500,
+                    "Buttons":  [
+                                    {
+                                        "Button":  "Up",
+                                        "Label":  "Su (D-Pad)",
+                                        "X":  140,
+                                        "Y":  235,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "Down",
+                                        "Label":  "Giù (D-Pad)",
+                                        "X":  140,
+                                        "Y":  285,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "Left",
+                                        "Label":  "Sinistra",
+                                        "X":  111,
+                                        "Y":  261,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "Right",
+                                        "Label":  "Destra",
+                                        "X":  168,
+                                        "Y":  261,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "Start",
+                                        "Label":  "Start",
+                                        "X":  241,
+                                        "Y":  260,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "Select",
+                                        "Label":  "Mode",
+                                        "X":  0,
+                                        "Y":  500,
+                                        "HasHotspot":  false
+                                    },
+                                    {
+                                        "Button":  "Y",
+                                        "Label":  "A",
+                                        "X":  318,
+                                        "Y":  300,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "B",
+                                        "Label":  "B",
+                                        "X":  362,
+                                        "Y":  281,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "A",
+                                        "Label":  "C",
+                                        "X":  405,
+                                        "Y":  268,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "L",
+                                        "Label":  "X",
+                                        "X":  304,
+                                        "Y":  257,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "X",
+                                        "Label":  "Y",
+                                        "X":  340,
+                                        "Y":  240,
+                                        "HasHotspot":  true
+                                    },
+                                    {
+                                        "Button":  "R",
+                                        "Label":  "Z",
+                                        "X":  377,
+                                        "Y":  228,
+                                        "HasHotspot":  true
+                                    }
+                                ]
+                },
+    "segacd":  {
+                   "Width":  500,
+                   "Height":  500,
+                   "Buttons":  [
+                                   {
+                                       "Button":  "Up",
+                                       "Label":  "Su (D-Pad)",
+                                       "X":  140,
+                                       "Y":  235,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Down",
+                                       "Label":  "Giù (D-Pad)",
+                                       "X":  140,
+                                       "Y":  285,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Left",
+                                       "Label":  "Sinistra",
+                                       "X":  111,
+                                       "Y":  261,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Right",
+                                       "Label":  "Destra",
+                                       "X":  168,
+                                       "Y":  261,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Start",
+                                       "Label":  "Start",
+                                       "X":  241,
+                                       "Y":  260,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Select",
+                                       "Label":  "Mode",
+                                       "X":  0,
+                                       "Y":  500,
+                                       "HasHotspot":  false
+                                   },
+                                   {
+                                       "Button":  "Y",
+                                       "Label":  "A",
+                                       "X":  318,
+                                       "Y":  300,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "B",
+                                       "Label":  "B",
+                                       "X":  362,
+                                       "Y":  281,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "A",
+                                       "Label":  "C",
+                                       "X":  405,
+                                       "Y":  268,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "L",
+                                       "Label":  "X",
+                                       "X":  304,
+                                       "Y":  257,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "X",
+                                       "Label":  "Y",
+                                       "X":  340,
+                                       "Y":  240,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "R",
+                                       "Label":  "Z",
+                                       "X":  377,
+                                       "Y":  228,
+                                       "HasHotspot":  true
+                                   }
+                               ]
+               },
+    "saturn":  {
+                   "Width":  500,
+                   "Height":  500,
+                   "Buttons":  [
+                                   {
+                                       "Button":  "Up",
+                                       "Label":  "Su (D-Pad)",
+                                       "X":  140,
+                                       "Y":  240,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Down",
+                                       "Label":  "Giù (D-Pad)",
+                                       "X":  140,
+                                       "Y":  290,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Left",
+                                       "Label":  "Sinistra",
+                                       "X":  111,
+                                       "Y":  266,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Right",
+                                       "Label":  "Destra",
+                                       "X":  168,
+                                       "Y":  266,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Y",
+                                       "Label":  "A",
+                                       "X":  320,
+                                       "Y":  307,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "B",
+                                       "Label":  "B",
+                                       "X":  360,
+                                       "Y":  281,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "A",
+                                       "Label":  "C",
+                                       "X":  405,
+                                       "Y":  264,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "L",
+                                       "Label":  "X",
+                                       "X":  306,
+                                       "Y":  260,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "X",
+                                       "Label":  "Y",
+                                       "X":  340,
+                                       "Y":  237,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "R",
+                                       "Label":  "Z",
+                                       "X":  377,
+                                       "Y":  223,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "Start",
+                                       "Label":  "Start",
+                                       "X":  250,
+                                       "Y":  300,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "L2",
+                                       "Label":  "L",
+                                       "X":  130,
+                                       "Y":  160,
+                                       "HasHotspot":  true
+                                   },
+                                   {
+                                       "Button":  "R2",
+                                       "Label":  "R",
+                                       "X":  370,
+                                       "Y":  160,
+                                       "HasHotspot":  true
+                                   }
+                               ]
+               },
+    "pce":  {
+                "Width":  500,
+                "Height":  500,
+                "Buttons":  [
+                                {
+                                    "Button":  "Up",
+                                    "Label":  "Su (D-Pad)",
+                                    "X":  102,
+                                    "Y":  270,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Down",
+                                    "Label":  "Giù (D-Pad)",
+                                    "X":  102,
+                                    "Y":  310,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Left",
+                                    "Label":  "Sinistra",
+                                    "X":  80,
+                                    "Y":  290,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Right",
+                                    "Label":  "Destra",
+                                    "X":  130,
+                                    "Y":  290,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Start",
+                                    "Label":  "Run",
+                                    "X":  275,
+                                    "Y":  310,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Select",
+                                    "Label":  "Select",
+                                    "X":  225,
+                                    "Y":  310,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "B",
+                                    "Label":  "I",
+                                    "X":  407,
+                                    "Y":  310,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "A",
+                                    "Label":  "II",
+                                    "X":  357,
+                                    "Y":  310,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "Y",
+                                    "Label":  "III",
+                                    "X":  0,
+                                    "Y":  500,
+                                    "HasHotspot":  false
+                                },
+                                {
+                                    "Button":  "X",
+                                    "Label":  "IV",
+                                    "X":  0,
+                                    "Y":  500,
+                                    "HasHotspot":  false
+                                },
+                                {
+                                    "Button":  "L",
+                                    "Label":  "V",
+                                    "X":  0,
+                                    "Y":  500,
+                                    "HasHotspot":  false
+                                },
+                                {
+                                    "Button":  "R",
+                                    "Label":  "VI",
+                                    "X":  0,
+                                    "Y":  500,
+                                    "HasHotspot":  false
+                                }
+                            ]
+            },
+    "pcecd":  {
+                  "Width":  500,
+                  "Height":  500,
+                  "Buttons":  [
+                                  {
+                                      "Button":  "Up",
+                                      "Label":  "Su (D-Pad)",
+                                      "X":  102,
+                                      "Y":  270,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "Down",
+                                      "Label":  "Giù (D-Pad)",
+                                      "X":  102,
+                                      "Y":  310,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "Left",
+                                      "Label":  "Sinistra",
+                                      "X":  80,
+                                      "Y":  290,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "Right",
+                                      "Label":  "Destra",
+                                      "X":  130,
+                                      "Y":  290,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "Start",
+                                      "Label":  "Run",
+                                      "X":  275,
+                                      "Y":  310,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "Select",
+                                      "Label":  "Select",
+                                      "X":  225,
+                                      "Y":  310,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "B",
+                                      "Label":  "I",
+                                      "X":  407,
+                                      "Y":  310,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "A",
+                                      "Label":  "II",
+                                      "X":  357,
+                                      "Y":  310,
+                                      "HasHotspot":  true
+                                  },
+                                  {
+                                      "Button":  "Y",
+                                      "Label":  "III",
+                                      "X":  0,
+                                      "Y":  500,
+                                      "HasHotspot":  false
+                                  },
+                                  {
+                                      "Button":  "X",
+                                      "Label":  "IV",
+                                      "X":  0,
+                                      "Y":  500,
+                                      "HasHotspot":  false
+                                  },
+                                  {
+                                      "Button":  "L",
+                                      "Label":  "V",
+                                      "X":  0,
+                                      "Y":  500,
+                                      "HasHotspot":  false
+                                  },
+                                  {
+                                      "Button":  "R",
+                                      "Label":  "VI",
+                                      "X":  0,
+                                      "Y":  500,
+                                      "HasHotspot":  false
+                                  }
+                              ]
+              },
+    "virtualboy":  {
+                       "Width":  500,
+                       "Height":  500,
+                       "Buttons":  [
+                                       {
+                                           "Button":  "Up",
+                                           "Label":  "Su (D-Pad Sx)",
+                                           "X":  115,
+                                           "Y":  138,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Down",
+                                           "Label":  "Giù (D-Pad Sx)",
+                                           "X":  115,
+                                           "Y":  180,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Left",
+                                           "Label":  "Sinistra (Sx)",
+                                           "X":  94,
+                                           "Y":  159,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Right",
+                                           "Label":  "Destra (Sx)",
+                                           "X":  136,
+                                           "Y":  159,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "L",
+                                           "Label":  "L",
+                                           "X":  115,
+                                           "Y":  109,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "R",
+                                           "Label":  "R",
+                                           "X":  385,
+                                           "Y":  109,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "A",
+                                           "Label":  "A",
+                                           "X":  333,
+                                           "Y":  183,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "B",
+                                           "Label":  "B",
+                                           "X":  301,
+                                           "Y":  197,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Start",
+                                           "Label":  "Start",
+                                           "X":  198,
+                                           "Y":  197,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Select",
+                                           "Label":  "Select",
+                                           "X":  166,
+                                           "Y":  183,
+                                           "HasHotspot":  true
+                                       }
+                                   ]
+                   },
+    "wonderswan":  {
+                       "Width":  500,
+                       "Height":  500,
+                       "Buttons":  [
+                                       {
+                                           "Button":  "Up",
+                                           "Label":  "X1 (Su)",
+                                           "X":  72,
+                                           "Y":  308,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Down",
+                                           "Label":  "X3 (Giù)",
+                                           "X":  72,
+                                           "Y":  356,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Left",
+                                           "Label":  "X4 (Sinistra)",
+                                           "X":  48,
+                                           "Y":  332,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Right",
+                                           "Label":  "X2 (Destra)",
+                                           "X":  98,
+                                           "Y":  332,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Y",
+                                           "Label":  "Y1",
+                                           "X":  72,
+                                           "Y":  180,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "X",
+                                           "Label":  "Y3",
+                                           "X":  72,
+                                           "Y":  230,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "R",
+                                           "Label":  "Y4",
+                                           "X":  48,
+                                           "Y":  205,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "L",
+                                           "Label":  "Y2",
+                                           "X":  98,
+                                           "Y":  205,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "A",
+                                           "Label":  "A",
+                                           "X":  458,
+                                           "Y":  330,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "B",
+                                           "Label":  "B",
+                                           "X":  433,
+                                           "Y":  356,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Start",
+                                           "Label":  "Start",
+                                           "X":  218,
+                                           "Y":  381,
+                                           "HasHotspot":  true
+                                       },
+                                       {
+                                           "Button":  "Select",
+                                           "Label":  "Sound",
+                                           "X":  177,
+                                           "Y":  381,
+                                           "HasHotspot":  true
+                                       }
+                                   ]
+                   }
 }
