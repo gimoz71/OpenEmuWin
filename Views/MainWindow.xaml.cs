@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private bool _isScanning;
     private CancellationTokenSource? _scanCts;
     private WindowStyle _prevWindowStyle;
+    public bool IsGameRunning => GameCanvas.Visibility == Visibility.Visible;
     private WindowState _prevWindowState;
     private readonly Dictionary<string, (Border artBox, Grid artGrid, Border playOverlay, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
 

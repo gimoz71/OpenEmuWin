@@ -76,10 +76,7 @@ internal static class LibretroShimLoader
                 resStream.ReadExactly(dllBytes);
             }
 
-            string targetDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "OpenEmuWin",
-                "Cores");
+            string targetDir = Path.Combine(Path.GetTempPath(), "OpenEmuWin");
             Directory.CreateDirectory(targetDir);
             string dllPath = Path.Combine(targetDir, "LibretroShim.dll");
 

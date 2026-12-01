@@ -81,6 +81,22 @@ public partial class PreferencesWindow : Window
         AutoBoxArtCheck.IsChecked = App.Library.Settings.AutoFetchBoxArt;
         ScanOnStartupCheck.IsChecked = App.Library.Settings.ScanOnStartup;
         RefreshRomFoldersList();
+        RefreshLibraryLocationText();
+    }
+
+    private void RefreshLibraryLocationText()
+    {
+        if (LibraryLocationText == null) return;
+        var loc = App.Library.Location;
+        string modeLabel = loc.Mode switch
+        {
+            Services.StorageLocationMode.Portable => "Portable",
+            Services.StorageLocationMode.Custom => "Personalizzata",
+            _ => "Predefinita"
+        };
+        LibraryLocationText.Text = loc.Mode == Services.StorageLocationMode.Portable
+            ? $"Posizione libreria ({modeLabel}): {loc.DisplayPath}  ({loc.ResolvedPath})"
+            : $"Posizione libreria ({modeLabel}): {loc.ResolvedPath}";
     }
 
     private void RefreshRomFoldersList()
@@ -652,5 +668,18 @@ public partial class PreferencesWindow : Window
     private void OpenBiosFolder_Click(object sender, RoutedEventArgs e)
     {
         Process.Start(new ProcessStartInfo("explorer.exe", App.Library.SystemBiosDir) { UseShellExecute = true });
+    }
+
+    private void MoveLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new MoveLibraryWindow { Owner = this };
+        if (dlg.ShowDialog() == true && dlg.LibraryRelocated)
+        {
+            RefreshLibraryLocationText();
+            RefreshRomFoldersList();
+            PopulateCoresTab();
+            RefreshArcadeCoreCard();
+            SettingsUpdated?.Invoke();
+        }
     }
 }

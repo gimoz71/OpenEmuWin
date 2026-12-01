@@ -16,7 +16,7 @@ public class CoreManager
         Timeout = TimeSpan.FromMinutes(10)
     };
 
-    public string CoresDirectory { get; }
+    public string CoresDirectory { get; private set; }
 
     public CoreManager(string baseDataDir)
     {
@@ -26,6 +26,12 @@ public class CoreManager
         {
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("OpenEmuWin/1.0");
         }
+    }
+
+    public void RelocateTo(string baseDataDir)
+    {
+        CoresDirectory = Path.Combine(baseDataDir, "Cores");
+        Directory.CreateDirectory(CoresDirectory);
     }
 
     public string GetCoreDllPath(ConsoleSystem system) =>

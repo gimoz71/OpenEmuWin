@@ -27,15 +27,16 @@ public class LibraryData
 
 public class LibraryService
 {
-    public string BaseDataDir { get; }
-    public string RomsDir { get; }
-    public string SaveStatesDir { get; }
-    public string BatterySavesDir { get; }
-    public string ScreenshotsDir { get; }
-    public string SystemBiosDir { get; }
+    public string BaseDataDir { get; private set; } = "";
+    public string RomsDir { get; private set; } = "";
+    public string SaveStatesDir { get; private set; } = "";
+    public string BatterySavesDir { get; private set; } = "";
+    public string ScreenshotsDir { get; private set; } = "";
+    public string SystemBiosDir { get; private set; } = "";
+    public StorageLocationInfo Location { get; private set; } = null!;
 
-    private readonly string _libraryFile;
-    private readonly string _settingsFile;
+    private string _libraryFile = "";
+    private string _settingsFile = "";
     private readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
     public ObservableCollection<GameEntry> Games { get; } = new();
@@ -44,19 +45,24 @@ public class LibraryService
     public ObservableCollection<CollectionEntry> Collections { get; } = new();
     public AppSettings Settings { get; private set; } = new();
 
-    public BoxArtService BoxArt { get; }
+    public BoxArtService BoxArt { get; private set; } = null!;
     public event Action<GameEntry>? GameArtUpdated;
     public event Action<GameEntry>? GameMetadataUpdated;
 
     private Timer? _saveDebounceTimer;
     private readonly object _saveLock = new();
 
-    public LibraryService()
+    public LibraryService(StorageLocationInfo? locationOverride = null)
     {
-        BaseDataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "OpenEmuWin");
+        var loc = locationOverride ?? StorageLocationService.Resolve();
+        ApplyBaseDataDir(loc.ResolvedPath, loc);
+        Load();
+    }
 
+    private void ApplyBaseDataDir(string baseDataDir, StorageLocationInfo locationInfo)
+    {
+        Location = locationInfo;
+        BaseDataDir = StorageLocationService.NormalizeDirPath(baseDataDir);
         RomsDir = Path.Combine(BaseDataDir, "Game Library");
         SaveStatesDir = Path.Combine(BaseDataDir, "Save States");
         BatterySavesDir = Path.Combine(BaseDataDir, "Battery Saves");
@@ -72,10 +78,104 @@ public class LibraryService
 
         _libraryFile = Path.Combine(BaseDataDir, "library.json");
         _settingsFile = Path.Combine(BaseDataDir, "settings.json");
-
         BoxArt = new BoxArtService(BaseDataDir);
+    }
 
-        Load();
+    private string ToStoredPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "";
+        string full;
+        try { full = Path.GetFullPath(path); }
+        catch { return path; }
+
+        string baseNorm = StorageLocationService.NormalizeDirPath(BaseDataDir);
+        if (string.Equals(full, baseNorm, StringComparison.OrdinalIgnoreCase))
+            return ".";
+
+        string prefix = baseNorm.EndsWith(Path.DirectorySeparatorChar) ? baseNorm : baseNorm + Path.DirectorySeparatorChar;
+        if (full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return ".\\" + Path.GetRelativePath(baseNorm, full);
+
+        return path;
+    }
+
+    private string ResolveStoredPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "";
+        if (!Path.IsPathRooted(path))
+            return Path.GetFullPath(Path.Combine(BaseDataDir, path));
+        return path;
+    }
+
+    private static string RewritePathPrefix(string? path, string oldBaseDir, string newBaseDir)
+    {
+        if (string.IsNullOrEmpty(path)) return "";
+        string full;
+        try { full = Path.GetFullPath(path); }
+        catch { return path; }
+
+        string oldNorm = StorageLocationService.NormalizeDirPath(oldBaseDir);
+        string newNorm = StorageLocationService.NormalizeDirPath(newBaseDir);
+        if (string.Equals(full, oldNorm, StringComparison.OrdinalIgnoreCase))
+            return newNorm;
+
+        string prefix = oldNorm.EndsWith(Path.DirectorySeparatorChar) ? oldNorm : oldNorm + Path.DirectorySeparatorChar;
+        if (full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(newNorm, Path.GetRelativePath(oldNorm, full));
+
+        return path;
+    }
+
+    public async Task RelocateLibraryAsync(
+        StorageLocationMode targetMode,
+        string targetDir,
+        bool deleteOldFiles,
+        IProgress<MoveLibraryProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        Save();
+        string oldBaseDir = BaseDataDir;
+
+        await StorageLocationService.MoveLibraryDataAsync(oldBaseDir, targetDir, deleteOldFiles, progress, ct);
+        StorageLocationService.SaveLocationPointer(targetMode, targetDir);
+
+        var resolvedLoc = targetMode == StorageLocationMode.Portable
+            ? new StorageLocationInfo(StorageLocationMode.Portable, StorageLocationService.NormalizeDirPath(targetDir), $".\\{StorageLocationService.DefaultPortableRelativePath}")
+            : StorageLocationService.Resolve();
+
+        void ApplyInMemory()
+        {
+            ApplyBaseDataDir(targetDir, resolvedLoc);
+            foreach (var g in Games)
+            {
+                g.RomPath = RewritePathPrefix(g.RomPath, oldBaseDir, targetDir);
+                if (!string.IsNullOrEmpty(g.CoverArtPath))
+                    g.CoverArtPath = RewritePathPrefix(g.CoverArtPath, oldBaseDir, targetDir);
+                if (!string.IsNullOrEmpty(g.SourceArchive))
+                    g.SourceArchive = RewritePathPrefix(g.SourceArchive, oldBaseDir, targetDir);
+            }
+            foreach (var s in SaveStates)
+            {
+                s.StatePath = RewritePathPrefix(s.StatePath, oldBaseDir, targetDir);
+                if (!string.IsNullOrEmpty(s.ThumbnailPath))
+                    s.ThumbnailPath = RewritePathPrefix(s.ThumbnailPath, oldBaseDir, targetDir);
+            }
+            foreach (var sc in Screenshots)
+            {
+                sc.ImagePath = RewritePathPrefix(sc.ImagePath, oldBaseDir, targetDir);
+            }
+            Settings.RomFolders = Settings.RomFolders.Select(f => RewritePathPrefix(f, oldBaseDir, targetDir)).ToList();
+            Settings.RemovedRomPaths = Settings.RemovedRomPaths.Select(r => RewritePathPrefix(r, oldBaseDir, targetDir)).ToList();
+            App.Cores?.RelocateTo(BaseDataDir);
+        }
+
+        var disp = Application.Current?.Dispatcher;
+        if (disp != null && !disp.CheckAccess())
+            disp.Invoke(ApplyInMemory);
+        else
+            ApplyInMemory();
+
+        Save();
     }
 
     public void Load()
@@ -85,7 +185,12 @@ public class LibraryService
             try
             {
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile));
-                if (loaded != null) Settings = loaded;
+                if (loaded != null)
+                {
+                    loaded.RomFolders = loaded.RomFolders.Select(ResolveStoredPath).ToList();
+                    loaded.RemovedRomPaths = loaded.RemovedRomPaths.Select(ResolveStoredPath).ToList();
+                    Settings = loaded;
+                }
             }
             catch { }
         }
@@ -98,13 +203,32 @@ public class LibraryService
                 if (data != null)
                 {
                     Games.Clear();
-                    foreach (var g in data.Games.Where(g => !IsJunkFile(g.RomPath))) Games.Add(g);
+                    foreach (var g in data.Games)
+                    {
+                        g.RomPath = ResolveStoredPath(g.RomPath);
+                        if (IsJunkFile(g.RomPath)) continue;
+                        if (!string.IsNullOrEmpty(g.CoverArtPath))
+                            g.CoverArtPath = ResolveStoredPath(g.CoverArtPath);
+                        if (!string.IsNullOrEmpty(g.SourceArchive))
+                            g.SourceArchive = ResolveStoredPath(g.SourceArchive);
+                        Games.Add(g);
+                    }
 
                     SaveStates.Clear();
-                    foreach (var s in data.SaveStates) SaveStates.Add(s);
+                    foreach (var s in data.SaveStates)
+                    {
+                        s.StatePath = ResolveStoredPath(s.StatePath);
+                        if (!string.IsNullOrEmpty(s.ThumbnailPath))
+                            s.ThumbnailPath = ResolveStoredPath(s.ThumbnailPath);
+                        SaveStates.Add(s);
+                    }
 
                     Screenshots.Clear();
-                    foreach (var sc in data.Screenshots) Screenshots.Add(sc);
+                    foreach (var sc in data.Screenshots)
+                    {
+                        sc.ImagePath = ResolveStoredPath(sc.ImagePath);
+                        Screenshots.Add(sc);
+                    }
 
                     Collections.Clear();
                     foreach (var c in data.Collections) Collections.Add(c);
@@ -128,13 +252,61 @@ public class LibraryService
             _saveDebounceTimer?.Change(Timeout.Infinite, Timeout.Infinite);
             var data = new LibraryData
             {
-                Games = Games.ToList(),
-                SaveStates = SaveStates.ToList(),
-                Screenshots = Screenshots.ToList(),
+                Games = Games.Select(g => new GameEntry
+                {
+                    Id = g.Id,
+                    SystemId = g.SystemId,
+                    RomPath = ToStoredPath(g.RomPath),
+                    Crc32 = g.Crc32,
+                    SourceArchive = string.IsNullOrEmpty(g.SourceArchive) ? null : ToStoredPath(g.SourceArchive),
+                    CoverFetchAttempted = g.CoverFetchAttempted,
+                    CoverSource = g.CoverSource,
+                    HasCanonicalTitle = g.HasCanonicalTitle,
+                    DateAdded = g.DateAdded,
+                    CollectionIds = new List<string>(g.CollectionIds),
+                    Title = g.Title,
+                    CoverArtPath = string.IsNullOrEmpty(g.CoverArtPath) ? null : ToStoredPath(g.CoverArtPath),
+                    LastPlayed = g.LastPlayed,
+                    PlayCount = g.PlayCount,
+                    IsFavorite = g.IsFavorite
+                }).ToList(),
+                SaveStates = SaveStates.Select(s => new SaveStateEntry
+                {
+                    Id = s.Id,
+                    GameId = s.GameId,
+                    GameTitle = s.GameTitle,
+                    SystemId = s.SystemId,
+                    Name = s.Name,
+                    StatePath = ToStoredPath(s.StatePath),
+                    ThumbnailPath = string.IsNullOrEmpty(s.ThumbnailPath) ? null : ToStoredPath(s.ThumbnailPath),
+                    CreatedAt = s.CreatedAt
+                }).ToList(),
+                Screenshots = Screenshots.Select(sc => new ScreenshotEntry
+                {
+                    Id = sc.Id,
+                    GameId = sc.GameId,
+                    GameTitle = sc.GameTitle,
+                    SystemId = sc.SystemId,
+                    ImagePath = ToStoredPath(sc.ImagePath),
+                    CreatedAt = sc.CreatedAt
+                }).ToList(),
                 Collections = Collections.ToList()
             };
-            File.WriteAllText(_libraryFile, JsonSerializer.Serialize(data, _jsonOptions));
-            File.WriteAllText(_settingsFile, JsonSerializer.Serialize(Settings, _jsonOptions));
+
+            var origRomFolders = Settings.RomFolders;
+            var origRemoved = Settings.RemovedRomPaths;
+            try
+            {
+                Settings.RomFolders = origRomFolders.Select(ToStoredPath).ToList();
+                Settings.RemovedRomPaths = origRemoved.Select(ToStoredPath).ToList();
+                File.WriteAllText(_libraryFile, JsonSerializer.Serialize(data, _jsonOptions));
+                File.WriteAllText(_settingsFile, JsonSerializer.Serialize(Settings, _jsonOptions));
+            }
+            finally
+            {
+                Settings.RomFolders = origRomFolders;
+                Settings.RemovedRomPaths = origRemoved;
+            }
         }
     }
 

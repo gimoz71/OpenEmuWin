@@ -1,0 +1,124 @@
+<Window x:Class="OpenEmuWin.Views.MoveLibraryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Sposta Libreria — OpenEmu"
+        Icon="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico"
+        Width="580"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgWindowBrush}"
+        Closing="Window_Closing">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="Sposta posizione della Libreria OpenEmu" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Trasferisce ROM importate, copertine, core, BIOS, stati salvati, screenshot e impostazioni in una nuova cartella."
+                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <!-- 1. Current Location -->
+        <Border Grid.Row="1" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
+            <StackPanel>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Posizione attuale" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="#252932" CornerRadius="4" Padding="8,2">
+                        <TextBlock x:Name="CurrentModeBadge" Text="Predefinita" FontSize="11" FontWeight="SemiBold" Foreground="#4CC38A"/>
+                    </Border>
+                </Grid>
+                <TextBlock x:Name="CurrentPathText" Text="" FontSize="12.5" TextWrapping="Wrap"/>
+                <TextBlock x:Name="CurrentSizeText" Text="Calcolo dimensione libreria..." FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 2. Destination Flags -->
+        <Border Grid.Row="2" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="Nuova posizione di destinazione" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                <!-- Flag 1: Scegli cartella -->
+                <RadioButton x:Name="RadioChooseFolder" GroupName="MoveMode" IsChecked="True"
+                             Content="Scegli cartella (percorso personalizzato)"
+                             Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold"
+                             Checked="DestinationMode_Changed"/>
+                <Grid x:Name="ChooseFolderPanel" Margin="22,8,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="CustomFolderBox" Height="30" Padding="8,5"
+                             Background="#14161A" BorderBrush="#353945" BorderThickness="1"
+                             Foreground="{StaticResource TextPrimaryBrush}" FontSize="12" VerticalContentAlignment="Center"/>
+                    <Button x:Name="BrowseFolderBtn" Grid.Column="1" Content="Sfoglia..."
+                            Style="{StaticResource ToolbarButtonStyle}" Height="30" Margin="8,0,0,0" Padding="12,4"
+                            Click="BrowseFolder_Click"/>
+                </Grid>
+
+                <!-- Flag 2: Portable -->
+                <RadioButton x:Name="RadioPortable" GroupName="MoveMode"
+                             Content="Portable (cartella .\OpenEmuWin accanto all'eseguibile con path relativo)"
+                             Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold"
+                             Checked="DestinationMode_Changed"/>
+                <Border x:Name="PortablePreviewPanel" Margin="22,8,0,12" Background="#14161A" BorderBrush="#2A2E38" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                    <StackPanel>
+                        <TextBlock x:Name="PortableRelativeText" Text="Percorso relativo: .\OpenEmuWin  (portable.json accanto a OpenEmuWin.exe)"
+                                   FontSize="11.5" Foreground="#60A5FA" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="PortableResolvedText" Text="" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Rectangle Height="1" Fill="#292D36" Margin="0,2,0,10"/>
+
+                <CheckBox x:Name="DeleteSourceCheck" IsChecked="True"
+                          Content="Elimina i file dalla vecchia posizione dopo la verifica della copia"
+                          Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 3. Progress + Action Buttons -->
+        <StackPanel Grid.Row="3">
+            <Border x:Name="ProgressPanel" Visibility="Collapsed" Background="#16181D" BorderBrush="#2C313C" BorderThickness="1" CornerRadius="7" Padding="12" Margin="0,0,0,14">
+                <StackPanel>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="MovePhaseText" Text="Preparazione..." FontSize="12" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="MoveStatsText" Grid.Column="1" Text="0%" FontSize="11.5" Foreground="#60A5FA"/>
+                    </Grid>
+                    <TextBlock x:Name="MoveFileText" Text="" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" Margin="0,0,0,6"/>
+                    <ProgressBar x:Name="MoveProgressBar" Height="6" Minimum="0" Maximum="100" Value="0"
+                                 Foreground="{StaticResource AccentBlueBrush}" Background="#252830" BorderThickness="0"/>
+                </StackPanel>
+            </Border>
+
+            <DockPanel LastChildFill="False">
+                <Button x:Name="RestoreDefaultBtn" Content="Ripristina predefinita (AppData)"
+                        Style="{StaticResource ToolbarButtonStyle}" Padding="10,6"
+                        DockPanel.Dock="Left" Click="RestoreDefault_Click"
+                        ToolTip="Imposta come destinazione %LOCALAPPDATA%\OpenEmuWin"/>
+
+                <Button x:Name="StartMoveBtn" Content="Sposta libreria"
+                        Style="{StaticResource AccentButtonStyle}" Padding="16,7"
+                        DockPanel.Dock="Right" Click="StartMove_Click"/>
+                <Button x:Name="CancelBtn" Content="Annulla"
+                        Style="{StaticResource ToolbarButtonStyle}" Padding="14,6" Margin="0,0,8,0"
+                        DockPanel.Dock="Right" Click="Cancel_Click"/>
+            </DockPanel>
+        </StackPanel>
+    </Grid>
+</Window>
