@@ -1,7 +1,7 @@
 <Window x:Class="OpenEmuWin.Views.MoveLibraryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Sposta Libreria — OpenEmu"
+        Title="Sposta Libreria — OpenEmuWin"
         Icon="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico"
         Width="580"
         SizeToContent="Height"
@@ -19,7 +19,7 @@
 
         <!-- Header -->
         <StackPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock Text="Sposta posizione della Libreria OpenEmu" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Sposta posizione della Libreria OpenEmuWin" FontSize="16" FontWeight="SemiBold"/>
             <TextBlock Text="Trasferisce ROM importate, copertine, core, BIOS, stati salvati, screenshot e impostazioni in una nuova cartella."
                        FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
         </StackPanel>

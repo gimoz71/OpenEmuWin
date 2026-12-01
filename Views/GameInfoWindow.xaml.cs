@@ -53,7 +53,7 @@ public partial class GameInfoWindow : Window
         PrevGameBtn.IsEnabled = _games.Count > 1;
         NextGameBtn.IsEnabled = _games.Count > 1;
         HeaderTitleText.Text = $"{game.Title} — Informazioni gioco";
-        Title = $"{game.Title} — Informazioni gioco — OpenEmu";
+        Title = $"{game.Title} — Informazioni gioco — OpenEmuWin";
 
         var data = preloaded ?? App.Library?.GameInfo.GetCached(game);
         RenderImmediate(game, data);

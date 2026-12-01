@@ -29,7 +29,7 @@ public partial class GamePlayerWindow : Window
         var system = game != null ? ConsoleSystem.GetById(game.SystemId) : null;
         if (game != null && system != null)
         {
-            Title = $"{game.Title} — {system.ShortName} — OpenEmu";
+            Title = $"{game.Title} — {system.ShortName} — OpenEmuWin";
             ApplyInitialWindowSize(system);
         }
 
@@ -114,14 +114,14 @@ public partial class GamePlayerWindow : Window
         var system = game != null ? ConsoleSystem.GetById(game.SystemId) : null;
         if (game == null || system == null)
         {
-            MessageBox.Show(this, "Gioco non trovato nella libreria OpenEmu.", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, "Gioco non trovato nella libreria OpenEmuWin.", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Error);
             Close();
             return;
         }
 
         if (!File.Exists(game.RomPath))
         {
-            MessageBox.Show(this, $"File ROM non trovato:\n{game.RomPath}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, $"File ROM non trovato:\n{game.RomPath}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Warning);
             Close();
             return;
         }
@@ -165,7 +165,7 @@ public partial class GamePlayerWindow : Window
         catch (Exception ex)
         {
             LoadingOverlay.Visibility = Visibility.Collapsed;
-            MessageBox.Show(this, $"Impossibile scaricare il core {activeCore.Name}:\n{ex.Message}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, $"Impossibile scaricare il core {activeCore.Name}:\n{ex.Message}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Error);
             Close();
             return;
         }
@@ -190,7 +190,7 @@ public partial class GamePlayerWindow : Window
                 _initialSaveStatePath,
                 msg => LoadingSubText.Text = msg);
 
-            Title = $"{game.Title} — {system.ShortName} — OpenEmu";
+            Title = $"{game.Title} — {system.ShortName} — OpenEmuWin";
             GameCanvas.RestoreFocus();
         }
         catch (Exception ex)
@@ -199,7 +199,7 @@ public partial class GamePlayerWindow : Window
             string extraHint = system.Id == "arcade"
                 ? $"\n\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella delle ROM o in BIOS. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
                 : "";
-            MessageBox.Show(this, $"Errore durante l'avvio di {game.Title}:\n{ex.Message}{extraHint}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, $"Errore durante l'avvio di {game.Title}:\n{ex.Message}{extraHint}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Error);
             Close();
         }
         finally

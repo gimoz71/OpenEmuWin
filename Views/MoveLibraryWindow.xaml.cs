@@ -79,7 +79,7 @@ public partial class MoveLibraryWindow : Window
     {
         var dlg = new OpenFolderDialog
         {
-            Title = "Seleziona la nuova cartella per la libreria OpenEmu",
+            Title = "Seleziona la nuova cartella per la libreria OpenEmuWin",
             InitialDirectory = Directory.Exists(CustomFolderBox.Text) ? CustomFolderBox.Text : App.Library.BaseDataDir
         };
         if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
@@ -163,7 +163,7 @@ public partial class MoveLibraryWindow : Window
             : targetDir;
 
         var confirm = MessageBox.Show(this,
-            $"Spostare tutti i file della libreria OpenEmu in:\n\n{summary}\n\n" +
+            $"Spostare tutti i file della libreria OpenEmuWin in:\n\n{summary}\n\n" +
             (deleteSource
                 ? "I file nella vecchia posizione verranno eliminati solo dopo la verifica completa della copia."
                 : "I file originali verranno mantenuti nella vecchia posizione come backup."),

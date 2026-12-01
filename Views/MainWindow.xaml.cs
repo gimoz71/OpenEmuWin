@@ -536,7 +536,7 @@ public partial class MainWindow : Window
         {
             CloseGameInfoPanel();
             ShowEmptyState("Trascina qui le tue ROM",
-                "Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.\nOpenEmu scarica automaticamente copertine e core.");
+                "Supporta NES, SNES, GBA, GB/GBC, Sega Genesis, Master System, NDS, PS1, Atari 2600 e archivi .zip.\nOpenEmuWin scarica automaticamente copertine e core.");
             return;
         }
 
@@ -1221,14 +1221,14 @@ public partial class MainWindow : Window
 
         if (!File.Exists(game.RomPath))
         {
-            MessageBox.Show(this, $"File ROM non trovato:\n{game.RomPath}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, $"File ROM non trovato:\n{game.RomPath}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         string coreDll;
         if (system.UnsupportedReason != null)
         {
-            MessageBox.Show(this, system.UnsupportedReason, "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, system.UnsupportedReason, "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -1286,7 +1286,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             LoadingOverlay.Visibility = Visibility.Collapsed;
-            MessageBox.Show(this, $"Impossibile scaricare il core {activeCore.Name}:\n{ex.Message}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, $"Impossibile scaricare il core {activeCore.Name}:\n{ex.Message}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
         finally
@@ -1316,7 +1316,7 @@ public partial class MainWindow : Window
 
             LibraryShell.Visibility = Visibility.Collapsed;
             GameCanvas.Visibility = Visibility.Visible;
-            Title = $"{game.Title} — OpenEmu";
+            Title = $"{game.Title} — OpenEmuWin";
             GameCanvas.RestoreFocus();
         }
         catch (Exception ex)
@@ -1324,11 +1324,11 @@ public partial class MainWindow : Window
             GameCanvas.StopGame();
             GameCanvas.Visibility = Visibility.Collapsed;
             LibraryShell.Visibility = Visibility.Visible;
-            Title = "OpenEmu";
+            Title = "OpenEmuWin";
             string extraHint = system.Id == "arcade"
                 ? $"\n\nCore attivo: {usedCore.Name}.\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella delle ROM o in BIOS. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
                 : "";
-            MessageBox.Show(this, $"Errore durante l'avvio di {game.Title}:\n{ex.Message}{extraHint}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, $"Errore durante l'avvio di {game.Title}:\n{ex.Message}{extraHint}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
@@ -1411,7 +1411,7 @@ public partial class MainWindow : Window
         if (_isFullscreen) ToggleFullscreen();
         GameCanvas.Visibility = Visibility.Collapsed;
         LibraryShell.Visibility = Visibility.Visible;
-        Title = "OpenEmu";
+        Title = "OpenEmuWin";
         RefreshCurrentView();
     }
 
@@ -1437,7 +1437,7 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Importa ROM in OpenEmu",
+            Title = "Importa ROM in OpenEmuWin",
             Multiselect = true,
             Filter = "Tutte le ROM supportate|*.nes;*.sfc;*.smc;*.gba;*.gb;*.gbc;*.md;*.gen;*.smd;*.sms;*.gg;*.nds;*.cue;*.chd;*.pbp;*.m3u;*.img;*.ccd;*.a26;*.int;*.col;*.cv;*.vec;*.gam;*.z64;*.n64;*.v64;*.iso;*.cso;*.zip;*.7z|Tutti i file|*.*"
         };

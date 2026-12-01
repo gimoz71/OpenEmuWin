@@ -288,7 +288,7 @@ public class GameInfoService
                     {
                         Label = "Tuo Screenshot",
                         LocalPath = shot.ImagePath,
-                        Source = "OpenEmu"
+                        Source = "OpenEmuWin"
                     });
                 }
             }

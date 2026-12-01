@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:OpenEmuWin.Controls"
-        Title="Preferenze — OpenEmu"
+        Title="Preferenze — OpenEmuWin"
         Icon="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico"
         Width="740" Height="680"
         MinWidth="680" MinHeight="600"
@@ -119,7 +119,7 @@
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,14">
                     <TextBlock Text="Console visibili nella barra laterale" FontSize="14" FontWeight="SemiBold"/>
-                    <TextBlock Text="Attiva o nascondi le console come in OpenEmu per mantenere la libreria ordinata."
+                    <TextBlock Text="Attiva o nascondi le console in OpenEmuWin per mantenere la libreria ordinata."
                                FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
 
