@@ -1788,9 +1788,18 @@ public partial class MainWindow : Window
             GameInfoGenreBadge.Visibility = Visibility.Collapsed;
         }
 
-        GameInfoWikiBtn.Visibility = !string.IsNullOrWhiteSpace(data?.WikipediaUrl ?? data?.ReferenceUrl)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        string? externalUrl = data?.WikipediaUrl ?? data?.ReferenceUrl;
+        if (!string.IsNullOrWhiteSpace(externalUrl))
+        {
+            GameInfoWikiBtn.Visibility = Visibility.Visible;
+            GameInfoWikiBtn.ToolTip = Uri.TryCreate(externalUrl, UriKind.Absolute, out var uri)
+                ? $"Apri scheda web ({uri.Host})"
+                : "Apri scheda web / fonte online";
+        }
+        else
+        {
+            GameInfoWikiBtn.Visibility = Visibility.Collapsed;
+        }
 
         // Screenshots preview strip inside side panel
         var validShots = data?.Screenshots.Where(s => s.Exists).ToList() ?? new List<GameInfoScreenshot>();

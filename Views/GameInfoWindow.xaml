@@ -86,8 +86,9 @@
                                     Padding="18,8" FontSize="13" Click="Play_Click"/>
                             <Button x:Name="RefreshBtn" Content="↻  Aggiorna" Style="{StaticResource ToolbarButtonStyle}"
                                     Margin="10,0,0,0" Padding="14,8" Click="Refresh_Click"/>
-                            <Button x:Name="WikiBtn" Content="Wikipedia ↗" Style="{StaticResource ToolbarButtonStyle}"
-                                    Margin="10,0,0,0" Padding="14,8" Visibility="Collapsed" Click="OpenWiki_Click"/>
+                            <Button x:Name="WikiBtn" Content="Scheda web ↗" Style="{StaticResource ToolbarButtonStyle}"
+                                    Margin="10,0,0,0" Padding="14,8" ToolTip="Apri scheda web / fonte online"
+                                    Visibility="Collapsed" Click="OpenWiki_Click"/>
                         </StackPanel>
                     </StackPanel>
                 </Grid>

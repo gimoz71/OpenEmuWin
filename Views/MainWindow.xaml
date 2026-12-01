@@ -337,9 +337,9 @@
                                         <Button x:Name="GameInfoRefreshBtn" Grid.Column="1" Content="↻" Width="34" Height="34" Padding="0" Margin="8,0,0,0"
                                                 Style="{StaticResource ToolbarButtonStyle}" FontSize="14"
                                                 ToolTip="Aggiorna metadati e screenshot online" Click="GameInfoRefresh_Click"/>
-                                        <Button x:Name="GameInfoWikiBtn" Grid.Column="2" Content="W" Width="34" Height="34" Padding="0" Margin="6,0,0,0"
-                                                Style="{StaticResource ToolbarButtonStyle}" FontFamily="Georgia" FontWeight="Bold" FontSize="13"
-                                                ToolTip="Apri pagina su Wikipedia / Fonte online" Visibility="Collapsed" Click="GameInfoWiki_Click"/>
+                                        <Button x:Name="GameInfoWikiBtn" Grid.Column="2" Content="Web ↗" Height="34" Padding="10,6" Margin="6,0,0,0"
+                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="12"
+                                                ToolTip="Apri scheda web / fonte online" Visibility="Collapsed" Click="GameInfoWiki_Click"/>
                                     </Grid>
 
                                     <!-- Screenshots Section -->

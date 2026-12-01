@@ -137,9 +137,18 @@ public partial class GameInfoWindow : Window
             ? $"{plays}  •  Ultimo avvio: {game.LastPlayedDisplay}"
             : $"{plays}  •  Ultimo avvio: {game.LastPlayedDisplay}  •  CRC32: {crc}";
 
-        WikiBtn.Visibility = !string.IsNullOrWhiteSpace(data?.WikipediaUrl ?? data?.ReferenceUrl)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        string? externalUrl = data?.WikipediaUrl ?? data?.ReferenceUrl;
+        if (!string.IsNullOrWhiteSpace(externalUrl))
+        {
+            WikiBtn.Visibility = Visibility.Visible;
+            WikiBtn.ToolTip = Uri.TryCreate(externalUrl, UriKind.Absolute, out var uri)
+                ? $"Apri scheda web ({uri.Host})"
+                : "Apri scheda web / fonte online";
+        }
+        else
+        {
+            WikiBtn.Visibility = Visibility.Collapsed;
+        }
 
         // Screenshots gallery
         var validShots = data?.Screenshots.Where(s => s.Exists).ToList() ?? new List<GameInfoScreenshot>();
