@@ -87,6 +87,53 @@ public partial class GameCanvasView : UserControl
         };
     }
 
+    public async Task<EmulatorCoreInfo> StartWithFallbackAsync(
+        GameEntry game,
+        ConsoleSystem system,
+        CoreManager cores,
+        EmulatorCoreInfo primaryCore,
+        string primaryCoreDll,
+        string? initialSaveStatePath = null,
+        Action<string>? onStatus = null)
+    {
+        try
+        {
+            await StartGameAsync(game, system, primaryCoreDll, initialSaveStatePath, primaryCore.CoreOptions);
+            return primaryCore;
+        }
+        catch (Exception primaryEx)
+        {
+            if (system.AvailableCores.Count <= 1)
+                throw;
+
+            var fallbacks = system.AvailableCores
+                .Where(c => !string.Equals(c.Id, primaryCore.Id, StringComparison.OrdinalIgnoreCase) && cores.IsCoreInstalled(c))
+                .OrderBy(c => c.Id == "fbneo" ? 0 : (c.Id == "mame2003_plus" ? 1 : 2))
+                .ToList();
+
+            if (fallbacks.Count == 0)
+                throw;
+
+            foreach (var fallback in fallbacks)
+            {
+                StopGame();
+                onStatus?.Invoke($"Tentativo automatico con {fallback.Name}...");
+                try
+                {
+                    await StartGameAsync(game, system, cores.GetCoreDllPath(fallback), initialSaveStatePath, fallback.CoreOptions);
+                    return fallback;
+                }
+                catch
+                {
+                    StopGame();
+                }
+            }
+
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(primaryEx).Throw();
+            return primaryCore;
+        }
+    }
+
     public async Task StartGameAsync(
         GameEntry game,
         ConsoleSystem system,
@@ -136,6 +183,7 @@ public partial class GameCanvasView : UserControl
 
         game.LastPlayed = DateTime.Now;
         game.PlayCount++;
+        App.Library.RecordPlayedGame(game);
         App.Library.Save();
 
         UpdatePauseVisuals(false);

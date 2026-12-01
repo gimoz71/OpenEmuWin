@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -23,7 +25,17 @@ public partial class MainWindow : Window
     private bool _isScanning;
     private CancellationTokenSource? _scanCts;
     private WindowStyle _prevWindowStyle;
+    private double _lastGameSlotWidth = 190;
+    private readonly Dictionary<string, Process> _runningGameProcesses = new(StringComparer.OrdinalIgnoreCase);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
     public bool IsGameRunning => GameCanvas.Visibility == Visibility.Visible;
+    public bool HasActiveGameWindows => _runningGameProcesses.Values.Any(p => { try { return !p.HasExited; } catch { return false; } });
     private WindowState _prevWindowState;
     private readonly Dictionary<string, (Border artBox, Grid artGrid, Border playOverlay, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
 
@@ -376,6 +388,8 @@ public partial class MainWindow : Window
         if (sender is RadioButton rb && rb.Tag is string tag)
         {
             _currentNavMode = tag;
+            if (tag is "savestates" or "screenshots")
+                App.Library.ReloadExternalChanges();
             RefreshCurrentView();
         }
     }
@@ -518,11 +532,54 @@ public partial class MainWindow : Window
         return (Math.Max(48, slotHeight * clamped), slotHeight);
     }
 
+    internal static double ComputeElasticMarginX(double availWidth, double itemWidth, int itemCount, double minMarginX = 10.0)
+    {
+        if (availWidth <= itemWidth + minMarginX * 2.0 || itemCount <= 1)
+            return minMarginX;
+
+        int cols = Math.Max(1, (int)Math.Floor(availWidth / (itemWidth + minMarginX * 2.0)));
+        if (cols < 2 || itemCount < cols)
+            return minMarginX;
+
+        double slack = Math.Max(0, availWidth - cols * itemWidth - 2.0);
+        double marginX = Math.Floor((slack / (cols * 2.0)) * 2.0) / 2.0;
+        return Math.Clamp(marginX, minMarginX, Math.Max(minMarginX, itemWidth * 0.45));
+    }
+
+    private void ApplyElasticWrapSpacing(WrapPanel panel, ScrollViewer scroll, double itemWidth, double minMarginX, double topMargin, double bottomMargin)
+    {
+        if (panel.Children.Count == 0) return;
+
+        double vp = scroll.ViewportWidth;
+        double availWidth = vp > 40
+            ? Math.Max(120, vp)
+            : Math.Max(120, Math.Max(200, ActualWidth - 275) - (scroll.Padding.Left + scroll.Padding.Right));
+        double marginX = ComputeElasticMarginX(availWidth, itemWidth, panel.Children.Count, minMarginX);
+
+        foreach (var child in panel.Children)
+        {
+            if (child is Border card)
+                card.Margin = new Thickness(marginX, topMargin, marginX, bottomMargin);
+        }
+    }
+
+    private void GridScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged) return;
+        if (ReferenceEquals(sender, GamesGridScroll))
+            ApplyElasticWrapSpacing(GamesWrapPanel, GamesGridScroll, _lastGameSlotWidth, 10, 10, 16);
+        else if (ReferenceEquals(sender, SaveStatesScroll))
+            ApplyElasticWrapSpacing(SaveStatesWrapPanel, SaveStatesScroll, 220, 10, 10, 10);
+        else if (ReferenceEquals(sender, ScreenshotsScroll))
+            ApplyElasticWrapSpacing(ScreenshotsWrapPanel, ScreenshotsScroll, 230, 10, 10, 10);
+    }
+
     private void RenderGameCards(List<GameEntry> games)
     {
         GamesWrapPanel.Children.Clear();
         _cardArtMap.Clear();
         var (slotWidth, slotHeight) = ComputeCoverSlotSize(ZoomSlider.Value, _currentNavMode);
+        _lastGameSlotWidth = slotWidth;
 
         foreach (var game in games)
         {
@@ -701,6 +758,8 @@ public partial class MainWindow : Window
             card.ContextMenu = BuildGameContextMenu(game);
             GamesWrapPanel.Children.Add(card);
         }
+
+        ApplyElasticWrapSpacing(GamesWrapPanel, GamesGridScroll, slotWidth, 10, 10, 16);
     }
 
     private ContextMenu BuildGameContextMenu(GameEntry game)
@@ -872,6 +931,8 @@ public partial class MainWindow : Window
 
             SaveStatesWrapPanel.Children.Add(card);
         }
+
+        ApplyElasticWrapSpacing(SaveStatesWrapPanel, SaveStatesScroll, 220, 10, 10, 10);
     }
 
     private void RenderScreenshots(List<ScreenshotEntry> shots)
@@ -930,6 +991,8 @@ public partial class MainWindow : Window
             };
             ScreenshotsWrapPanel.Children.Add(card);
         }
+
+        ApplyElasticWrapSpacing(ScreenshotsWrapPanel, ScreenshotsScroll, 230, 10, 10, 10);
     }
 
     private async Task LaunchGameAsync(GameEntry game, string? initialSaveStatePath = null)
@@ -1012,7 +1075,9 @@ public partial class MainWindow : Window
             LoadingOverlay.Visibility = Visibility.Collapsed;
         }
 
-        var triedCores = new List<string> { activeCore.Name };
+        if (App.Library.Settings.SeparateGameWindow && TryLaunchSeparateGameProcess(game, initialSaveStatePath))
+            return;
+
         var usedCore = activeCore;
         try
         {
@@ -1021,45 +1086,14 @@ public partial class MainWindow : Window
             LoadingSubText.Text = $"Caricamento con {activeCore.Name}...";
             LoadingProgress.IsIndeterminate = true;
 
-            try
-            {
-                await GameCanvas.StartGameAsync(game, system, coreDll, initialSaveStatePath, activeCore.CoreOptions);
-            }
-            catch (Exception primaryEx)
-            {
-                if (system.AvailableCores.Count <= 1)
-                    throw;
-
-                var fallbacks = system.AvailableCores
-                    .Where(c => !string.Equals(c.Id, activeCore.Id, StringComparison.OrdinalIgnoreCase) && App.Cores.IsCoreInstalled(c))
-                    .OrderBy(c => c.Id == "fbneo" ? 0 : (c.Id == "mame2003_plus" ? 1 : 2))
-                    .ToList();
-
-                if (fallbacks.Count == 0)
-                    throw;
-
-                bool started = false;
-                foreach (var fallback in fallbacks)
-                {
-                    triedCores.Add(fallback.Name);
-                    GameCanvas.StopGame();
-                    LoadingSubText.Text = $"Tentativo automatico con {fallback.Name}...";
-                    try
-                    {
-                        await GameCanvas.StartGameAsync(game, system, App.Cores.GetCoreDllPath(fallback), initialSaveStatePath, fallback.CoreOptions);
-                        usedCore = fallback;
-                        started = true;
-                        break;
-                    }
-                    catch
-                    {
-                        GameCanvas.StopGame();
-                    }
-                }
-
-                if (!started)
-                    throw primaryEx;
-            }
+            usedCore = await GameCanvas.StartWithFallbackAsync(
+                game,
+                system,
+                App.Cores,
+                activeCore,
+                coreDll,
+                initialSaveStatePath,
+                msg => LoadingSubText.Text = msg);
 
             LibraryShell.Visibility = Visibility.Collapsed;
             GameCanvas.Visibility = Visibility.Visible;
@@ -1072,11 +1106,8 @@ public partial class MainWindow : Window
             GameCanvas.Visibility = Visibility.Collapsed;
             LibraryShell.Visibility = Visibility.Visible;
             Title = "OpenEmu";
-            string coreSummary = triedCores.Count > 1
-                ? $"Core provati: {string.Join(", ", triedCores)}."
-                : $"Core attivo: {usedCore.Name}.";
             string extraHint = system.Id == "arcade"
-                ? $"\n\n{coreSummary}\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella delle ROM o in BIOS. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
+                ? $"\n\nCore attivo: {usedCore.Name}.\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella delle ROM o in BIOS. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
                 : "";
             MessageBox.Show(this, $"Errore durante l'avvio di {game.Title}:\n{ex.Message}{extraHint}", "OpenEmu", MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -1085,6 +1116,75 @@ public partial class MainWindow : Window
             LoadingProgress.IsIndeterminate = false;
             LoadingOverlay.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private bool TryLaunchSeparateGameProcess(GameEntry game, string? initialSaveStatePath)
+    {
+        if (_runningGameProcesses.TryGetValue(game.Id, out var existing))
+        {
+            try
+            {
+                if (!existing.HasExited)
+                {
+                    existing.Refresh();
+                    if (existing.MainWindowHandle != IntPtr.Zero)
+                    {
+                        ShowWindow(existing.MainWindowHandle, 9);
+                        SetForegroundWindow(existing.MainWindowHandle);
+                    }
+                    return true;
+                }
+            }
+            catch { }
+            _runningGameProcesses.Remove(game.Id);
+        }
+
+        string? exePath = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
+            return false;
+
+        App.Library.Save();
+
+        var psi = new ProcessStartInfo(exePath)
+        {
+            UseShellExecute = false
+        };
+
+        if (string.Equals(Path.GetFileNameWithoutExtension(exePath), "dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            string? entryDll = Environment.GetCommandLineArgs()
+                .FirstOrDefault(a => a.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(a));
+            if (string.IsNullOrEmpty(entryDll))
+                return false;
+            psi.ArgumentList.Add(entryDll);
+        }
+
+        psi.ArgumentList.Add("--play");
+        psi.ArgumentList.Add("--game-id");
+        psi.ArgumentList.Add(game.Id);
+        if (!string.IsNullOrEmpty(initialSaveStatePath))
+        {
+            psi.ArgumentList.Add("--state");
+            psi.ArgumentList.Add(initialSaveStatePath);
+        }
+
+        var proc = Process.Start(psi);
+        if (proc == null)
+            return false;
+
+        _runningGameProcesses[game.Id] = proc;
+        proc.EnableRaisingEvents = true;
+        proc.Exited += (_, _) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_runningGameProcesses.TryGetValue(game.Id, out var tracked) && ReferenceEquals(tracked, proc))
+                    _runningGameProcesses.Remove(game.Id);
+                App.Library.ReloadExternalChanges();
+                RefreshCurrentView();
+            });
+        };
+        return true;
     }
 
     private void OnGameStopRequested()

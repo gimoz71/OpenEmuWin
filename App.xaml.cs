@@ -1,6 +1,8 @@
+using System;
 using System.Windows;
 using OpenEmuWin.Core;
 using OpenEmuWin.Services;
+using OpenEmuWin.Views;
 
 namespace OpenEmuWin;
 
@@ -11,9 +13,30 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        Library = new LibraryService();
-        Cores = new CoreManager(Library.BaseDataDir);
         base.OnStartup(e);
+
+        bool playMode = false;
+        string? gameId = null;
+        string? statePath = null;
+        for (int i = 0; i < e.Args.Length; i++)
+        {
+            if (string.Equals(e.Args[i], "--play", StringComparison.OrdinalIgnoreCase))
+                playMode = true;
+            else if (string.Equals(e.Args[i], "--game-id", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+                gameId = e.Args[++i];
+            else if (string.Equals(e.Args[i], "--state", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+                statePath = e.Args[++i];
+        }
+
+        Library = new LibraryService();
+        Library.IsPlayerSubprocess = playMode;
+        Cores = new CoreManager(Library.BaseDataDir);
+
+        Window startWindow = playMode && !string.IsNullOrEmpty(gameId)
+            ? new GamePlayerWindow(gameId, statePath)
+            : new MainWindow();
+        MainWindow = startWindow;
+        startWindow.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)

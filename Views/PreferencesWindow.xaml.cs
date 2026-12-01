@@ -228,6 +228,7 @@ public partial class PreferencesWindow : Window
         PopulateFilterComboForSelectedSystem();
         AspectRatioCheck.IsChecked = App.Library.Settings.MaintainAspectRatio;
         AutoSaveCheck.IsChecked = App.Library.Settings.AutoSaveOnExit;
+        SeparateWindowCheck.IsChecked = App.Library.Settings.SeparateGameWindow;
 
         PopulateArcadeCoreSelector();
     }
@@ -453,6 +454,7 @@ public partial class PreferencesWindow : Window
         if (_isInitializing) return;
         App.Library.Settings.MaintainAspectRatio = AspectRatioCheck.IsChecked == true;
         App.Library.Settings.AutoSaveOnExit = AutoSaveCheck.IsChecked == true;
+        App.Library.Settings.SeparateGameWindow = SeparateWindowCheck.IsChecked == true;
         App.Library.Save();
         SettingsUpdated?.Invoke();
     }

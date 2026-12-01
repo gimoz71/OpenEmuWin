@@ -100,10 +100,10 @@ public partial class MoveLibraryWindow : Window
     {
         if (_isMoving) return;
 
-        if (Application.Current?.MainWindow is MainWindow mw && mw.IsGameRunning)
+        if (Application.Current?.MainWindow is MainWindow mw && (mw.IsGameRunning || mw.HasActiveGameWindows))
         {
             MessageBox.Show(this,
-                "Chiudi il gioco attualmente in esecuzione prima di spostare la libreria.",
+                "Chiudi tutte le finestre di gioco aperte prima di spostare la libreria.",
                 "Sposta Libreria", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }

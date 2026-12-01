@@ -199,6 +199,10 @@
                         <CheckBox x:Name="AutoSaveCheck" Content="Salva automaticamente la memoria batteria (SRAM) alla chiusura del gioco"
                                   Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
                                   Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                        <CheckBox x:Name="SeparateWindowCheck" Content="Apri i giochi in una finestra separata (consente più giochi contemporaneamente)"
+                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
+                                  Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
                     </StackPanel>
                 </Border>
 

@@ -86,6 +86,7 @@ public class AppSettings
     public bool MaintainAspectRatio { get; set; } = true;
     public bool IntegerScaling { get; set; } = false;
     public bool AutoSaveOnExit { get; set; } = true;
+    public bool SeparateGameWindow { get; set; } = true;
     public bool AutoFetchBoxArt { get; set; } = true;
     public double Volume { get; set; } = 0.85;
     public double CoverZoom { get; set; } = 165.0;

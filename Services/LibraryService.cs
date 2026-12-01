@@ -4,6 +4,8 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -46,11 +48,17 @@ public class LibraryService
     public AppSettings Settings { get; private set; } = new();
 
     public BoxArtService BoxArt { get; private set; } = null!;
+    public bool IsPlayerSubprocess { get; set; }
     public event Action<GameEntry>? GameArtUpdated;
     public event Action<GameEntry>? GameMetadataUpdated;
 
     private Timer? _saveDebounceTimer;
     private readonly object _saveLock = new();
+    private readonly HashSet<string> _playedGameIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _createdSaveStateIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _deletedSaveStateIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _createdScreenshotIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _deletedScreenshotIds = new(StringComparer.Ordinal);
 
     public LibraryService(StorageLocationInfo? locationOverride = null)
     {
@@ -238,6 +246,192 @@ public class LibraryService
         }
     }
 
+    public void RecordPlayedGame(GameEntry game)
+    {
+        lock (_saveLock)
+            _playedGameIds.Add(game.Id);
+    }
+
+    private string GetLibraryMutexName()
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(BaseDataDir.ToUpperInvariant()));
+        return "Local\\OpenEmuWin_Lib_" + Convert.ToHexString(hash, 0, 8);
+    }
+
+    private void ExecuteWithLibraryMutex(Action action)
+    {
+        using var mutex = new Mutex(false, GetLibraryMutexName());
+        bool acquired = false;
+        try
+        {
+            try
+            {
+                acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
+            }
+            catch (AbandonedMutexException)
+            {
+                acquired = true;
+            }
+            action();
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try { mutex.ReleaseMutex(); } catch { }
+            }
+        }
+    }
+
+    private static void WriteTextAtomic(string path, string content)
+    {
+        string? dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+        string tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllText(tmp, content);
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    private GameEntry CloneGameForStorage(GameEntry g) => new()
+    {
+        Id = g.Id,
+        SystemId = g.SystemId,
+        RomPath = ToStoredPath(g.RomPath),
+        Crc32 = g.Crc32,
+        SourceArchive = string.IsNullOrEmpty(g.SourceArchive) ? null : ToStoredPath(g.SourceArchive),
+        CoverFetchAttempted = g.CoverFetchAttempted,
+        CoverSource = g.CoverSource,
+        HasCanonicalTitle = g.HasCanonicalTitle,
+        DateAdded = g.DateAdded,
+        CollectionIds = new List<string>(g.CollectionIds),
+        Title = g.Title,
+        CoverArtPath = string.IsNullOrEmpty(g.CoverArtPath) ? null : ToStoredPath(g.CoverArtPath),
+        LastPlayed = g.LastPlayed,
+        PlayCount = g.PlayCount,
+        IsFavorite = g.IsFavorite
+    };
+
+    private SaveStateEntry CloneSaveStateForStorage(SaveStateEntry s) => new()
+    {
+        Id = s.Id,
+        GameId = s.GameId,
+        GameTitle = s.GameTitle,
+        SystemId = s.SystemId,
+        Name = s.Name,
+        StatePath = ToStoredPath(s.StatePath),
+        ThumbnailPath = string.IsNullOrEmpty(s.ThumbnailPath) ? null : ToStoredPath(s.ThumbnailPath),
+        CreatedAt = s.CreatedAt
+    };
+
+    private ScreenshotEntry CloneScreenshotForStorage(ScreenshotEntry sc) => new()
+    {
+        Id = sc.Id,
+        GameId = sc.GameId,
+        GameTitle = sc.GameTitle,
+        SystemId = sc.SystemId,
+        ImagePath = ToStoredPath(sc.ImagePath),
+        CreatedAt = sc.CreatedAt
+    };
+
+    private void ResolveLoadedGame(GameEntry g)
+    {
+        g.RomPath = ResolveStoredPath(g.RomPath);
+        if (!string.IsNullOrEmpty(g.CoverArtPath))
+            g.CoverArtPath = ResolveStoredPath(g.CoverArtPath);
+        if (!string.IsNullOrEmpty(g.SourceArchive))
+            g.SourceArchive = ResolveStoredPath(g.SourceArchive);
+    }
+
+    private void ResolveLoadedSaveState(SaveStateEntry s)
+    {
+        s.StatePath = ResolveStoredPath(s.StatePath);
+        if (!string.IsNullOrEmpty(s.ThumbnailPath))
+            s.ThumbnailPath = ResolveStoredPath(s.ThumbnailPath);
+    }
+
+    private void ResolveLoadedScreenshot(ScreenshotEntry sc)
+    {
+        sc.ImagePath = ResolveStoredPath(sc.ImagePath);
+    }
+
+    public void ReloadExternalChanges()
+    {
+        var disp = Application.Current?.Dispatcher;
+        if (disp != null && !disp.CheckAccess())
+        {
+            disp.Invoke(ReloadExternalChanges);
+            return;
+        }
+
+        lock (_saveLock)
+        {
+            ExecuteWithLibraryMutex(() =>
+            {
+                if (File.Exists(_settingsFile))
+                {
+                    try
+                    {
+                        var diskSettings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile));
+                        if (diskSettings != null)
+                        {
+                            Settings.SystemVideoFilters = diskSettings.SystemVideoFilters ?? new();
+                            Settings.VectorStyle = diskSettings.VectorStyle;
+                            Settings.VideoFilter = diskSettings.VideoFilter;
+                            Settings.Volume = diskSettings.Volume;
+                            Settings.MaintainAspectRatio = diskSettings.MaintainAspectRatio;
+                            Settings.AutoSaveOnExit = diskSettings.AutoSaveOnExit;
+                            if (diskSettings.SystemControls != null)
+                                Settings.SystemControls = diskSettings.SystemControls;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (File.Exists(_libraryFile))
+                {
+                    try
+                    {
+                        var diskData = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile));
+                        if (diskData == null) return;
+
+                        var gameById = Games.ToDictionary(g => g.Id, StringComparer.Ordinal);
+                        foreach (var dg in diskData.Games)
+                        {
+                            if (gameById.TryGetValue(dg.Id, out var mg))
+                            {
+                                if (dg.PlayCount > mg.PlayCount) mg.PlayCount = dg.PlayCount;
+                                if (dg.LastPlayed.HasValue && (!mg.LastPlayed.HasValue || dg.LastPlayed > mg.LastPlayed))
+                                    mg.LastPlayed = dg.LastPlayed;
+                            }
+                        }
+
+                        var existingStates = SaveStates.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+                        foreach (var ds in diskData.SaveStates.Reverse<SaveStateEntry>())
+                        {
+                            if (existingStates.Contains(ds.Id) || _deletedSaveStateIds.Contains(ds.Id))
+                                continue;
+                            ResolveLoadedSaveState(ds);
+                            SaveStates.Insert(0, ds);
+                            existingStates.Add(ds.Id);
+                        }
+
+                        var existingShots = Screenshots.Select(sc => sc.Id).ToHashSet(StringComparer.Ordinal);
+                        foreach (var dsc in diskData.Screenshots.Reverse<ScreenshotEntry>())
+                        {
+                            if (existingShots.Contains(dsc.Id) || _deletedScreenshotIds.Contains(dsc.Id))
+                                continue;
+                            ResolveLoadedScreenshot(dsc);
+                            Screenshots.Insert(0, dsc);
+                            existingShots.Add(dsc.Id);
+                        }
+                    }
+                    catch { }
+                }
+            });
+        }
+    }
+
     public void Save()
     {
         var disp = Application.Current?.Dispatcher;
@@ -250,64 +444,176 @@ public class LibraryService
         lock (_saveLock)
         {
             _saveDebounceTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            var data = new LibraryData
+            ExecuteWithLibraryMutex(() =>
             {
-                Games = Games.Select(g => new GameEntry
-                {
-                    Id = g.Id,
-                    SystemId = g.SystemId,
-                    RomPath = ToStoredPath(g.RomPath),
-                    Crc32 = g.Crc32,
-                    SourceArchive = string.IsNullOrEmpty(g.SourceArchive) ? null : ToStoredPath(g.SourceArchive),
-                    CoverFetchAttempted = g.CoverFetchAttempted,
-                    CoverSource = g.CoverSource,
-                    HasCanonicalTitle = g.HasCanonicalTitle,
-                    DateAdded = g.DateAdded,
-                    CollectionIds = new List<string>(g.CollectionIds),
-                    Title = g.Title,
-                    CoverArtPath = string.IsNullOrEmpty(g.CoverArtPath) ? null : ToStoredPath(g.CoverArtPath),
-                    LastPlayed = g.LastPlayed,
-                    PlayCount = g.PlayCount,
-                    IsFavorite = g.IsFavorite
-                }).ToList(),
-                SaveStates = SaveStates.Select(s => new SaveStateEntry
-                {
-                    Id = s.Id,
-                    GameId = s.GameId,
-                    GameTitle = s.GameTitle,
-                    SystemId = s.SystemId,
-                    Name = s.Name,
-                    StatePath = ToStoredPath(s.StatePath),
-                    ThumbnailPath = string.IsNullOrEmpty(s.ThumbnailPath) ? null : ToStoredPath(s.ThumbnailPath),
-                    CreatedAt = s.CreatedAt
-                }).ToList(),
-                Screenshots = Screenshots.Select(sc => new ScreenshotEntry
-                {
-                    Id = sc.Id,
-                    GameId = sc.GameId,
-                    GameTitle = sc.GameTitle,
-                    SystemId = sc.SystemId,
-                    ImagePath = ToStoredPath(sc.ImagePath),
-                    CreatedAt = sc.CreatedAt
-                }).ToList(),
-                Collections = Collections.ToList()
-            };
+                if (IsPlayerSubprocess)
+                    SaveFromSubprocessLocked();
+                else
+                    SaveFromPrimaryLocked();
+            });
+        }
+    }
 
-            var origRomFolders = Settings.RomFolders;
-            var origRemoved = Settings.RemovedRomPaths;
+    private void SaveFromPrimaryLocked()
+    {
+        var diskStates = new List<SaveStateEntry>();
+        var diskShots = new List<ScreenshotEntry>();
+        var diskGamesById = new Dictionary<string, GameEntry>(StringComparer.Ordinal);
+
+        if (File.Exists(_libraryFile))
+        {
             try
             {
-                Settings.RomFolders = origRomFolders.Select(ToStoredPath).ToList();
-                Settings.RemovedRomPaths = origRemoved.Select(ToStoredPath).ToList();
-                File.WriteAllText(_libraryFile, JsonSerializer.Serialize(data, _jsonOptions));
-                File.WriteAllText(_settingsFile, JsonSerializer.Serialize(Settings, _jsonOptions));
+                var disk = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile));
+                if (disk != null)
+                {
+                    foreach (var dg in disk.Games) diskGamesById[dg.Id] = dg;
+                    diskStates = disk.SaveStates;
+                    diskShots = disk.Screenshots;
+                }
             }
-            finally
+            catch { }
+        }
+
+        var memStateIds = SaveStates.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        var extraStates = new List<SaveStateEntry>();
+        foreach (var ds in diskStates)
+        {
+            if (!memStateIds.Contains(ds.Id) && !_deletedSaveStateIds.Contains(ds.Id))
             {
-                Settings.RomFolders = origRomFolders;
-                Settings.RemovedRomPaths = origRemoved;
+                extraStates.Add(ds);
+                var memCopy = new SaveStateEntry
+                {
+                    Id = ds.Id,
+                    GameId = ds.GameId,
+                    GameTitle = ds.GameTitle,
+                    SystemId = ds.SystemId,
+                    Name = ds.Name,
+                    StatePath = ResolveStoredPath(ds.StatePath),
+                    ThumbnailPath = string.IsNullOrEmpty(ds.ThumbnailPath) ? null : ResolveStoredPath(ds.ThumbnailPath),
+                    CreatedAt = ds.CreatedAt
+                };
+                SaveStates.Insert(0, memCopy);
+                memStateIds.Add(ds.Id);
             }
         }
+
+        var memShotIds = Screenshots.Select(sc => sc.Id).ToHashSet(StringComparer.Ordinal);
+        var extraShots = new List<ScreenshotEntry>();
+        foreach (var dsc in diskShots)
+        {
+            if (!memShotIds.Contains(dsc.Id) && !_deletedScreenshotIds.Contains(dsc.Id))
+            {
+                extraShots.Add(dsc);
+                var memCopy = new ScreenshotEntry
+                {
+                    Id = dsc.Id,
+                    GameId = dsc.GameId,
+                    GameTitle = dsc.GameTitle,
+                    SystemId = dsc.SystemId,
+                    ImagePath = ResolveStoredPath(dsc.ImagePath),
+                    CreatedAt = dsc.CreatedAt
+                };
+                Screenshots.Insert(0, memCopy);
+                memShotIds.Add(dsc.Id);
+            }
+        }
+
+        foreach (var g in Games)
+        {
+            if (diskGamesById.TryGetValue(g.Id, out var dg))
+            {
+                if (dg.PlayCount > g.PlayCount) g.PlayCount = dg.PlayCount;
+                if (dg.LastPlayed.HasValue && (!g.LastPlayed.HasValue || dg.LastPlayed > g.LastPlayed))
+                    g.LastPlayed = dg.LastPlayed;
+            }
+        }
+
+        var data = new LibraryData
+        {
+            Games = Games.Select(CloneGameForStorage).ToList(),
+            SaveStates = SaveStates.Select(CloneSaveStateForStorage).ToList(),
+            Screenshots = Screenshots.Select(CloneScreenshotForStorage).ToList(),
+            Collections = Collections.ToList()
+        };
+
+        var origRomFolders = Settings.RomFolders;
+        var origRemoved = Settings.RemovedRomPaths;
+        try
+        {
+            Settings.RomFolders = origRomFolders.Select(ToStoredPath).ToList();
+            Settings.RemovedRomPaths = origRemoved.Select(ToStoredPath).ToList();
+            WriteTextAtomic(_libraryFile, JsonSerializer.Serialize(data, _jsonOptions));
+            WriteTextAtomic(_settingsFile, JsonSerializer.Serialize(Settings, _jsonOptions));
+        }
+        finally
+        {
+            Settings.RomFolders = origRomFolders;
+            Settings.RemovedRomPaths = origRemoved;
+        }
+    }
+
+    private void SaveFromSubprocessLocked()
+    {
+        LibraryData? diskData = null;
+        if (File.Exists(_libraryFile))
+        {
+            try { diskData = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile)); }
+            catch { }
+        }
+        diskData ??= new LibraryData();
+
+        var memGames = Games.ToDictionary(g => g.Id, StringComparer.Ordinal);
+        foreach (var dg in diskData.Games)
+        {
+            if (_playedGameIds.Contains(dg.Id) && memGames.TryGetValue(dg.Id, out var mg))
+            {
+                dg.PlayCount = Math.Max(dg.PlayCount, mg.PlayCount);
+                if (mg.LastPlayed.HasValue && (!dg.LastPlayed.HasValue || mg.LastPlayed > dg.LastPlayed))
+                    dg.LastPlayed = mg.LastPlayed;
+            }
+        }
+
+        var diskStateIds = diskData.SaveStates.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        var memStatesById = SaveStates.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        foreach (var createdId in _createdSaveStateIds)
+        {
+            if (!diskStateIds.Contains(createdId) && memStatesById.TryGetValue(createdId, out var s))
+            {
+                diskData.SaveStates.Insert(0, CloneSaveStateForStorage(s));
+                diskStateIds.Add(createdId);
+            }
+        }
+
+        var diskShotIds = diskData.Screenshots.Select(sc => sc.Id).ToHashSet(StringComparer.Ordinal);
+        var memShotsById = Screenshots.ToDictionary(sc => sc.Id, StringComparer.Ordinal);
+        foreach (var createdId in _createdScreenshotIds)
+        {
+            if (!diskShotIds.Contains(createdId) && memShotsById.TryGetValue(createdId, out var sc))
+            {
+                diskData.Screenshots.Insert(0, CloneScreenshotForStorage(sc));
+                diskShotIds.Add(createdId);
+            }
+        }
+
+        AppSettings? diskSettings = null;
+        if (File.Exists(_settingsFile))
+        {
+            try { diskSettings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile)); }
+            catch { }
+        }
+        diskSettings ??= new AppSettings();
+        diskSettings.SystemVideoFilters ??= new();
+        foreach (var kv in Settings.SystemVideoFilters)
+            diskSettings.SystemVideoFilters[kv.Key] = kv.Value;
+        diskSettings.VectorStyle = Settings.VectorStyle;
+        diskSettings.Volume = Settings.Volume;
+        diskSettings.SystemControls = Settings.SystemControls;
+        diskSettings.MaintainAspectRatio = Settings.MaintainAspectRatio;
+        diskSettings.AutoSaveOnExit = Settings.AutoSaveOnExit;
+
+        WriteTextAtomic(_libraryFile, JsonSerializer.Serialize(diskData, _jsonOptions));
+        WriteTextAtomic(_settingsFile, JsonSerializer.Serialize(diskSettings, _jsonOptions));
     }
 
     public void ScheduleSave()
@@ -864,6 +1170,8 @@ public class LibraryService
 
         Application.Current.Dispatcher.Invoke(() =>
         {
+            lock (_saveLock)
+                _createdSaveStateIds.Add(entry.Id);
             SaveStates.Insert(0, entry);
             Save();
         });
@@ -900,6 +1208,8 @@ public class LibraryService
 
         Application.Current.Dispatcher.Invoke(() =>
         {
+            lock (_saveLock)
+                _createdScreenshotIds.Add(entry.Id);
             Screenshots.Insert(0, entry);
             Save();
         });
@@ -917,6 +1227,8 @@ public class LibraryService
 
     public void RemoveSaveState(SaveStateEntry state)
     {
+        lock (_saveLock)
+            _deletedSaveStateIds.Add(state.Id);
         SaveStates.Remove(state);
         try { if (File.Exists(state.StatePath)) File.Delete(state.StatePath); } catch { }
         try { if (!string.IsNullOrEmpty(state.ThumbnailPath) && File.Exists(state.ThumbnailPath)) File.Delete(state.ThumbnailPath); } catch { }

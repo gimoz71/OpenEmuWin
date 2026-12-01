@@ -1,0 +1,27 @@
+<Window x:Class="OpenEmuWin.Views.GamePlayerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:OpenEmuWin.Controls"
+        Title="OpenEmu"
+        Icon="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico"
+        Width="960" Height="740"
+        MinWidth="480" MinHeight="380"
+        WindowStartupLocation="CenterScreen"
+        Background="Black">
+    <Grid Background="Black">
+        <controls:GameCanvasView x:Name="GameCanvas"/>
+
+        <Border x:Name="LoadingOverlay" Visibility="Collapsed" Background="#D8101216">
+            <Border Background="#1E2027" BorderBrush="#353945" BorderThickness="1" CornerRadius="12"
+                    Padding="28,22" Width="380" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock x:Name="LoadingTitleText" Text="Avvio gioco..." FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="LoadingSubText" Text="Caricamento in corso..." FontSize="12"
+                               Foreground="{StaticResource TextSecondaryBrush}" Margin="0,6,0,12"/>
+                    <ProgressBar x:Name="LoadingProgress" Height="6" Minimum="0" Maximum="100"
+                                 Foreground="{StaticResource AccentBlueBrush}" Background="#2B2E38" BorderThickness="0"/>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</Window>

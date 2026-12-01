@@ -205,7 +205,8 @@
                 <!-- Main Right Canvas -->
                 <Grid Grid.Column="2" Background="{StaticResource BgWindowBrush}">
                     <!-- 1. Games Grid View -->
-                    <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" Padding="22,20">
+                    <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" Padding="22,20"
+                                  SizeChanged="GridScroll_SizeChanged">
                         <WrapPanel x:Name="GamesWrapPanel" Orientation="Horizontal"/>
                     </ScrollViewer>
 
@@ -226,12 +227,14 @@
                     </ListView>
 
                     <!-- 3. Save States Gallery -->
-                    <ScrollViewer x:Name="SaveStatesScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="22,20">
+                    <ScrollViewer x:Name="SaveStatesScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="22,20"
+                                  SizeChanged="GridScroll_SizeChanged">
                         <WrapPanel x:Name="SaveStatesWrapPanel" Orientation="Horizontal"/>
                     </ScrollViewer>
 
                     <!-- 4. Screenshots Gallery -->
-                    <ScrollViewer x:Name="ScreenshotsScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="22,20">
+                    <ScrollViewer x:Name="ScreenshotsScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="22,20"
+                                  SizeChanged="GridScroll_SizeChanged">
                         <WrapPanel x:Name="ScreenshotsWrapPanel" Orientation="Horizontal"/>
                     </ScrollViewer>
 
