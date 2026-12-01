@@ -333,29 +333,6 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="Trackball / Mouse Arcade (Raw Input)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
-
-                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
-                        <StackPanel>
-                            <CheckBox x:Name="PrefTrackballCaptureCheck"
-                                      Content="Cattura esclusiva del cursore quando il gioco è in focus (F8 per sbloccare/bloccare)"
-                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,12"
-                                      Checked="PrefTrackballOption_Changed" Unchecked="PrefTrackballOption_Changed"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="220"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="56"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Sensibilità Trackball predefinita:" VerticalAlignment="Center" FontSize="12"/>
-                                <Slider x:Name="PrefTrackballSensSlider" Grid.Column="1" Minimum="0.25" Maximum="3.0" TickFrequency="0.25" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center" ValueChanged="PrefTrackballSensSlider_ValueChanged"/>
-                                <TextBlock x:Name="PrefTrackballSensText" Grid.Column="2" Text="1.0×" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                           FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
                     <TextBlock Text="RetroAchievements (opzionale)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
@@ -397,6 +374,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,10">
@@ -423,6 +401,31 @@
                 </StackPanel>
 
                 <controls:ControllerDiagramControl x:Name="ControllerDiagram" Grid.Row="1"/>
+
+                <!-- Trackball / Mouse Arcade Options under Controls -->
+                <Border Grid.Row="2" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,10,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="Trackball / Mouse Arcade (Raw Input)" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <CheckBox x:Name="PrefTrackballCaptureCheck" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                      Content="Cattura esclusiva cursore in gioco (F8 sblocca)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5"
+                                      Checked="PrefTrackballOption_Changed" Unchecked="PrefTrackballOption_Changed"/>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="210"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Sensibilità Trackball predefinita:" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                            <Slider x:Name="PrefTrackballSensSlider" Grid.Column="1" Minimum="0.25" Maximum="3.0" TickFrequency="0.25" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center" ValueChanged="PrefTrackballSensSlider_ValueChanged"/>
+                            <TextBlock x:Name="PrefTrackballSensText" Grid.Column="2" Text="1.0×" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
             </Grid>
 
             <!-- 4. CORES TAB -->

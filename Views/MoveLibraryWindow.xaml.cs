@@ -45,9 +45,18 @@ public partial class MoveLibraryWindow : Window
         SwitchCustomBtn.Content = loc.Mode == StorageLocationMode.Custom ? "Personalizzata (Attuale)" : "Cartella personalizzata";
 
         if (loc.Mode == StorageLocationMode.Portable)
-            SwitchAppDataBtn.IsChecked = true;
-        else
+        {
             SwitchPortableBtn.IsChecked = true;
+        }
+        else if (loc.Mode == StorageLocationMode.Default)
+        {
+            SwitchAppDataBtn.IsChecked = true;
+        }
+        else
+        {
+            CustomFolderBox.Text = loc.ResolvedPath;
+            SwitchCustomBtn.IsChecked = true;
+        }
 
         UpdateDestinationState();
 
