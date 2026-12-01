@@ -36,13 +36,16 @@
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Background="#1B1D22" CornerRadius="6" Padding="2" BorderBrush="#343740" BorderThickness="1">
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton x:Name="GridViewBtn" GroupName="ViewMode" IsChecked="True" Checked="ViewMode_Changed" Cursor="Hand" ToolTip="Vista Griglia">
+                                <RadioButton x:Name="GridViewBtn" GroupName="ViewMode" IsChecked="True" FocusVisualStyle="{x:Null}" Checked="ViewMode_Changed" Cursor="Hand" ToolTip="Vista Griglia">
                                     <RadioButton.Template>
                                         <ControlTemplate TargetType="RadioButton">
                                             <Border x:Name="bd" Background="Transparent" CornerRadius="4" Padding="9,4">
                                                 <TextBlock Text="⊞" FontSize="13.5"/>
                                             </Border>
                                             <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                                </Trigger>
                                                 <Trigger Property="IsChecked" Value="True">
                                                     <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
                                                 </Trigger>
@@ -50,13 +53,16 @@
                                         </ControlTemplate>
                                     </RadioButton.Template>
                                 </RadioButton>
-                                <RadioButton x:Name="ListViewBtn" GroupName="ViewMode" Checked="ViewMode_Changed" Cursor="Hand" ToolTip="Vista Elenco">
+                                <RadioButton x:Name="ListViewBtn" GroupName="ViewMode" FocusVisualStyle="{x:Null}" Checked="ViewMode_Changed" Cursor="Hand" ToolTip="Vista Elenco">
                                     <RadioButton.Template>
                                         <ControlTemplate TargetType="RadioButton">
                                             <Border x:Name="bd" Background="Transparent" CornerRadius="4" Padding="9,4">
                                                 <TextBlock Text="☰" FontSize="13"/>
                                             </Border>
                                             <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                                </Trigger>
                                                 <Trigger Property="IsChecked" Value="True">
                                                     <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
                                                 </Trigger>
@@ -93,13 +99,13 @@
                     <!-- Right: Scan Library, Add ROM, Search, Preferences -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="ScanLibraryBtn" Content="↻ Scansiona" Style="{StaticResource ToolbarButtonStyle}"
-                                Margin="0,0,8,0" Click="ScanLibrary_Click"
+                                Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,6,0" Click="ScanLibrary_Click"
                                 ToolTip="Scansiona le cartelle ROM e aggiorna titoli e copertine"/>
 
                         <Button Content="+ Aggiungi ROM" Style="{StaticResource ToolbarButtonStyle}"
-                                Margin="0,0,10,0" Click="AddRoms_Click" ToolTip="Importa file ROM o archivi ZIP"/>
+                                Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,10,0" Click="AddRoms_Click" ToolTip="Importa file ROM o archivi ZIP"/>
 
-                        <Grid Width="195" Margin="0,0,10,0">
+                        <Grid Width="195" VerticalAlignment="Center" Margin="0,0,8,0">
                             <TextBox x:Name="SearchBox" Style="{StaticResource SearchBoxStyle}"
                                      TextChanged="SearchBox_TextChanged"/>
                             <TextBlock x:Name="SearchPlaceholder" Text="🔍 Cerca giochi..."
@@ -107,7 +113,7 @@
                                        VerticalAlignment="Center" Margin="12,0,0,0" IsHitTestVisible="False"/>
                         </Grid>
 
-                        <Button Style="{StaticResource ToolbarButtonStyle}" Padding="9,5"
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" VerticalAlignment="Center"
                                 ToolTip="Preferenze (Controlli, Core, Shader, Libreria)" Click="OpenPreferences_Click">
                             <TextBlock Text="⚙" FontSize="14"/>
                         </Button>
@@ -302,15 +308,15 @@
                                 <Grid>
                                     <TextBlock Text="Dettagli gioco" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button x:Name="ExpandGameInfoBtn" Width="28" Height="26" Padding="0" Margin="0,0,4,0"
-                                                Style="{StaticResource ToolbarButtonStyle}" Background="Transparent" BorderThickness="0"
+                                        <Button x:Name="ExpandGameInfoBtn" Width="28" Height="26" Margin="0,0,4,0"
+                                                Style="{StaticResource GhostIconButtonStyle}"
                                                 ToolTip="Espandi in finestra dedicata" Click="ExpandGameInfo_Click">
                                             <Path Data="M 7,1 H 11 V 5 M 11,1 L 6.5,5.5 M 5,11 H 1 V 7 M 1,11 L 5.5,6.5"
                                                   Width="12" Height="12" Stroke="#B8C0CE" StrokeThickness="1.5"
                                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                                         </Button>
-                                        <Button x:Name="CloseGameInfoBtn" Content="✕" Width="28" Height="26" Padding="0"
-                                                Style="{StaticResource ToolbarButtonStyle}" Background="Transparent" BorderThickness="0"
+                                        <Button x:Name="CloseGameInfoBtn" Content="✕" Width="28" Height="26"
+                                                Style="{StaticResource GhostIconButtonStyle}"
                                                 FontSize="12" Foreground="#B8C0CE"
                                                 ToolTip="Chiudi pannello (Esc)" Click="CloseGameInfo_Click"/>
                                     </StackPanel>
@@ -348,30 +354,32 @@
                                         </StackPanel>
                                     </Grid>
 
-                                    <!-- Primary Play + Utility Bar -->
-                                    <Grid Margin="0,0,0,10">
+                                    <!-- Primary Play + Secondary Action Row -->
+                                    <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Button x:Name="GameInfoPlayBtn" Grid.Column="0" Content="▶  Avvia gioco"
-                                                Style="{StaticResource AccentButtonStyle}" Height="34" Padding="12,6"
-                                                Click="GameInfoPlay_Click"/>
-                                        <Button x:Name="GameInfoFavBtn" Grid.Column="1" Content="☆" Width="34" Height="34" Padding="0" Margin="6,0,0,0"
-                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="15"
+                                                Style="{StaticResource AccentButtonStyle}" Height="34" Padding="14,0" FontSize="13"
+                                                VerticalAlignment="Center" Click="GameInfoPlay_Click"/>
+                                        <Button x:Name="GameInfoFavBtn" Grid.Column="1" Content="☆" Width="30" Height="30" Padding="0" Margin="8,0,0,0"
+                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="14" VerticalAlignment="Center"
                                                 ToolTip="Aggiungi / rimuovi dai Preferiti" Click="GameInfoFav_Click"/>
-                                        <Button x:Name="GameInfoRefreshBtn" Grid.Column="2" Content="↻" Width="34" Height="34" Padding="0" Margin="6,0,0,0"
-                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="14"
+                                        <Button x:Name="GameInfoRefreshBtn" Grid.Column="2" Content="↻" Width="30" Height="30" Padding="0" Margin="5,0,0,0"
+                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="13.5" VerticalAlignment="Center"
                                                 ToolTip="Aggiorna metadati e screenshot online" Click="GameInfoRefresh_Click"/>
-                                        <Button x:Name="GameInfoWikiBtn" Grid.Column="3" Content="Web ↗" Height="34" Padding="10,6" Margin="6,0,0,0"
-                                                Style="{StaticResource ToolbarButtonStyle}" FontSize="12"
-                                                ToolTip="Apri scheda web / fonte online" Visibility="Collapsed" Click="GameInfoWiki_Click"/>
                                     </Grid>
-                                    <Button x:Name="GameInfoManualBtn" Content="📖  Associa manuale PDF..." Height="30" Padding="10,4" Margin="0,0,0,14"
-                                            Style="{StaticResource ToolbarButtonStyle}" FontSize="11.5" HorizontalAlignment="Left"
-                                            Click="GameInfoManual_Click"/>
+                                    <!-- Tertiary Utility Row -->
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                        <Button x:Name="GameInfoManualBtn" Content="📖  Associa manuale PDF..." Height="26" Padding="10,0" Margin="0,0,6,4"
+                                                Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center"
+                                                Click="GameInfoManual_Click"/>
+                                        <Button x:Name="GameInfoWikiBtn" Content="Web ↗" Height="26" Padding="10,0" Margin="0,0,0,4"
+                                                Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center"
+                                                ToolTip="Apri scheda web / fonte online" Visibility="Collapsed" Click="GameInfoWiki_Click"/>
+                                    </WrapPanel>
 
                                     <!-- Screenshots Section -->
                                     <StackPanel x:Name="GameInfoScreenshotsSection" Margin="0,0,0,16" Visibility="Collapsed">

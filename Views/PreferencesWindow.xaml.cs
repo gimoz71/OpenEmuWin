@@ -46,7 +46,7 @@ public partial class PreferencesWindow : Window
         SystemsToggleGrid.Children.Clear();
         foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
-            var contentPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var contentPanel = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center };
             var iconBmp = sys.LoadIconBitmap();
             if (iconBmp != null)
             {
@@ -60,17 +60,25 @@ public partial class PreferencesWindow : Window
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                DockPanel.SetDock(img, Dock.Left);
                 contentPanel.Children.Add(img);
             }
-            contentPanel.Children.Add(new TextBlock { Text = sys.Name, VerticalAlignment = VerticalAlignment.Center });
+            contentPanel.Children.Add(new TextBlock
+            {
+                Text = sys.Name,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
 
             var cb = new CheckBox
             {
                 Content = contentPanel,
                 IsChecked = App.Library.Settings.EnabledSystems.Contains(sys.Id),
                 Foreground = (Brush)FindResource("TextPrimaryBrush"),
-                FontSize = 12.5,
-                Margin = new Thickness(6, 6, 6, 6),
+                FontSize = 12,
+                Margin = new Thickness(4, 5, 4, 5),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = sys.Name,
                 Tag = sys.Id
             };
             cb.Checked += SystemToggle_Changed;

@@ -9,100 +9,75 @@
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BgWindowBrush}"
         ResizeMode="CanResizeWithGrip">
+    <Window.Resources>
+        <Style x:Key="PrefSegmentTabStyle" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#B2B8C6"/>
+            <Setter Property="MinWidth" Value="92"/>
+            <Setter Property="Margin" Value="1,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="14,5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                <Setter Property="Foreground" Value="#E6EAF2"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="66"/>
+            <RowDefinition Height="68"/>
             <RowDefinition Height="1"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- OpenEmu-style Top Icon Tab Bar -->
+        <!-- OpenEmu-style Top Segmented Icon Tab Bar (cohesive with Grid/List switcher) -->
         <Border Grid.Row="0" Background="{StaticResource ToolbarBrush}">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <RadioButton x:Name="TabLibraryBtn" GroupName="PrefTabs" IsChecked="True" Margin="8,0" Checked="TabChanged" Cursor="Hand">
-                    <RadioButton.Template>
-                        <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="📚" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Libreria" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </RadioButton.Template>
-                </RadioButton>
+            <Border Background="#1B1D22" CornerRadius="8" Padding="3" BorderBrush="#343740" BorderThickness="1"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <UniformGrid Rows="1">
+                    <RadioButton x:Name="TabLibraryBtn" GroupName="PrefTabs" IsChecked="True" Style="{StaticResource PrefSegmentTabStyle}" Checked="TabChanged">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="📚" FontSize="16" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Libreria" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
 
-                <RadioButton x:Name="TabGameplayBtn" GroupName="PrefTabs" Margin="8,0" Checked="TabChanged" Cursor="Hand">
-                    <RadioButton.Template>
-                        <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="🖥" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Gioco" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </RadioButton.Template>
-                </RadioButton>
+                    <RadioButton x:Name="TabGameplayBtn" GroupName="PrefTabs" Style="{StaticResource PrefSegmentTabStyle}" Checked="TabChanged">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="🖥" FontSize="16" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Gioco" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
 
-                <RadioButton x:Name="TabControlsBtn" GroupName="PrefTabs" Margin="8,0" Checked="TabChanged" Cursor="Hand">
-                    <RadioButton.Template>
-                        <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="🎮" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Controlli" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </RadioButton.Template>
-                </RadioButton>
+                    <RadioButton x:Name="TabControlsBtn" GroupName="PrefTabs" Style="{StaticResource PrefSegmentTabStyle}" Checked="TabChanged">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="🎮" FontSize="16" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Controlli" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
 
-                <RadioButton x:Name="TabCoresBtn" GroupName="PrefTabs" Margin="8,0" Checked="TabChanged" Cursor="Hand">
-                    <RadioButton.Template>
-                        <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="16,6">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="⚙" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Core" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#2DFFFFFF"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </RadioButton.Template>
-                </RadioButton>
-            </StackPanel>
+                    <RadioButton x:Name="TabCoresBtn" GroupName="PrefTabs" Style="{StaticResource PrefSegmentTabStyle}" Checked="TabChanged">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="⚙" FontSize="16" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Core" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
+                </UniformGrid>
+            </Border>
         </Border>
 
         <Rectangle Grid.Row="1" Fill="{StaticResource BorderHairlineBrush}"/>
@@ -123,13 +98,13 @@
                                        FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <Button x:Name="ToggleAllSystemsBtn" Grid.Column="1" Content="Seleziona tutto"
-                                Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center"
+                                Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" VerticalAlignment="Center"
                                 Click="ToggleAllSystems_Click"/>
                     </Grid>
 
-                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14" MaxHeight="195">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <UniformGrid x:Name="SystemsToggleGrid" Columns="2"/>
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="12,10,6,10" MaxHeight="220">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <controls:ElasticGridPanel x:Name="SystemsToggleGrid" ItemWidth="220" MinHorizontalGap="10" VerticalGap="2"/>
                         </ScrollViewer>
                     </Border>
 
@@ -138,9 +113,9 @@
                     <ListBox x:Name="RomFoldersList" Height="74" Background="#1A1C20"
                              BorderBrush="#2C2F37" Foreground="{StaticResource TextPrimaryBrush}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,12">
-                        <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Click="AddRomFolder_Click"/>
-                        <Button Content="Rimuovi" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="RemoveRomFolder_Click"/>
-                        <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Margin="8,0,0,0" Click="ScanNow_Click"/>
+                        <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Height="32" Padding="14,0" VerticalAlignment="Center" Click="AddRomFolder_Click"/>
+                        <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Height="29" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="ScanNow_Click"/>
+                        <Button Content="Rimuovi" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="RemoveRomFolder_Click"/>
                     </StackPanel>
 
                     <!-- Library Maintenance Group -->
@@ -148,15 +123,15 @@
                         <StackPanel>
                             <TextBlock Text="Manutenzione libreria &amp; contenuti" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <WrapPanel>
-                                <Button x:Name="CleanupLibraryBtn" Content="Pulisci libreria" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="CleanupLibrary_Click"
+                                <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="FetchMissingArt_Click"/>
+                                <Button x:Name="CleanupLibraryBtn" Content="Pulisci libreria" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="CleanupLibrary_Click"
                                         ToolTip="Rimuove dalla libreria i giochi i cui file ROM non esistono più (inclusi dischi esterni scollegati) e le voci duplicate. Non elimina file, stati salvati o screenshot."/>
-                                <Button x:Name="ClearCacheBtn" Content="Pulisci cache..." Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="ClearCache_Click"
-                                        ToolTip="Rimuove cartelle _extracted orfane e, a scelta, svuota la cache copertine/info"/>
-                                <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="FetchMissingArt_Click"/>
-                                <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (CD/DVD)" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="GroupMultiDisc_Click"
-                                        ToolTip="Raggruppa automaticamente giochi (Disc 1), (Disc 2)... creando una playlist .m3u"/>
-                                <Button Content="Diagnostica BIOS / Arcade..." Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,0,6" Click="Diagnostics_Click"
+                                <Button Content="Diagnostica BIOS / Arcade..." Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="Diagnostics_Click"
                                         ToolTip="Verifica i file BIOS mancanti e l'integrità dei romset Arcade/MAME"/>
+                                <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (CD/DVD)" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="GroupMultiDisc_Click"
+                                        ToolTip="Raggruppa automaticamente giochi (Disc 1), (Disc 2)... creando una playlist .m3u"/>
+                                <Button x:Name="ClearCacheBtn" Content="Pulisci cache..." Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,0,6" Click="ClearCache_Click"
+                                        ToolTip="Rimuove cartelle _extracted orfane e, a scelta, svuota la cache copertine/info"/>
                             </WrapPanel>
                             <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF" Margin="0,4,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -172,12 +147,12 @@
                     <TextBlock x:Name="LibraryLocationText" Text="" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
                                TextTrimming="CharacterEllipsis" Margin="0,12,0,6"/>
                     <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
-                        <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="OpenLibraryFolder_Click"/>
-                        <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,6" Click="OpenBiosFolder_Click"/>
-                        <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Padding="12,5" Margin="0,0,10,6" Click="MoveLibrary_Click"/>
-                        <Border VerticalAlignment="Center" Margin="0,0,0,6"
-                                Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="8,3">
-                            <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold" Foreground="#4CC38A"/>
+                        <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" Margin="0,0,8,6" VerticalAlignment="Center" Click="MoveLibrary_Click"/>
+                        <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" Margin="0,0,6,6" VerticalAlignment="Center" Click="OpenLibraryFolder_Click"/>
+                        <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" Margin="0,0,10,6" VerticalAlignment="Center" Click="OpenBiosFolder_Click"/>
+                        <Border Height="26" VerticalAlignment="Center" Margin="0,0,0,6"
+                                Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="9,0">
+                            <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold" Foreground="#4CC38A" VerticalAlignment="Center"/>
                         </Border>
                     </WrapPanel>
                 </StackPanel>
@@ -217,7 +192,7 @@
                                            Foreground="{StaticResource TextSecondaryBrush}"
                                            VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
                                 <Button Grid.Column="1" Content="Ripristina predefiniti"
-                                        Style="{StaticResource ToolbarButtonStyle}" Padding="10,4"
+                                        Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
                                         Click="ResetVideoFilters_Click"/>
                             </Grid>
 
@@ -239,7 +214,7 @@
                     <StackPanel x:Name="VectorBeamSection" Visibility="Collapsed">
                         <Grid Margin="0,18,0,10">
                             <TextBlock Text="Monitor Vector CRT (Vectrex &amp; Arcade MAME X-Y)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <Button Content="Ripristina beam" Style="{StaticResource ToolbarButtonStyle}" Padding="10,4"
+                            <Button Content="Ripristina beam" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
                                     HorizontalAlignment="Right" Click="ResetVectorBeam_Click"/>
                         </Grid>
 
@@ -323,7 +298,7 @@
                                 <ComboBox x:Name="ArcadeCoreCombo" Grid.Column="1" Margin="0,0,10,0"
                                           SelectionChanged="ArcadeCoreCombo_SelectionChanged"/>
                                 <Button x:Name="ArcadeCoreInstallBtn" Grid.Column="2" Content="Installa"
-                                        Style="{StaticResource AccentButtonStyle}" Padding="12,5"
+                                        Style="{StaticResource AccentButtonStyle}" Height="30" Padding="14,0"
                                         Click="ArcadeCoreInstall_Click"/>
                             </Grid>
 
@@ -365,7 +340,7 @@
                             </Grid>
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="RaTestBtn" Content="Verifica connessione" Style="{StaticResource ToolbarButtonStyle}"
-                                        Click="RaTest_Click"/>
+                                        Height="29" Padding="12,0" Click="RaTest_Click"/>
                                 <TextBlock x:Name="RaStatusText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11.5"
                                            Foreground="{StaticResource TextSecondaryBrush}"/>
                             </StackPanel>
