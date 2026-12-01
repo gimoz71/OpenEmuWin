@@ -668,20 +668,15 @@ public partial class MainWindow : Window
             };
 
             var playBtn = CreateCardCircleButton(
-                new TextBlock
-                {
-                    Text = "▶",
-                    FontSize = 16,
-                    Foreground = Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(2.5, 0, 0, 0)
-                },
-                bgColor: Color.FromArgb(235, 30, 120, 240),
-                hoverBgColor: Color.FromArgb(255, 51, 137, 255),
-                borderColor: Color.FromArgb(210, 100, 175, 255),
+                CreatePlayVectorIcon(),
+                topBgColor: Color.FromArgb(245, 51, 145, 255),
+                bottomBgColor: Color.FromArgb(245, 22, 104, 220),
+                hoverTopBgColor: Color.FromArgb(255, 76, 161, 255),
+                hoverBottomBgColor: Color.FromArgb(255, 34, 121, 242),
+                borderColor: Color.FromArgb(145, 168, 212, 255),
+                borderThickness: 1.0,
                 tooltip: "Avvia gioco");
-            playBtn.Margin = new Thickness(0, 0, 10, 0);
+            playBtn.Margin = new Thickness(0, 0, 12, 0);
             playBtn.Click += async (_, args) =>
             {
                 args.Handled = true;
@@ -689,21 +684,13 @@ public partial class MainWindow : Window
             };
 
             var infoBtn = CreateCardCircleButton(
-                new TextBlock
-                {
-                    Text = "i",
-                    FontFamily = new FontFamily("Georgia"),
-                    FontStyle = FontStyles.Italic,
-                    FontWeight = FontWeights.Bold,
-                    FontSize = 18,
-                    Foreground = Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, -1, 0, 0)
-                },
-                bgColor: Color.FromArgb(218, 28, 32, 42),
-                hoverBgColor: Color.FromArgb(245, 44, 50, 66),
-                borderColor: isInspected ? Color.FromRgb(30, 120, 240) : Color.FromArgb(175, 215, 224, 242),
+                CreateInfoVectorIcon(),
+                topBgColor: Color.FromArgb(232, 46, 51, 62),
+                bottomBgColor: Color.FromArgb(240, 27, 31, 39),
+                hoverTopBgColor: Color.FromArgb(246, 60, 67, 82),
+                hoverBottomBgColor: Color.FromArgb(248, 37, 42, 53),
+                borderColor: isInspected ? Color.FromRgb(51, 145, 255) : Color.FromArgb(95, 255, 255, 255),
+                borderThickness: isInspected ? 1.5 : 1.0,
                 tooltip: "Dettagli gioco, storia e screenshot");
             infoBtn.Click += async (_, args) =>
             {
@@ -766,22 +753,87 @@ public partial class MainWindow : Window
         }
     }
 
-    private static Button CreateCardCircleButton(
+    internal static UIElement CreatePlayVectorIcon() =>
+        new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 3.2,2.1 C 3.2,1.15 4.25,0.6 5.05,1.1 L 13.75,6.95 C 14.45,7.42 14.45,8.58 13.75,9.05 L 5.05,14.9 C 4.25,15.4 3.2,14.85 3.2,13.9 Z"),
+            Fill = new SolidColorBrush(Color.FromRgb(250, 252, 255)),
+            Width = 16,
+            Height = 16,
+            Stretch = Stretch.None,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(1.5, 0, 0, 0),
+            SnapsToDevicePixels = false
+        };
+
+    internal static UIElement CreateInfoVectorIcon()
+    {
+        var canvas = new Canvas
+        {
+            Width = 16,
+            Height = 16,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var iconFill = new SolidColorBrush(Color.FromRgb(250, 252, 255));
+
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 2.8,
+            Height = 2.8,
+            Fill = iconFill
+        };
+        Canvas.SetLeft(dot, 6.6);
+        Canvas.SetTop(dot, 1.8);
+        canvas.Children.Add(dot);
+
+        var stem = new System.Windows.Shapes.Rectangle
+        {
+            Width = 2.6,
+            Height = 7.8,
+            RadiusX = 1.3,
+            RadiusY = 1.3,
+            Fill = iconFill
+        };
+        Canvas.SetLeft(stem, 6.7);
+        Canvas.SetTop(stem, 6.4);
+        canvas.Children.Add(stem);
+
+        return canvas;
+    }
+
+    internal static Button CreateCardCircleButton(
         UIElement content,
-        Color bgColor,
-        Color hoverBgColor,
+        Color topBgColor,
+        Color bottomBgColor,
+        Color hoverTopBgColor,
+        Color hoverBottomBgColor,
         Color borderColor,
+        double borderThickness,
         string tooltip)
     {
+        var normalBg = new LinearGradientBrush(topBgColor, bottomBgColor, 90);
+        var hoverBg = new LinearGradientBrush(hoverTopBgColor, hoverBottomBgColor, 90);
+
         var template = new ControlTemplate(typeof(Button));
         var borderFactory = new FrameworkElementFactory(typeof(Border));
         borderFactory.Name = "CircleBd";
-        borderFactory.SetValue(Border.WidthProperty, 42.0);
-        borderFactory.SetValue(Border.HeightProperty, 42.0);
-        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(21));
-        borderFactory.SetValue(Border.BackgroundProperty, new SolidColorBrush(bgColor));
-        borderFactory.SetValue(Border.BorderBrushProperty, new SolidColorBrush(borderColor));
-        borderFactory.SetValue(Border.BorderThicknessProperty, new Thickness(1.5));
+        borderFactory.SetValue(Border.WidthProperty, 44.0);
+        borderFactory.SetValue(Border.HeightProperty, 44.0);
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(22));
+        borderFactory.SetValue(Border.BackgroundProperty, normalBg);
+        borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+        borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+        borderFactory.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+        borderFactory.SetValue(FrameworkElement.UseLayoutRoundingProperty, true);
+        borderFactory.SetValue(UIElement.EffectProperty, new System.Windows.Media.Effects.DropShadowEffect
+        {
+            BlurRadius = 12,
+            ShadowDepth = 2,
+            Opacity = 0.45,
+            Color = Colors.Black
+        });
 
         var presenterFactory = new FrameworkElementFactory(typeof(ContentPresenter));
         presenterFactory.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
@@ -790,20 +842,22 @@ public partial class MainWindow : Window
         template.VisualTree = borderFactory;
 
         var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(hoverBgColor), "CircleBd"));
+        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg, "CircleBd"));
         template.Triggers.Add(hoverTrigger);
 
         var pressTrigger = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
-        pressTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.82, "CircleBd"));
+        pressTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.85, "CircleBd"));
         template.Triggers.Add(pressTrigger);
 
         return new Button
         {
-            Width = 42,
-            Height = 42,
+            Width = 44,
+            Height = 44,
             Cursor = Cursors.Hand,
             ToolTip = tooltip,
             Content = content,
+            BorderBrush = new SolidColorBrush(borderColor),
+            BorderThickness = new Thickness(borderThickness),
             Template = template,
             Focusable = false
         };
@@ -1716,14 +1770,17 @@ public partial class MainWindow : Window
     private void UpdateInspectedCardHighlights()
     {
         var defaultBorder = new SolidColorBrush(Color.FromRgb(48, 52, 62));
+        var defaultInfoBorder = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
         var activeBrush = (Brush)FindResource("AccentBlueBrush");
+        var activeInfoBrush = new SolidColorBrush(Color.FromRgb(51, 145, 255));
 
         foreach (var (gameId, entry) in _cardArtMap)
         {
             bool active = _inspectedGame?.Id == gameId;
             entry.artBox.BorderBrush = active ? activeBrush : defaultBorder;
             entry.artBox.BorderThickness = new Thickness(active ? 1.5 : 1);
-            entry.infoBtn.Tag = active;
+            entry.infoBtn.BorderBrush = active ? activeInfoBrush : defaultInfoBorder;
+            entry.infoBtn.BorderThickness = new Thickness(active ? 1.5 : 1.0);
         }
     }
 
@@ -1747,6 +1804,23 @@ public partial class MainWindow : Window
     }
 
     private void CloseGameInfo_Click(object sender, RoutedEventArgs e) => CloseGameInfoPanel();
+
+    private void GameInfoPanel_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (GameInfoScrollViewer.ScrollableHeight <= 0)
+            return;
+
+        Point pos = e.GetPosition(GameInfoScrollViewer);
+        if (pos.X < 0 || pos.Y < 0 || pos.X > GameInfoScrollViewer.ActualWidth || pos.Y > GameInfoScrollViewer.ActualHeight)
+            return;
+
+        double nextOffset = Math.Clamp(
+            GameInfoScrollViewer.VerticalOffset - e.Delta * 0.65,
+            0.0,
+            GameInfoScrollViewer.ScrollableHeight);
+        GameInfoScrollViewer.ScrollToVerticalOffset(nextOffset);
+        e.Handled = true;
+    }
 
     private void ExpandGameInfo_Click(object sender, RoutedEventArgs e)
     {

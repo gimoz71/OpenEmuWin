@@ -214,8 +214,8 @@
                     <!-- Main Center Content -->
                     <Grid Grid.Column="0">
                         <!-- 1. Games Grid View -->
-                        <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
-                            <controls:ElasticGridPanel x:Name="GamesWrapPanel" ItemWidth="190" MinHorizontalGap="20" VerticalGap="24"/>
+                        <ScrollViewer x:Name="GamesGridScroll" Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+                            <controls:ElasticGridPanel x:Name="GamesWrapPanel" Background="Transparent" ItemWidth="190" MinHorizontalGap="20" VerticalGap="24"/>
                         </ScrollViewer>
 
                         <!-- 2. Games List View -->
@@ -235,13 +235,13 @@
                         </ListView>
 
                         <!-- 3. Save States Gallery -->
-                        <ScrollViewer x:Name="SaveStatesScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
-                            <controls:ElasticGridPanel x:Name="SaveStatesWrapPanel" ItemWidth="220" MinHorizontalGap="20" VerticalGap="20"/>
+                        <ScrollViewer x:Name="SaveStatesScroll" Background="Transparent" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+                            <controls:ElasticGridPanel x:Name="SaveStatesWrapPanel" Background="Transparent" ItemWidth="220" MinHorizontalGap="20" VerticalGap="20"/>
                         </ScrollViewer>
 
                         <!-- 4. Screenshots Gallery -->
-                        <ScrollViewer x:Name="ScreenshotsScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
-                            <controls:ElasticGridPanel x:Name="ScreenshotsWrapPanel" ItemWidth="230" MinHorizontalGap="20" VerticalGap="20"/>
+                        <ScrollViewer x:Name="ScreenshotsScroll" Background="Transparent" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+                            <controls:ElasticGridPanel x:Name="ScreenshotsWrapPanel" Background="Transparent" ItemWidth="230" MinHorizontalGap="20" VerticalGap="20"/>
                         </ScrollViewer>
 
                         <!-- 5. OpenEmu-style Empty State -->
@@ -263,7 +263,8 @@
                     <Rectangle x:Name="GameInfoHairline" Grid.Column="1" Width="1" Fill="{StaticResource BorderHairlineBrush}" Visibility="Collapsed"/>
 
                     <!-- Right-Side Integrated Inspector Panel (Option 2 + Expand Button) -->
-                    <Border x:Name="GameInfoPanel" Grid.Column="2" Width="395" Background="#1A1C22" Visibility="Collapsed">
+                    <Border x:Name="GameInfoPanel" Grid.Column="2" Width="395" Background="#1A1C22" Visibility="Collapsed"
+                            PreviewMouseWheel="GameInfoPanel_PreviewMouseWheel">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="42"/>
@@ -296,8 +297,9 @@
                                          Foreground="{StaticResource AccentBlueBrush}" Background="Transparent" BorderThickness="0"/>
 
                             <!-- Scrollable Details -->
-                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="16,14">
-                                <StackPanel>
+                            <ScrollViewer x:Name="GameInfoScrollViewer" Grid.Row="2" Background="Transparent"
+                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,14">
+                                <StackPanel Background="Transparent">
                                     <!-- Compact Hero -->
                                     <Grid Margin="0,0,0,14">
                                         <Grid.ColumnDefinitions>

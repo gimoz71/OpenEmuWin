@@ -7,7 +7,8 @@
         MinWidth="740" MinHeight="520"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BgWindowBrush}"
-        PreviewKeyDown="Window_PreviewKeyDown">
+        PreviewKeyDown="Window_PreviewKeyDown"
+        PreviewMouseWheel="Window_PreviewMouseWheel">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -44,8 +45,9 @@
                      Foreground="{StaticResource AccentBlueBrush}" Background="Transparent" BorderThickness="0"/>
 
         <!-- Main Scrollable Content -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="24,20">
-            <StackPanel>
+        <ScrollViewer x:Name="MainScrollViewer" Grid.Row="2" Background="Transparent"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,20">
+            <StackPanel Background="Transparent">
                 <!-- Hero Section -->
                 <Grid Margin="0,0,0,22">
                     <Grid.ColumnDefinitions>
@@ -97,9 +99,7 @@
                         <TextBlock Text="Clicca su uno screenshot per ingrandirlo" FontSize="11"
                                    Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
                     </Grid>
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="ScreenshotsStrip" Orientation="Horizontal"/>
-                    </ScrollViewer>
+                    <WrapPanel x:Name="ScreenshotsStrip" Orientation="Horizontal"/>
                 </StackPanel>
 
                 <!-- Overview & History Card -->

@@ -315,6 +315,23 @@ public partial class GameInfoWindow : Window
     private void LightboxBackdrop_Click(object sender, MouseButtonEventArgs e) => LightboxOverlay.Visibility = Visibility.Collapsed;
     private void LightboxCard_StopPropagation(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
+    private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (LightboxOverlay.Visibility == Visibility.Visible || MainScrollViewer.ScrollableHeight <= 0)
+            return;
+
+        Point pos = e.GetPosition(MainScrollViewer);
+        if (pos.X < 0 || pos.Y < 0 || pos.X > MainScrollViewer.ActualWidth || pos.Y > MainScrollViewer.ActualHeight)
+            return;
+
+        double nextOffset = Math.Clamp(
+            MainScrollViewer.VerticalOffset - e.Delta * 0.65,
+            0.0,
+            MainScrollViewer.ScrollableHeight);
+        MainScrollViewer.ScrollToVerticalOffset(nextOffset);
+        e.Handled = true;
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
