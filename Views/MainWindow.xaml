@@ -68,10 +68,12 @@
 
                         <!-- Cover Size Zoom Slider -->
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                            <TextBlock Text="▫" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Border Width="8" Height="8" BorderBrush="#B4B8C2" BorderThickness="1.5" CornerRadius="1"
+                                    VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="Copertine piccole"/>
                             <Slider x:Name="ZoomSlider" Width="96" Minimum="115" Maximum="240" Value="165"
                                     VerticalAlignment="Center" ValueChanged="ZoomSlider_ValueChanged" ToolTip="Dimensione copertine"/>
-                            <TextBlock Text="▪" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                            <Border Width="12" Height="12" BorderBrush="#B4B8C2" BorderThickness="2" CornerRadius="1.5"
+                                    VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="Copertine grandi"/>
                         </StackPanel>
                     </StackPanel>
 
