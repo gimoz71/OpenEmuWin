@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Media3D;
 using OpenEmuWin.Models;
 
 namespace OpenEmuWin.Shaders;
@@ -29,6 +30,14 @@ public class RetroShaderEffect : ShaderEffect
         DependencyProperty.Register(nameof(TintColor), typeof(Color), typeof(RetroShaderEffect),
             new UIPropertyMetadata(Colors.White, PixelShaderConstantCallback(2)));
 
+    public static readonly DependencyProperty VectorParamsProperty =
+        DependencyProperty.Register(nameof(BeamSettings), typeof(Point3D), typeof(RetroShaderEffect),
+            new UIPropertyMetadata(new Point3D(1.0, 1.0, 0.22), PixelShaderConstantCallback(3)));
+
+    public static readonly DependencyProperty FlickerPhaseProperty =
+        DependencyProperty.Register(nameof(FlickerPhase), typeof(double), typeof(RetroShaderEffect),
+            new UIPropertyMetadata(0.0, PixelShaderConstantCallback(4)));
+
     public Brush Input
     {
         get => (Brush)GetValue(InputProperty);
@@ -53,6 +62,18 @@ public class RetroShaderEffect : ShaderEffect
         set => SetValue(TintColorProperty, value);
     }
 
+    public Point3D BeamSettings
+    {
+        get => (Point3D)GetValue(VectorParamsProperty);
+        set => SetValue(VectorParamsProperty, value);
+    }
+
+    public double FlickerPhase
+    {
+        get => (double)GetValue(FlickerPhaseProperty);
+        set => SetValue(FlickerPhaseProperty, value);
+    }
+
     public RetroShaderEffect(string shaderFileName)
     {
         PixelShader = _shaderCache.GetOrAdd(shaderFileName, name =>
@@ -69,6 +90,8 @@ public class RetroShaderEffect : ShaderEffect
         UpdateShaderValue(SourceSizeProperty);
         UpdateShaderValue(OutputSizeProperty);
         UpdateShaderValue(TintColorProperty);
+        UpdateShaderValue(VectorParamsProperty);
+        UpdateShaderValue(FlickerPhaseProperty);
     }
 
     public static RetroShaderEffect? CreateForMode(VideoFilterMode mode) => mode switch
@@ -80,11 +103,25 @@ public class RetroShaderEffect : ShaderEffect
         _ => null
     };
 
-    public static RetroShaderEffect? CreateForVector(VectorDisplayStyle style) => style switch
+    public static RetroShaderEffect? CreateForVector(
+        VectorDisplayStyle style,
+        double beamWidth = 1.0,
+        double glow = 1.0,
+        double flicker = 0.22,
+        double phase = 0.0)
     {
-        VectorDisplayStyle.VectorCrtP4 => new RetroShaderEffect("VectorCrt") { TintColor = Color.FromRgb(204, 235, 255) },
-        VectorDisplayStyle.VectorCrtGreen => new RetroShaderEffect("VectorCrt") { TintColor = Color.FromRgb(56, 255, 118) },
-        VectorDisplayStyle.VectorCrtAmber => new RetroShaderEffect("VectorCrt") { TintColor = Color.FromRgb(255, 178, 52) },
-        _ => null
-    };
+        var beam = new Point3D(
+            Math.Clamp(beamWidth, 0.35, 2.50),
+            Math.Clamp(glow, 0.0, 2.0),
+            Math.Clamp(flicker, 0.0, 1.0));
+
+        return style switch
+        {
+            VectorDisplayStyle.VectorCrtColor => new RetroShaderEffect("VectorCrt") { TintColor = Color.FromArgb(255, 255, 255, 255), BeamSettings = beam, FlickerPhase = phase },
+            VectorDisplayStyle.VectorCrtP4 => new RetroShaderEffect("VectorCrt") { TintColor = Color.FromArgb(0, 204, 235, 255), BeamSettings = beam, FlickerPhase = phase },
+            VectorDisplayStyle.VectorCrtGreen => new RetroShaderEffect("VectorCrt") { TintColor = Color.FromArgb(0, 56, 255, 118), BeamSettings = beam, FlickerPhase = phase },
+            VectorDisplayStyle.VectorCrtAmber => new RetroShaderEffect("VectorCrt") { TintColor = Color.FromArgb(0, 255, 178, 52), BeamSettings = beam, FlickerPhase = phase },
+            _ => null
+        };
+    }
 }

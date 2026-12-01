@@ -53,6 +53,7 @@ public sealed class LibretroHost : IDisposable
     private readonly byte[] _messageBuf = new byte[512];
     private readonly short[] _joypadSnapshot = new short[16];
     private volatile bool _vectorPersistence;
+    private volatile int _vectorDecay256 = 174;
     private int _frameWidth;
     private int _frameHeight;
     private int _outputWidth;
@@ -113,10 +114,11 @@ public sealed class LibretroHost : IDisposable
     public void SetInputProfile(InputMappingProfile profile) => _inputProfile = profile;
     public void SetVideoFilter(VideoFilterMode mode) => _videoFilter = mode;
 
-    public void SetVectorPersistence(bool enabled)
+    public void SetVectorPersistence(bool enabled, double persistenceAmount = 0.68)
     {
-        _vectorPersistence = enabled;
-        if (!enabled)
+        _vectorDecay256 = (int)Math.Round(Math.Clamp(persistenceAmount, 0.0, 0.90) * 256.0);
+        _vectorPersistence = enabled && _vectorDecay256 > 2;
+        if (!_vectorPersistence)
         {
             lock (_frameLock)
                 _prevFrameBgra = Array.Empty<byte>();
@@ -741,11 +743,12 @@ public sealed class LibretroHost : IDisposable
                     fixed (byte* dst = _frameBgra)
                     fixed (byte* prev = _prevFrameBgra)
                     {
+                        int decay = _vectorDecay256;
                         for (int i = 0; i < frameBytes; i += 4)
                         {
-                            byte pb = (byte)((prev[i] * 174) >> 8);
-                            byte pg = (byte)((prev[i + 1] * 174) >> 8);
-                            byte pr = (byte)((prev[i + 2] * 174) >> 8);
+                            byte pb = (byte)((prev[i] * decay) >> 8);
+                            byte pg = (byte)((prev[i + 1] * decay) >> 8);
+                            byte pr = (byte)((prev[i + 2] * decay) >> 8);
                             byte ob = dst[i] > pb ? dst[i] : pb;
                             byte og = dst[i + 1] > pg ? dst[i + 1] : pg;
                             byte or_ = dst[i + 2] > pr ? dst[i + 2] : pr;

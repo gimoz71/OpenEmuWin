@@ -226,6 +226,7 @@ public partial class PreferencesWindow : Window
         }
 
         PopulateFilterComboForSelectedSystem();
+        PopulateVectorBeamControls();
         AspectRatioCheck.IsChecked = App.Library.Settings.MaintainAspectRatio;
         AutoSaveCheck.IsChecked = App.Library.Settings.AutoSaveOnExit;
         SeparateWindowCheck.IsChecked = App.Library.Settings.SeparateGameWindow;
@@ -321,6 +322,96 @@ public partial class PreferencesWindow : Window
     {
         if (_isInitializing) return;
         PopulateFilterComboForSelectedSystem();
+        PopulateVectorBeamControls();
+    }
+
+    private void PopulateVectorBeamControls()
+    {
+        var sys = GetSelectedGameplaySystem();
+        if (VectorBeamSection == null || sys == null) return;
+
+        VectorBeamSection.Visibility = (sys.IsVectorDisplay || sys.Id == "arcade")
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+        try
+        {
+            var s = App.Library.Settings;
+            ArcadeVectorStyleCombo.Items.Clear();
+            var arcadeStyles = new (VectorDisplayStyle style, string label)[]
+            {
+                (VectorDisplayStyle.VectorCrtColor, "Vector CRT (Colori X-Y Originali)"),
+                (VectorDisplayStyle.VectorCrtP4,    "Vector CRT (Bianco P4)"),
+                (VectorDisplayStyle.VectorCrtGreen, "Vector CRT (Verde P31)"),
+                (VectorDisplayStyle.VectorCrtAmber, "Vector CRT (Ambra)"),
+                (VectorDisplayStyle.VectorClean,    "Vector Nitido (Senza Shader)")
+            };
+            ComboBoxItem? sel = null;
+            foreach (var (st, lbl) in arcadeStyles)
+            {
+                var item = new ComboBoxItem { Content = lbl, Tag = st.ToString() };
+                ArcadeVectorStyleCombo.Items.Add(item);
+                if (st == s.ArcadeVectorStyle) sel = item;
+            }
+            ArcadeVectorStyleCombo.SelectedItem = sel ?? ArcadeVectorStyleCombo.Items[0];
+
+            PrefBeamWidthSlider.Value = Math.Clamp(s.VectorBeamWidth, 0.35, 2.50);
+            PrefBeamGlowSlider.Value = Math.Clamp(s.VectorGlow, 0.0, 2.00);
+            PrefBeamFlickerSlider.Value = Math.Clamp(s.VectorFlicker, 0.0, 1.00);
+            PrefBeamPersistenceSlider.Value = Math.Clamp(s.VectorPersistence, 0.0, 0.90);
+            UpdatePrefBeamValueLabels();
+        }
+        finally
+        {
+            _isInitializing = prevInit;
+        }
+    }
+
+    private void UpdatePrefBeamValueLabels()
+    {
+        if (PrefBeamWidthText == null) return;
+        PrefBeamWidthText.Text = $"{PrefBeamWidthSlider.Value:0.00}×";
+        PrefBeamGlowText.Text = $"{Math.Round(PrefBeamGlowSlider.Value * 100):0}%";
+        PrefBeamFlickerText.Text = $"{Math.Round(PrefBeamFlickerSlider.Value * 100):0}%";
+        PrefBeamPersistenceText.Text = $"{Math.Round(PrefBeamPersistenceSlider.Value * 100):0}%";
+    }
+
+    private void ArcadeVectorStyleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (ArcadeVectorStyleCombo.SelectedItem is ComboBoxItem item &&
+            Enum.TryParse<VectorDisplayStyle>(item.Tag?.ToString(), out var style))
+        {
+            App.Library.Settings.ArcadeVectorStyle = style;
+            App.Library.Save();
+            SettingsUpdated?.Invoke();
+        }
+    }
+
+    private void VectorBeamSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing || App.Library == null) return;
+        App.Library.Settings.VectorBeamWidth = PrefBeamWidthSlider.Value;
+        App.Library.Settings.VectorGlow = PrefBeamGlowSlider.Value;
+        App.Library.Settings.VectorFlicker = PrefBeamFlickerSlider.Value;
+        App.Library.Settings.VectorPersistence = PrefBeamPersistenceSlider.Value;
+        UpdatePrefBeamValueLabels();
+        App.Library.ScheduleSave();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void ResetVectorBeam_Click(object sender, RoutedEventArgs e)
+    {
+        App.Library.Settings.ArcadeVectorStyle = VectorDisplayStyle.VectorCrtColor;
+        App.Library.Settings.VectorBeamWidth = 1.00;
+        App.Library.Settings.VectorGlow = 1.00;
+        App.Library.Settings.VectorFlicker = 0.22;
+        App.Library.Settings.VectorPersistence = 0.68;
+        App.Library.Save();
+        PopulateVectorBeamControls();
+        SettingsUpdated?.Invoke();
     }
 
     private void PopulateArcadeCoreSelector()

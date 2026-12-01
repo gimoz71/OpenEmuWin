@@ -20,7 +20,15 @@ public enum VectorDisplayStyle
     VectorCrtP4 = 0,
     VectorCrtGreen = 1,
     VectorCrtAmber = 2,
-    VectorClean = 3
+    VectorClean = 3,
+    VectorCrtColor = 4
+}
+
+public enum ArcadeVectorKind
+{
+    None = 0,
+    Monochrome = 1,
+    Color = 2
 }
 
 public sealed class EmulatorCoreInfo
@@ -580,7 +588,12 @@ public class ConsoleSystem
                         ["mame2003-plus_gamma"] = "1.0",
                         ["mame2003-plus_brightness"] = "1.0",
                         ["mame2003-plus_tate_mode"] = "disabled",
-                        ["mame2003-plus_analog"] = "digital"
+                        ["mame2003-plus_analog"] = "digital",
+                        ["mame2003-plus_vector_resolution"] = "1024x768",
+                        ["mame2003-plus_vector_antialias"] = "enabled",
+                        ["mame2003-plus_vector_beam_width"] = "1",
+                        ["mame2003-plus_vector_translucency"] = "enabled",
+                        ["mame2003-plus_vector_flicker"] = "0"
                     }
                 },
                 new()
@@ -682,4 +695,74 @@ public class ConsoleSystem
         AllSystems.FirstOrDefault(s => s.Id == id);
 
     public static ConsoleSystem? DetectByExtension(string ext) => DetectExt(ext, "");
+
+    private static readonly string[] ColorVectorRomPrefixes =
+    {
+        "starwars", "esb", "mhavoc", "tempest", "gravitar", "bwidow", "spacduel",
+        "quantum", "bradley", "tomahawk", "spacfury", "startrek", "tacscan",
+        "zektor", "elim2", "elim4", "aztarac", "cchasm", "boxingb", "demon",
+        "qb3", "solarq", "wotw", "alphaone"
+    };
+
+    private static readonly string[] MonoVectorRomPrefixes =
+    {
+        "asteroid", "astdelux", "llander", "bzone", "redbaron", "armora",
+        "barrier", "ripoff", "spacewar", "speedfrk", "starcas", "sundance",
+        "tailg", "warrior", "omegrace", "starhawk", "deltrace", "lunarba"
+    };
+
+    private static readonly string[] ColorVectorTitleKeywords =
+    {
+        "star wars", "empire strikes back", "major havoc", "tempest", "gravitar",
+        "black widow", "space duel", "quantum", "space fury", "star trek",
+        "tac/scan", "tac scan", "zektor", "eliminator", "aztarac", "cosmic chasm",
+        "boxing bugs", "solar quest", "war of the worlds"
+    };
+
+    private static readonly string[] MonoVectorTitleKeywords =
+    {
+        "asteroids", "lunar lander", "battlezone", "battle zone", "red baron",
+        "armor attack", "star castle", "omega race", "starhawk", "space wars",
+        "tail gunner", "speed freak", "sundance", "rip off", "delta race"
+    };
+
+    public static ArcadeVectorKind DetectArcadeVectorKind(string? romPath, string? title)
+    {
+        string shortName = !string.IsNullOrEmpty(romPath)
+            ? Path.GetFileNameWithoutExtension(romPath).ToLowerInvariant()
+            : "";
+
+        if (!string.IsNullOrEmpty(shortName))
+        {
+            foreach (var p in ColorVectorRomPrefixes)
+            {
+                if (shortName.Equals(p, StringComparison.Ordinal) ||
+                    (shortName.StartsWith(p, StringComparison.Ordinal) && shortName.Length <= p.Length + 3))
+                    return ArcadeVectorKind.Color;
+            }
+            foreach (var p in MonoVectorRomPrefixes)
+            {
+                if (shortName.Equals(p, StringComparison.Ordinal) ||
+                    (shortName.StartsWith(p, StringComparison.Ordinal) && shortName.Length <= p.Length + 3))
+                    return ArcadeVectorKind.Monochrome;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            string norm = title.ToLowerInvariant();
+            foreach (var kw in ColorVectorTitleKeywords)
+            {
+                if (norm.Contains(kw, StringComparison.Ordinal))
+                    return ArcadeVectorKind.Color;
+            }
+            foreach (var kw in MonoVectorTitleKeywords)
+            {
+                if (norm.Contains(kw, StringComparison.Ordinal))
+                    return ArcadeVectorKind.Monochrome;
+            }
+        }
+
+        return ArcadeVectorKind.None;
+    }
 }

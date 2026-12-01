@@ -156,85 +156,161 @@
             </Grid>
 
             <!-- 2. GAMEPLAY TAB -->
-            <StackPanel x:Name="PanelGameplay" Visibility="Collapsed">
-                <TextBlock Text="Aspetto Video &amp; Shader" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,12"/>
+            <ScrollViewer x:Name="PanelGameplay" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
+                <StackPanel Background="Transparent">
+                    <TextBlock Text="Aspetto Video &amp; Shader" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,12"/>
 
-                <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="200"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="12.5"/>
-                            <ComboBox x:Name="GameplaySystemCombo" Grid.Column="1" SelectionChanged="GameplaySystemCombo_SelectionChanged"/>
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="12.5"/>
+                                <ComboBox x:Name="GameplaySystemCombo" Grid.Column="1" SelectionChanged="GameplaySystemCombo_SelectionChanged"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Filtro video:" VerticalAlignment="Center" FontSize="12.5"/>
+                                <ComboBox x:Name="FilterCombo" Grid.Column="1" SelectionChanged="FilterCombo_SelectionChanged"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="GameplayFilterHintText" FontSize="11.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                <Button Grid.Column="1" Content="Ripristina predefiniti"
+                                        Style="{StaticResource ToolbarButtonStyle}" Padding="10,4"
+                                        Click="ResetVideoFilters_Click"/>
+                            </Grid>
+
+                            <CheckBox x:Name="AspectRatioCheck" Content="Mantieni proporzioni originali della console"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,4"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="AutoSaveCheck" Content="Salva automaticamente la memoria batteria (SRAM) alla chiusura del gioco"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="SeparateWindowCheck" Content="Apri i giochi in una finestra separata (consente più giochi contemporaneamente)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Vector Beam Calibration Card (shown for Vectrex & Arcade MAME Vector) -->
+                    <StackPanel x:Name="VectorBeamSection" Visibility="Collapsed">
+                        <Grid Margin="0,18,0,10">
+                            <TextBlock Text="Monitor Vector CRT (Vectrex &amp; Arcade MAME X-Y)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button Content="Ripristina beam" Style="{StaticResource ToolbarButtonStyle}" Padding="10,4"
+                                    HorizontalAlignment="Right" Click="ResetVectorBeam_Click"/>
                         </Grid>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="200"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Filtro video:" VerticalAlignment="Center" FontSize="12.5"/>
-                            <ComboBox x:Name="FilterCombo" Grid.Column="1" SelectionChanged="FilterCombo_SelectionChanged"/>
-                        </Grid>
+                        <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Stile Arcade Vector (X-Y):" VerticalAlignment="Center" FontSize="12.5"/>
+                                    <ComboBox x:Name="ArcadeVectorStyleCombo" Grid.Column="1" SelectionChanged="ArcadeVectorStyleCombo_SelectionChanged"/>
+                                </Grid>
 
-                        <Grid Margin="0,0,0,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="GameplayFilterHintText" FontSize="11.5"
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
-                            <Button Grid.Column="1" Content="Ripristina predefiniti"
-                                    Style="{StaticResource ToolbarButtonStyle}" Padding="10,4"
-                                    Click="ResetVideoFilters_Click"/>
-                        </Grid>
+                                <Grid Margin="0,6,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="56"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Larghezza Beam (Subpixel):" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefBeamWidthSlider" Grid.Column="1" Minimum="0.35" Maximum="2.50" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="VectorBeamSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefBeamWidthText" Grid.Column="2" Text="1.00×" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
 
-                        <CheckBox x:Name="AspectRatioCheck" Content="Mantieni proporzioni originali della console"
-                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,4"
-                                  Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+                                <Grid Margin="0,4,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="56"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Glow / Bloom Fosfori:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefBeamGlowSlider" Grid.Column="1" Minimum="0" Maximum="2.00" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="VectorBeamSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefBeamGlowText" Grid.Column="2" Text="100%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
 
-                        <CheckBox x:Name="AutoSaveCheck" Content="Salva automaticamente la memoria batteria (SRAM) alla chiusura del gioco"
-                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
-                                  Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+                                <Grid Margin="0,4,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="56"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Flickering CRT Originale:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefBeamFlickerSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="VectorBeamSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefBeamFlickerText" Grid.Column="2" Text="22%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
 
-                        <CheckBox x:Name="SeparateWindowCheck" Content="Apri i giochi in una finestra separata (consente più giochi contemporaneamente)"
-                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
-                                  Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+                                <Grid Margin="0,4,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="56"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Persistenza Fosfori:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefBeamPersistenceSlider" Grid.Column="1" Minimum="0" Maximum="0.90" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="VectorBeamSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefBeamPersistenceText" Grid.Column="2" Text="68%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Border>
 
-                <TextBlock Text="Emulazione Arcade (MAME)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
+                    <TextBlock Text="Emulazione Arcade (MAME)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
 
-                <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="200"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Core Arcade / MAME attivo:" VerticalAlignment="Center" FontSize="12.5"/>
-                            <ComboBox x:Name="ArcadeCoreCombo" Grid.Column="1" Margin="0,0,10,0"
-                                      SelectionChanged="ArcadeCoreCombo_SelectionChanged"/>
-                            <Button x:Name="ArcadeCoreInstallBtn" Grid.Column="2" Content="Installa"
-                                    Style="{StaticResource AccentButtonStyle}" Padding="12,5"
-                                    Click="ArcadeCoreInstall_Click"/>
-                        </Grid>
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Core Arcade / MAME attivo:" VerticalAlignment="Center" FontSize="12.5"/>
+                                <ComboBox x:Name="ArcadeCoreCombo" Grid.Column="1" Margin="0,0,10,0"
+                                          SelectionChanged="ArcadeCoreCombo_SelectionChanged"/>
+                                <Button x:Name="ArcadeCoreInstallBtn" Grid.Column="2" Content="Installa"
+                                        Style="{StaticResource AccentButtonStyle}" Padding="12,5"
+                                        Click="ArcadeCoreInstall_Click"/>
+                            </Grid>
 
-                        <TextBlock x:Name="ArcadeCoreDescText" Text="" FontSize="11.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="ArcadeCoreDescText" Text="" FontSize="11.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
 
-                        <ProgressBar x:Name="ArcadeCoreProgress" Height="5" Margin="0,0,0,8" Visibility="Collapsed"
-                                     Foreground="{StaticResource AccentBlueBrush}" Background="#252830" BorderThickness="0"/>
+                            <ProgressBar x:Name="ArcadeCoreProgress" Height="5" Margin="0,0,0,8" Visibility="Collapsed"
+                                         Foreground="{StaticResource AccentBlueBrush}" Background="#252830" BorderThickness="0"/>
 
-                        <TextBlock Text="Coin = Select • Start = Start 1P • Eventuali file BIOS arcade (es. neogeo.zip) vanno nella cartella delle ROM o in BIOS."
-                                   FontSize="11" Foreground="#8E939E" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+                            <TextBlock Text="Coin = Select • Start = Start 1P • Eventuali file BIOS arcade (es. neogeo.zip) vanno nella cartella delle ROM o in BIOS."
+                                       FontSize="11" Foreground="#8E939E" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- 3. CONTROLS TAB -->
             <Grid x:Name="PanelControls" Visibility="Collapsed">

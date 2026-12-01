@@ -149,12 +149,13 @@
             </Grid>
         </Border>
 
-        <!-- 3. Video Filter / Shader Picker Popup -->
+        <!-- 3. Video Filter / Shader & Vector Beam Editor Popup -->
         <Border x:Name="FilterPopup"
                 VerticalAlignment="Bottom"
                 HorizontalAlignment="Center"
-                Margin="120,0,0,88"
-                Width="270"
+                Margin="100,0,0,88"
+                Width="318"
+                MaxHeight="540"
                 Background="#F21E2027"
                 BorderBrush="#424756"
                 BorderThickness="1"
@@ -164,9 +165,11 @@
             <Border.Effect>
                 <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.75" Color="Black"/>
             </Border.Effect>
-            <StackPanel x:Name="FilterOptionsPanel">
-                <TextBlock Text="Filtro Video / Shader" FontSize="12.5" FontWeight="SemiBold" Margin="8,4,8,6"/>
-            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
+                <StackPanel x:Name="FilterOptionsPanel" Background="Transparent">
+                    <TextBlock Text="Filtro Video / Shader" FontSize="12.5" FontWeight="SemiBold" Margin="8,4,8,6"/>
+                </StackPanel>
+            </ScrollViewer>
         </Border>
 
         <!-- Authentic OpenEmu Floating Translucent HUD Pill -->

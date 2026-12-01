@@ -12,6 +12,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using OpenEmuWin.Core;
 using OpenEmuWin.Models;
@@ -37,6 +38,13 @@ public partial class GameCanvasView : UserControl
     private bool _hudVisible = true;
     private VideoFilterMode _currentFilter;
     private VectorDisplayStyle _currentVectorStyle;
+    private bool _isVectorActive;
+    private ArcadeVectorKind _detectedArcadeVectorKind;
+    private double _beamWidth = 1.00;
+    private double _beamGlow = 1.00;
+    private double _beamFlicker = 0.22;
+    private double _beamPersistence = 0.68;
+    private double _vectorFlickerPhase;
 
     private readonly object _presentLock = new();
     private byte[] _pendingBgra = Array.Empty<byte>();
@@ -145,7 +153,7 @@ public partial class GameCanvasView : UserControl
         _currentGame = game;
         _currentSystem = system;
         _currentFilter = App.Library.Settings.GetVideoFilterFor(system);
-        _currentVectorStyle = App.Library.Settings.VectorStyle;
+        LoadVectorConfigForCurrentGame();
 
         OverlayGameTitle.Text = game.Title;
         OverlaySystemBadge.Text = system.ShortName;
@@ -256,6 +264,8 @@ public partial class GameCanvasView : UserControl
 
         _host.Stop();
         _host.SetVectorPersistence(false);
+        _isVectorActive = false;
+        _detectedArcadeVectorKind = ArcadeVectorKind.None;
         ArcadeMenuBtn.Visibility = Visibility.Collapsed;
         Interlocked.Exchange(ref _framePending, 0);
         _bitmapRing = new WriteableBitmap?[3];
@@ -278,9 +288,50 @@ public partial class GameCanvasView : UserControl
     public void RefreshVideoFilter()
     {
         _currentFilter = App.Library.Settings.GetVideoFilterFor(_currentSystem);
-        _currentVectorStyle = App.Library.Settings.VectorStyle;
+        LoadVectorConfigForCurrentGame();
         _host.SetVideoFilter(_currentFilter);
         UpdateFilterVisuals();
+    }
+
+    private void LoadVectorConfigForCurrentGame()
+    {
+        var s = App.Library.Settings;
+        _beamWidth = Math.Clamp(s.VectorBeamWidth, 0.35, 2.50);
+        _beamGlow = Math.Clamp(s.VectorGlow, 0.0, 2.0);
+        _beamFlicker = Math.Clamp(s.VectorFlicker, 0.0, 1.0);
+        _beamPersistence = Math.Clamp(s.VectorPersistence, 0.0, 0.90);
+
+        _detectedArcadeVectorKind = _currentSystem?.Id == "arcade" && _currentGame != null
+            ? ConsoleSystem.DetectArcadeVectorKind(_currentGame.RomPath, _currentGame.Title)
+            : ArcadeVectorKind.None;
+
+        if (_currentSystem?.IsVectorDisplay == true)
+        {
+            _isVectorActive = true;
+            _currentVectorStyle = s.VectorStyle;
+            return;
+        }
+
+        if (_currentSystem?.Id == "arcade" && _currentGame != null)
+        {
+            if (s.GameVectorOverrides != null &&
+                s.GameVectorOverrides.TryGetValue(_currentGame.Id, out bool forced))
+            {
+                _isVectorActive = forced;
+            }
+            else
+            {
+                _isVectorActive = _detectedArcadeVectorKind != ArcadeVectorKind.None;
+            }
+
+            _currentVectorStyle = _detectedArcadeVectorKind == ArcadeVectorKind.Monochrome
+                ? s.VectorStyle
+                : s.ArcadeVectorStyle;
+            return;
+        }
+
+        _isVectorActive = false;
+        _currentVectorStyle = s.VectorStyle;
     }
 
     private void OnHostFrameReady(byte[] bgra, int width, int height)
@@ -377,6 +428,13 @@ public partial class GameCanvasView : UserControl
         _bitmapRingIndex = chosenSlot;
         _bitmap = wb;
         GameImage.Source = wb;
+
+        if (_isVectorActive && _activeShader != null && _currentVectorStyle != VectorDisplayStyle.VectorClean)
+        {
+            _vectorFlickerPhase = (_vectorFlickerPhase + 0.34) % 6283.185;
+            _activeShader.BeamSettings = new Point3D(_beamWidth, _beamGlow, _beamFlicker);
+            _activeShader.FlickerPhase = _vectorFlickerPhase;
+        }
     }
 
     private void GameImage_SizeChanged(object sender, SizeChangedEventArgs e) => SyncShaderSizes();
@@ -828,15 +886,15 @@ public partial class GameCanvasView : UserControl
         while (FilterOptionsPanel.Children.Count > 1)
             FilterOptionsPanel.Children.RemoveAt(1);
 
-        if (_currentSystem?.IsVectorDisplay == true)
+        if (_isVectorActive)
         {
-            var vecOptions = new (VectorDisplayStyle style, string title, string subtitle)[]
-            {
-                (VectorDisplayStyle.VectorCrtP4,    "Vector CRT (Originale P4)", "Bloom elettronico + persistenza fosfori + curvatura"),
-                (VectorDisplayStyle.VectorCrtGreen, "Vector CRT (Verde)",        "Monitor vettoriale oscilloscopio P31"),
-                (VectorDisplayStyle.VectorCrtAmber, "Vector CRT (Ambra)",        "Fosforo vettoriale caldo ambra"),
-                (VectorDisplayStyle.VectorClean,    "Vector Nitido",             "Alta risoluzione 3x pura senza effetti")
-            };
+            var vecOptions = new List<(VectorDisplayStyle style, string title, string subtitle)>();
+            if (_currentSystem?.Id == "arcade")
+                vecOptions.Add((VectorDisplayStyle.VectorCrtColor, "Vector CRT (Colori X-Y)", "Fasci RGB originali (Star Wars, Tempest, Major Havoc)"));
+            vecOptions.Add((VectorDisplayStyle.VectorCrtP4,    "Vector CRT (Bianco P4)",  "Bloom elettronico + persistenza fosfori + curvatura"));
+            vecOptions.Add((VectorDisplayStyle.VectorCrtGreen, "Vector CRT (Verde P31)",  "Monitor vettoriale oscilloscopio verde"));
+            vecOptions.Add((VectorDisplayStyle.VectorCrtAmber, "Vector CRT (Ambra)",      "Fosforo vettoriale caldo ambra"));
+            vecOptions.Add((VectorDisplayStyle.VectorClean,    "Vector Nitido",           "Risoluzione alta pura senza effetti"));
 
             foreach (var (style, title, subtitle) in vecOptions)
             {
@@ -849,6 +907,31 @@ public partial class GameCanvasView : UserControl
                     ApplyVectorStyle(chosen);
                 };
                 FilterOptionsPanel.Children.Add(btn);
+            }
+
+            if (_currentVectorStyle != VectorDisplayStyle.VectorClean)
+                AppendBeamEditorToFilterPopup();
+
+            if (_currentSystem?.Id == "arcade" && _currentGame != null)
+            {
+                FilterOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+                {
+                    Height = 1,
+                    Fill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                    Margin = new Thickness(6, 8, 6, 4)
+                });
+                var switchToRaster = CreateFilterOptionButton(false, "Passa a filtro Raster...", "Disattiva modalità Vector X-Y per questo gioco");
+                switchToRaster.Click += (_, _) =>
+                {
+                    App.Library.Settings.GameVectorOverrides ??= new();
+                    App.Library.Settings.GameVectorOverrides[_currentGame.Id] = false;
+                    App.Library.Save();
+                    _isVectorActive = false;
+                    UpdateFilterVisuals();
+                    PopulateFilterMenu();
+                    ShowToast($"Filtro Raster: {FilterLabel.Text}");
+                };
+                FilterOptionsPanel.Children.Add(switchToRaster);
             }
             return;
         }
@@ -874,6 +957,174 @@ public partial class GameCanvasView : UserControl
             };
             FilterOptionsPanel.Children.Add(btn);
         }
+
+        if (_currentSystem?.Id == "arcade" && _currentGame != null)
+        {
+            FilterOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+            {
+                Height = 1,
+                Fill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                Margin = new Thickness(6, 6, 6, 4)
+            });
+            var enableVecBtn = CreateFilterOptionButton(false, "Modalità Vector CRT (X-Y)...", "Per giochi vettoriali MAME + editor Beam");
+            enableVecBtn.Click += (_, _) =>
+            {
+                App.Library.Settings.GameVectorOverrides ??= new();
+                App.Library.Settings.GameVectorOverrides[_currentGame.Id] = true;
+                App.Library.Save();
+                LoadVectorConfigForCurrentGame();
+                UpdateFilterVisuals();
+                PopulateFilterMenu();
+                ShowToast($"Vector CRT attivo: {FilterLabel.Text}");
+            };
+            FilterOptionsPanel.Children.Add(enableVecBtn);
+        }
+    }
+
+    private void AppendBeamEditorToFilterPopup()
+    {
+        FilterOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Height = 1,
+            Fill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            Margin = new Thickness(6, 8, 6, 6)
+        });
+
+        var headerGrid = new Grid { Margin = new Thickness(8, 0, 8, 6) };
+        headerGrid.Children.Add(new TextBlock
+        {
+            Text = "Calibrazione Beam Vector CRT",
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 238)),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var resetBtn = new Button
+        {
+            Content = "Reset",
+            Focusable = false,
+            Style = (Style)FindResource("ToolbarButtonStyle"),
+            Padding = new Thickness(8, 2, 8, 2),
+            FontSize = 10.5,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        headerGrid.Children.Add(resetBtn);
+        FilterOptionsPanel.Children.Add(headerGrid);
+
+        var (beamSlider, _) = AddPopupBeamRow("Larghezza Beam", 0.35, 2.50, 0.05, _beamWidth,
+            v => $"{v:0.00}×",
+            v =>
+            {
+                _beamWidth = v;
+                App.Library.Settings.VectorBeamWidth = v;
+                ApplyLiveBeamParameters();
+            });
+
+        var (glowSlider, _) = AddPopupBeamRow("Glow / Bloom", 0.00, 2.00, 0.05, _beamGlow,
+            v => $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _beamGlow = v;
+                App.Library.Settings.VectorGlow = v;
+                ApplyLiveBeamParameters();
+            });
+
+        var (flickerSlider, _) = AddPopupBeamRow("Flickering CRT", 0.00, 1.00, 0.02, _beamFlicker,
+            v => $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _beamFlicker = v;
+                App.Library.Settings.VectorFlicker = v;
+                ApplyLiveBeamParameters();
+            });
+
+        var (persistSlider, _) = AddPopupBeamRow("Persistenza Fosfori", 0.00, 0.90, 0.02, _beamPersistence,
+            v => $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _beamPersistence = v;
+                App.Library.Settings.VectorPersistence = v;
+                _host.SetVectorPersistence(_isVectorActive && _currentVectorStyle != VectorDisplayStyle.VectorClean, _beamPersistence);
+                App.Library.ScheduleSave();
+            });
+
+        resetBtn.Click += (_, _) =>
+        {
+            _beamWidth = 1.00;
+            _beamGlow = 1.00;
+            _beamFlicker = 0.22;
+            _beamPersistence = 0.68;
+            App.Library.Settings.VectorBeamWidth = _beamWidth;
+            App.Library.Settings.VectorGlow = _beamGlow;
+            App.Library.Settings.VectorFlicker = _beamFlicker;
+            App.Library.Settings.VectorPersistence = _beamPersistence;
+            beamSlider.Value = _beamWidth;
+            glowSlider.Value = _beamGlow;
+            flickerSlider.Value = _beamFlicker;
+            persistSlider.Value = _beamPersistence;
+            _host.SetVectorPersistence(_isVectorActive && _currentVectorStyle != VectorDisplayStyle.VectorClean, _beamPersistence);
+            ApplyLiveBeamParameters();
+            App.Library.Save();
+        };
+    }
+
+    private (Slider slider, TextBlock valueText) AddPopupBeamRow(
+        string label,
+        double min,
+        double max,
+        double step,
+        double initial,
+        Func<double, string> formatter,
+        Action<double> onChanged)
+    {
+        var rowPanel = new StackPanel { Margin = new Thickness(8, 2, 8, 6) };
+        var topRow = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+        topRow.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.FromRgb(185, 192, 206))
+        });
+        var valText = new TextBlock
+        {
+            Text = formatter(initial),
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(120, 184, 255)),
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        topRow.Children.Add(valText);
+        rowPanel.Children.Add(topRow);
+
+        var slider = new Slider
+        {
+            Minimum = min,
+            Maximum = max,
+            SmallChange = step,
+            LargeChange = step * 3,
+            TickFrequency = step,
+            IsSnapToTickEnabled = true,
+            Value = Math.Clamp(initial, min, max),
+            Focusable = false
+        };
+        slider.ValueChanged += (_, args) =>
+        {
+            valText.Text = formatter(args.NewValue);
+            onChanged(args.NewValue);
+        };
+        rowPanel.Children.Add(slider);
+        FilterOptionsPanel.Children.Add(rowPanel);
+        return (slider, valText);
+    }
+
+    private void ApplyLiveBeamParameters()
+    {
+        if (_activeShader != null)
+        {
+            _activeShader.BeamSettings = new Point3D(_beamWidth, _beamGlow, _beamFlicker);
+            _activeShader.FlickerPhase = _vectorFlickerPhase;
+        }
+        App.Library.ScheduleSave();
     }
 
     private static Button CreateFilterOptionButton(bool active, string title, string subtitle)
@@ -910,10 +1161,13 @@ public partial class GameCanvasView : UserControl
     private void ApplyVectorStyle(VectorDisplayStyle style)
     {
         _currentVectorStyle = style;
-        App.Library.Settings.VectorStyle = style;
+        if (_currentSystem?.Id == "arcade" && _detectedArcadeVectorKind != ArcadeVectorKind.Monochrome)
+            App.Library.Settings.ArcadeVectorStyle = style;
+        else
+            App.Library.Settings.VectorStyle = style;
         App.Library.Save();
         UpdateFilterVisuals();
-        ShowToast($"Display (Vectrex): {FilterLabel.Text}");
+        ShowToast($"Display ({_currentSystem?.ShortName ?? "Vector"}): {FilterLabel.Text}");
         Focus();
     }
 
@@ -935,11 +1189,12 @@ public partial class GameCanvasView : UserControl
     {
         GameImage.Stretch = App.Library.Settings.MaintainAspectRatio ? Stretch.Uniform : Stretch.Fill;
 
-        if (_currentSystem?.IsVectorDisplay == true)
+        if (_isVectorActive)
         {
-            _host.SetVectorPersistence(_currentVectorStyle != VectorDisplayStyle.VectorClean);
+            _host.SetVectorPersistence(_currentVectorStyle != VectorDisplayStyle.VectorClean, _beamPersistence);
             FilterLabel.Text = _currentVectorStyle switch
             {
+                VectorDisplayStyle.VectorCrtColor => "Vec RGB",
                 VectorDisplayStyle.VectorCrtP4 => "Vector",
                 VectorDisplayStyle.VectorCrtGreen => "Verde",
                 VectorDisplayStyle.VectorCrtAmber => "Ambra",
@@ -950,7 +1205,12 @@ public partial class GameCanvasView : UserControl
             RenderOptions.SetBitmapScalingMode(GameImage, BitmapScalingMode.Linear);
             try
             {
-                _activeShader = RetroShaderEffect.CreateForVector(_currentVectorStyle);
+                _activeShader = RetroShaderEffect.CreateForVector(
+                    _currentVectorStyle,
+                    _beamWidth,
+                    _beamGlow,
+                    _beamFlicker,
+                    _vectorFlickerPhase);
                 GameImage.Effect = _activeShader;
                 SyncShaderSizes();
             }
