@@ -108,8 +108,9 @@ public partial class PreferencesWindow : Window
         }
 
         LibraryLocationText.Text = loc.Mode == Services.StorageLocationMode.Portable
-            ? $"Posizione libreria: {loc.DisplayPath}  ({loc.ResolvedPath})"
-            : $"Posizione libreria: {loc.ResolvedPath}";
+            ? $"{loc.DisplayPath}  ({loc.ResolvedPath})"
+            : loc.ResolvedPath;
+        LibraryLocationText.ToolTip = loc.ResolvedPath;
     }
 
     private void RefreshRomFoldersList()

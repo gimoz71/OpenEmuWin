@@ -108,60 +108,170 @@
                         </ScrollViewer>
                     </Border>
 
-                    <!-- Folder Management -->
-                    <TextBlock Text="Cartelle ROM (scansionate con tutte le sottocartelle)" FontSize="13" FontWeight="SemiBold" Margin="0,14,0,6"/>
-                    <ListBox x:Name="RomFoldersList" Height="74" Background="#1A1C20"
-                             BorderBrush="#2C2F37" Foreground="{StaticResource TextPrimaryBrush}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,8,0,12">
-                        <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Height="32" Padding="14,0" VerticalAlignment="Center" Click="AddRomFolder_Click"/>
-                        <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Height="29" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="ScanNow_Click"/>
-                        <Button Content="Rimuovi" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="RemoveRomFolder_Click"/>
+                    <!-- 2. Folder Management & Import Options -->
+                    <StackPanel Margin="0,18,0,8">
+                        <TextBlock Text="Cartelle ROM &amp; Importazione" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="Le cartelle elencate vengono scansionate automaticamente con tutte le sottocartelle."
+                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
                     </StackPanel>
 
-                    <!-- Library Maintenance Group -->
-                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,12">
                         <StackPanel>
-                            <TextBlock Text="Manutenzione libreria &amp; contenuti" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                            <WrapPanel>
-                                <Button x:Name="FetchMissingArtBtn" Content="Scarica copertine mancanti" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="FetchMissingArt_Click"/>
-                                <Button x:Name="CleanupLibraryBtn" Content="Pulisci libreria" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="CleanupLibrary_Click"
-                                        ToolTip="Rimuove dalla libreria i giochi i cui file ROM non esistono più (inclusi dischi esterni scollegati) e le voci duplicate. Non elimina file, stati salvati o screenshot."/>
-                                <Button Content="Diagnostica BIOS / Arcade..." Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="Diagnostics_Click"
-                                        ToolTip="Verifica i file BIOS mancanti e l'integrità dei romset Arcade/MAME"/>
-                                <Button x:Name="GroupMultiDiscBtn" Content="Raggruppa multi-disco (CD/DVD)" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,6" Click="GroupMultiDisc_Click"
-                                        ToolTip="Raggruppa automaticamente giochi (Disc 1), (Disc 2)... creando una playlist .m3u"/>
-                                <Button x:Name="ClearCacheBtn" Content="Pulisci cache..." Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="0,0,0,6" Click="ClearCache_Click"
-                                        ToolTip="Rimuove cartelle _extracted orfane e, a scelta, svuota la cache copertine/info"/>
-                            </WrapPanel>
-                            <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF" Margin="0,4,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
+                            <ListBox x:Name="RomFoldersList" Height="72" Background="#14161A"
+                                     BorderBrush="#282B33" Foreground="{StaticResource TextPrimaryBrush}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,12">
+                                <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" VerticalAlignment="Center" Click="AddRomFolder_Click"/>
+                                <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="ScanNow_Click"/>
+                                <Button Content="Rimuovi" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="RemoveRomFolder_Click"/>
+                            </StackPanel>
+
+                            <Rectangle Height="1" Fill="#262932" Margin="0,0,0,10"/>
+
+                            <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona le cartelle ROM all'avvio"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,7"
+                                      Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
+                            <CheckBox x:Name="AutoBoxArtCheck" Content="Scarica automaticamente le copertine ufficiali quando importi una ROM"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"
+                                      Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
                         </StackPanel>
                     </Border>
 
-                    <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona le cartelle ROM all'avvio"
-                              Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
-                              Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
-                    <CheckBox x:Name="AutoBoxArtCheck" Content="Scarica automaticamente le copertine ufficiali quando importi una ROM"
-                              Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
+                    <!-- 3. Library Maintenance Group (external header + structured action rows) -->
+                    <StackPanel Margin="0,18,0,8">
+                        <TextBlock Text="Manutenzione libreria &amp; contenuti" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="Strumenti per organizzare copertine, set multi-disco, BIOS e mantenere pulita la libreria."
+                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
 
-                    <!-- Storage Location Bar with Mode Badge -->
-                    <TextBlock x:Name="LibraryLocationText" Text="" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                               TextTrimming="CharacterEllipsis" Margin="0,12,0,6"/>
-                    <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
-                        <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" Margin="0,0,8,6" VerticalAlignment="Center" Click="MoveLibrary_Click"/>
-                        <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" Margin="0,0,6,6" VerticalAlignment="Center" Click="OpenLibraryFolder_Click"/>
-                        <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" Margin="0,0,10,6" VerticalAlignment="Center" Click="OpenBiosFolder_Click"/>
-                        <Border Height="26" VerticalAlignment="Center" Margin="0,0,0,6"
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,6">
+                        <StackPanel>
+                            <!-- Row 1: Missing Artwork -->
+                            <Grid Margin="0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Copertine mancanti" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Scarica automaticamente le box art mancanti per i giochi in libreria."
+                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="FetchMissingArtBtn" Grid.Column="1" Content="Scarica copertine"
+                                        Style="{StaticResource SubtleButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
+                                        VerticalAlignment="Center" Click="FetchMissingArt_Click"/>
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="#242730"/>
+
+                            <!-- Row 2: Multi-Disc Grouping -->
+                            <Grid Margin="0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Giochi multi-disco (CD/DVD)" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Raggruppa automaticamente Disc 1, Disc 2… creando una playlist .m3u."
+                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="GroupMultiDiscBtn" Grid.Column="1" Content="Raggruppa dischi"
+                                        Style="{StaticResource SubtleButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
+                                        VerticalAlignment="Center" Click="GroupMultiDisc_Click"/>
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="#242730"/>
+
+                            <!-- Row 3: BIOS & Arcade Diagnostics -->
+                            <Grid Margin="0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Diagnostica BIOS &amp; Arcade" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Verifica i file BIOS mancanti e l'integrità dei romset MAME / Arcade."
+                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Diagnostica..."
+                                        Style="{StaticResource SubtleButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
+                                        VerticalAlignment="Center" Click="Diagnostics_Click"/>
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="#242730"/>
+
+                            <!-- Row 4: Cleanup Library -->
+                            <Grid Margin="0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Pulizia libreria" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Rimuove duplicati e voci di ROM non più presenti su disco (senza eliminare file o salvataggi)."
+                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="CleanupLibraryBtn" Grid.Column="1" Content="Pulisci libreria"
+                                        Style="{StaticResource SubtleButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
+                                        VerticalAlignment="Center" Click="CleanupLibrary_Click"/>
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="#242730"/>
+
+                            <!-- Row 5: Cache Cleanup -->
+                            <Grid Margin="0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Cache &amp; file temporanei" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Elimina cartelle _extracted orfane e, a scelta, svuota la cache copertine/info."
+                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="ClearCacheBtn" Grid.Column="1" Content="Pulisci cache..."
+                                        Style="{StaticResource SubtleButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
+                                        VerticalAlignment="Center" Click="ClearCache_Click"/>
+                            </Grid>
+
+                            <TextBlock x:Name="LibraryActionStatusText" Text="" FontSize="11.5" Foreground="#409CFF"
+                                       Margin="0,6,0,6" Visibility="Collapsed" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 4. Storage Location Card -->
+                    <Grid Margin="0,18,0,8">
+                        <TextBlock Text="Posizione libreria" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Border HorizontalAlignment="Right" Height="24" VerticalAlignment="Center"
                                 Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="9,0">
-                            <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold" Foreground="#4CC38A" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="#4CC38A" VerticalAlignment="Center"/>
                         </Border>
-                    </WrapPanel>
+                    </Grid>
+
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                        <StackPanel>
+                            <Border Background="#14161A" BorderBrush="#282B33" BorderThickness="1" CornerRadius="5" Padding="10,7" Margin="0,0,0,10">
+                                <TextBlock x:Name="LibraryLocationText" Text="" FontSize="11.5" Foreground="#CFD5E2"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </Border>
+                            <WrapPanel VerticalAlignment="Center">
+                                <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" Margin="0,0,8,0" VerticalAlignment="Center" Click="MoveLibrary_Click"/>
+                                <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" Margin="0,0,6,0" VerticalAlignment="Center" Click="OpenLibraryFolder_Click"/>
+                                <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" VerticalAlignment="Center" Click="OpenBiosFolder_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
             <!-- 2. GAMEPLAY TAB -->
             <ScrollViewer x:Name="PanelGameplay" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
                 <StackPanel Background="Transparent">
-                    <TextBlock Text="Aspetto Video &amp; Shader" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <Grid Margin="0,0,0,10">
+                        <TextBlock Text="Aspetto Video &amp; Shader" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Content="Ripristina predefiniti" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
+                                HorizontalAlignment="Right" Click="ResetVideoFilters_Click"/>
+                    </Grid>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
                         <StackPanel>
@@ -174,7 +284,7 @@
                                 <ComboBox x:Name="GameplaySystemCombo" Grid.Column="1" SelectionChanged="GameplaySystemCombo_SelectionChanged"/>
                             </Grid>
 
-                            <Grid Margin="0,0,0,8">
+                            <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="200"/>
                                     <ColumnDefinition Width="*"/>
@@ -183,18 +293,11 @@
                                 <ComboBox x:Name="FilterCombo" Grid.Column="1" SelectionChanged="FilterCombo_SelectionChanged"/>
                             </Grid>
 
-                            <Grid Margin="0,0,0,14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="GameplayFilterHintText" FontSize="11.5"
-                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
-                                <Button Grid.Column="1" Content="Ripristina predefiniti"
-                                        Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
-                                        Click="ResetVideoFilters_Click"/>
-                            </Grid>
+                            <TextBlock x:Name="GameplayFilterHintText" FontSize="11.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap" Margin="200,0,0,12"/>
+
+                            <Rectangle Height="1" Fill="#262932" Margin="0,0,0,10"/>
 
                             <CheckBox x:Name="AspectRatioCheck" Content="Mantieni proporzioni originali della console"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,4"
