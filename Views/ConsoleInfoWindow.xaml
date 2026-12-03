@@ -78,8 +78,15 @@
 
         <!-- Main Scrollable Content -->
         <ScrollViewer x:Name="MainScrollViewer" Grid.Row="2" Background="Transparent"
-                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,20">
-            <StackPanel Background="Transparent">
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid ClipToBounds="True" Background="Transparent">
+                <!-- Ambient Soft-Focus Console Spotlight (centered behind Hero photo at ~122,96; zero layout impact) -->
+                <Canvas IsHitTestVisible="False">
+                    <Ellipse x:Name="HeroSpotOuter" Width="960" Height="960" Canvas.Left="-358" Canvas.Top="-384"/>
+                    <Ellipse x:Name="HeroSpotInner" Width="500" Height="500" Canvas.Left="-128" Canvas.Top="-154"/>
+                </Canvas>
+
+                <StackPanel Margin="24,20" Background="Transparent">
                 <!-- Hero Section -->
                 <Grid Margin="0,0,0,20">
                     <Grid.ColumnDefinitions>
@@ -415,7 +422,8 @@
                                    Foreground="#B9C0CE" Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
-            </StackPanel>
+                </StackPanel>
+            </Grid>
         </ScrollViewer>
 
         <!-- Sources Footer -->

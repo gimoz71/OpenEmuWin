@@ -138,6 +138,7 @@ public partial class ConsoleInfoWindow : Window
         BitmapImage? iconBmp = sys.LoadIconBitmap();
 
         HeroPhotoImg.Source = photoBmp ?? controllerBmp ?? iconBmp;
+        ApplyHeroSpotlight(sys);
 
         ManufacturerEyebrowText.Text = !string.IsNullOrWhiteSpace(spec.Manufacturer)
             ? spec.Manufacturer
@@ -147,7 +148,7 @@ public partial class ConsoleInfoWindow : Window
             ? spec.FullName
             : sys.Name;
 
-        // Meta chips
+        // Meta chips (clean single row; sales & lifecycle shown right below in Timeline)
         MetaChipsPanel.Children.Clear();
         if (!string.IsNullOrWhiteSpace(spec.Generation))
             AddMetaChip(spec.Generation, Color.FromArgb(46, 46, 146, 255), Color.FromRgb(125, 190, 255));
@@ -155,8 +156,6 @@ public partial class ConsoleInfoWindow : Window
             AddMetaChip(spec.ReleaseYear, Color.FromArgb(45, 76, 195, 138), Color.FromRgb(130, 224, 175));
         if (!string.IsNullOrWhiteSpace(spec.FormFactor))
             AddMetaChip(spec.FormFactor, Color.FromArgb(45, 160, 145, 255), Color.FromRgb(192, 182, 255));
-        if (!string.IsNullOrWhiteSpace(spec.UnitsSold) && spec.UnitsSold != "N/D")
-            AddMetaChip($"Vendite: {spec.UnitsSold}", Color.FromArgb(42, 245, 197, 66), Color.FromRgb(245, 206, 102));
 
         // Local library & emulation summary
         int gameCount = App.Library?.Games.Count(g => g.SystemId == sys.Id) ?? 0;
@@ -186,6 +185,9 @@ public partial class ConsoleInfoWindow : Window
         MediaGalleryStrip.Children.Clear();
         if (_galleryItems.Count > 0)
         {
+            var accentRgb = ParseAccentColor(sys.AccentColor);
+            var thumbSpotBrush = CreateGallerySpotBrush(accentRgb);
+
             MediaGallerySection.Visibility = Visibility.Visible;
             for (int i = 0; i < _galleryItems.Count; i++)
             {
@@ -215,14 +217,22 @@ public partial class ConsoleInfoWindow : Window
                     }
                 };
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                sp.Children.Add(img);
+                var imgFrame = new Border
+                {
+                    Height = 144,
+                    CornerRadius = new CornerRadius(8),
+                    Background = thumbSpotBrush,
+                    Padding = new Thickness(6, 4, 6, 4),
+                    Child = img
+                };
+                sp.Children.Add(imgFrame);
                 sp.Children.Add(new TextBlock
                 {
                     Text = $"{item.Label} ({item.Source})",
                     FontSize = 11,
                     Foreground = (Brush)FindResource("TextSecondaryBrush"),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 8, 0, 1),
+                    Margin = new Thickness(0, 6, 0, 1),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
                 card.Child = sp;
@@ -276,6 +286,77 @@ public partial class ConsoleInfoWindow : Window
         SourcesFooterText.Text = data is { Sources.Count: > 0 }
             ? $"Fonti: {string.Join(" • ", data.Sources)}"
             : "Fonti: Scheda tecnica OpenEmuWin";
+    }
+
+    private void ApplyHeroSpotlight(ConsoleSystem sys)
+    {
+        if (HeroSpotOuter == null || HeroSpotInner == null) return;
+
+        Color accent = ParseAccentColor(sys.AccentColor);
+        // Gentle luminance lift so darker brand accents (e.g. Saturn blue, PS1 slate) read smoothly on #141518
+        byte r = (byte)Math.Min(255, accent.R + (255 - accent.R) * 0.16);
+        byte g = (byte)Math.Min(255, accent.G + (255 - accent.G) * 0.16);
+        byte b = (byte)Math.Min(255, accent.B + (255 - accent.B) * 0.16);
+
+        // Calibrated Variant 2A (Radius 2.0x, Brightness 75%): wide soft-focus accent aura + subtle neutral inner lift
+        var outerBrush = new RadialGradientBrush
+        {
+            Center = new Point(0.5, 0.5),
+            GradientOrigin = new Point(0.5, 0.5),
+            RadiusX = 0.5,
+            RadiusY = 0.5
+        };
+        outerBrush.GradientStops.Add(new GradientStop(Color.FromArgb(34, r, g, b), 0.0));
+        outerBrush.GradientStops.Add(new GradientStop(Color.FromArgb(12, r, g, b), 0.44));
+        outerBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 0.84));
+        outerBrush.Freeze();
+        HeroSpotOuter.Fill = outerBrush;
+
+        var innerBrush = new RadialGradientBrush
+        {
+            Center = new Point(0.5, 0.5),
+            GradientOrigin = new Point(0.5, 0.5),
+            RadiusX = 0.5,
+            RadiusY = 0.5
+        };
+        innerBrush.GradientStops.Add(new GradientStop(Color.FromArgb(17, 235, 242, 255), 0.0));
+        innerBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 235, 242, 255), 0.74));
+        innerBrush.Freeze();
+        HeroSpotInner.Fill = innerBrush;
+    }
+
+    private static RadialGradientBrush CreateGallerySpotBrush(Color accent)
+    {
+        byte r = (byte)Math.Min(255, accent.R + (255 - accent.R) * 0.16);
+        byte g = (byte)Math.Min(255, accent.G + (255 - accent.G) * 0.16);
+        byte b = (byte)Math.Min(255, accent.B + (255 - accent.B) * 0.16);
+
+        var brush = new RadialGradientBrush
+        {
+            Center = new Point(0.5, 0.5),
+            GradientOrigin = new Point(0.5, 0.5),
+            RadiusX = 0.55,
+            RadiusY = 0.55
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(20, 235, 242, 255), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(14, r, g, b), 0.46));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 0.85));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Color ParseAccentColor(string? hex)
+    {
+        if (!string.IsNullOrWhiteSpace(hex))
+        {
+            try
+            {
+                if (ColorConverter.ConvertFromString(hex) is Color c)
+                    return c;
+            }
+            catch { }
+        }
+        return Color.FromRgb(46, 146, 255);
     }
 
     private void AddMetaChip(string text, Color bg, Color fg)
