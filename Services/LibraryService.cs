@@ -842,9 +842,19 @@ public class LibraryService
                         {
                             Settings.SystemVideoFilters = diskSettings.SystemVideoFilters ?? new();
                             Settings.VectorStyle = diskSettings.VectorStyle;
+                            Settings.ArcadeVectorStyle = diskSettings.ArcadeVectorStyle;
+                            Settings.VectorBeamWidth = diskSettings.VectorBeamWidth;
+                            Settings.VectorGlow = diskSettings.VectorGlow;
+                            Settings.VectorFlicker = diskSettings.VectorFlicker;
+                            Settings.VectorPersistence = diskSettings.VectorPersistence;
+                            Settings.GameVectorOverrides = diskSettings.GameVectorOverrides ?? new();
+                            Settings.GameTrackballOverrides = diskSettings.GameTrackballOverrides ?? new();
+                            Settings.GameTrackballSensitivity = diskSettings.GameTrackballSensitivity ?? new();
+                            Settings.GamePsxAnalogOverrides = diskSettings.GamePsxAnalogOverrides ?? new();
                             Settings.VideoFilter = diskSettings.VideoFilter;
                             Settings.Volume = diskSettings.Volume;
                             Settings.MaintainAspectRatio = diskSettings.MaintainAspectRatio;
+                            Settings.IntegerScaling = diskSettings.IntegerScaling;
                             Settings.AutoSaveOnExit = diskSettings.AutoSaveOnExit;
                             if (diskSettings.SystemControls != null)
                                 Settings.SystemControls = diskSettings.SystemControls;
@@ -1074,9 +1084,27 @@ public class LibraryService
         foreach (var kv in Settings.SystemVideoFilters)
             diskSettings.SystemVideoFilters[kv.Key] = kv.Value;
         diskSettings.VectorStyle = Settings.VectorStyle;
+        diskSettings.ArcadeVectorStyle = Settings.ArcadeVectorStyle;
+        diskSettings.VectorBeamWidth = Settings.VectorBeamWidth;
+        diskSettings.VectorGlow = Settings.VectorGlow;
+        diskSettings.VectorFlicker = Settings.VectorFlicker;
+        diskSettings.VectorPersistence = Settings.VectorPersistence;
+        diskSettings.GameVectorOverrides ??= new();
+        foreach (var kv in Settings.GameVectorOverrides)
+            diskSettings.GameVectorOverrides[kv.Key] = kv.Value;
+        diskSettings.GameTrackballOverrides ??= new();
+        foreach (var kv in Settings.GameTrackballOverrides)
+            diskSettings.GameTrackballOverrides[kv.Key] = kv.Value;
+        diskSettings.GameTrackballSensitivity ??= new();
+        foreach (var kv in Settings.GameTrackballSensitivity)
+            diskSettings.GameTrackballSensitivity[kv.Key] = kv.Value;
+        diskSettings.GamePsxAnalogOverrides ??= new();
+        foreach (var kv in Settings.GamePsxAnalogOverrides)
+            diskSettings.GamePsxAnalogOverrides[kv.Key] = kv.Value;
         diskSettings.Volume = Settings.Volume;
         diskSettings.SystemControls = Settings.SystemControls;
         diskSettings.MaintainAspectRatio = Settings.MaintainAspectRatio;
+        diskSettings.IntegerScaling = Settings.IntegerScaling;
         diskSettings.AutoSaveOnExit = Settings.AutoSaveOnExit;
 
         WriteTextAtomic(_libraryFile, JsonSerializer.Serialize(diskData, _jsonOptions));
