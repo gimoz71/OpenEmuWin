@@ -137,8 +137,9 @@
                         <TextBlock x:Name="ExternalRomsHeaderText" Text="Rilevate ROM in cartelle esterne"
                                    FontSize="11.5" FontWeight="SemiBold" Foreground="#F5C542"/>
                         <CheckBox x:Name="ConsolidateExternalCheck" IsChecked="True" Margin="0,5,0,0"
-                                  Content="Consolida anche le ROM esterne dentro la nuova libreria (consigliato per portabilità)"
-                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5"/>
+                                  Content="Consolida anche le ROM esterne dentro la libreria (consigliato per portabilità)"
+                                  Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5"
+                                  Checked="DestinationMode_Changed" Unchecked="DestinationMode_Changed"/>
                     </StackPanel>
                 </Border>
 

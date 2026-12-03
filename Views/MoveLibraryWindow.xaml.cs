@@ -58,8 +58,6 @@ public partial class MoveLibraryWindow : Window
             SwitchCustomBtn.IsChecked = true;
         }
 
-        UpdateDestinationState();
-
         int externalCount = App.Library.GetExternalGamesCount();
         if (externalCount > 0)
         {
@@ -72,6 +70,8 @@ public partial class MoveLibraryWindow : Window
         {
             ExternalRomsPanel.Visibility = Visibility.Collapsed;
         }
+
+        UpdateDestinationState();
 
         string baseDir = App.Library.BaseDataDir;
         _ = Task.Run(() => StorageLocationService.MeasureDirectory(baseDir)).ContinueWith(t =>
@@ -122,9 +122,24 @@ public partial class MoveLibraryWindow : Window
 
         string currentDir = StorageLocationService.NormalizeDirPath(App.Library.BaseDataDir);
         bool sameLoc = !string.IsNullOrEmpty(targetDir) && string.Equals(targetDir, currentDir, StringComparison.OrdinalIgnoreCase);
+        bool canConsolidateInPlace = sameLoc && ExternalRomsPanel.Visibility == Visibility.Visible && ConsolidateExternalCheck.IsChecked == true;
 
-        SameLocationHintText.Visibility = sameLoc ? Visibility.Visible : Visibility.Collapsed;
-        StartMoveBtn.IsEnabled = !_isMoving && !sameLoc;
+        DeleteSourceCheck.IsEnabled = !_isMoving && !sameLoc;
+
+        if (canConsolidateInPlace)
+        {
+            SameLocationHintText.Text = "La libreria è già qui: verranno consolidate solo le ROM esterne.";
+            SameLocationHintText.Visibility = Visibility.Visible;
+            StartMoveBtn.Content = "Consolida ROM";
+            StartMoveBtn.IsEnabled = !_isMoving;
+        }
+        else
+        {
+            SameLocationHintText.Text = "Questa modalità corrisponde già alla posizione attuale.";
+            SameLocationHintText.Visibility = sameLoc ? Visibility.Visible : Visibility.Collapsed;
+            StartMoveBtn.Content = "Sposta libreria";
+            StartMoveBtn.IsEnabled = !_isMoving && !sameLoc;
+        }
     }
 
     private void BrowseFolder_Click(object sender, RoutedEventArgs e)
@@ -190,8 +205,24 @@ public partial class MoveLibraryWindow : Window
         }
 
         string currentDir = StorageLocationService.NormalizeDirPath(App.Library.BaseDataDir);
+        bool consolidateExternal = ExternalRomsPanel.Visibility == Visibility.Visible && ConsolidateExternalCheck.IsChecked == true;
+
         if (string.Equals(targetDir, currentDir, StringComparison.OrdinalIgnoreCase))
         {
+            if (consolidateExternal)
+            {
+                int extCount = App.Library.GetExternalGamesCount();
+                var consConfirm = MessageBox.Show(this,
+                    $"Copiare {(extCount == 1 ? "1 gioco esterno" : $"{extCount} giochi esterni")} dentro la libreria attuale?\n\n" +
+                    $"Destinazione: {App.Library.RomsDir}\n\nI file originali nelle cartelle esterne non verranno eliminati.",
+                    "Consolida ROM nella libreria",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (consConfirm == MessageBoxResult.Yes)
+                    await ExecuteConsolidateOnlyAsync();
+                return;
+            }
+
             MessageBox.Show(this, "La destinazione selezionata coincide già con la posizione attuale della libreria.",
                 "Sposta Libreria", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -207,7 +238,6 @@ public partial class MoveLibraryWindow : Window
         }
 
         bool deleteSource = DeleteSourceCheck.IsChecked == true;
-        bool consolidateExternal = ExternalRomsPanel.Visibility == Visibility.Visible && ConsolidateExternalCheck.IsChecked == true;
         bool destHasExistingLib = File.Exists(Path.Combine(targetDir, "library.json"));
 
         string summary = targetMode == StorageLocationMode.Portable
@@ -234,6 +264,58 @@ public partial class MoveLibraryWindow : Window
             return;
 
         await ExecuteMoveAsync(targetMode, targetDir, deleteSource, consolidateExternal);
+    }
+
+    private async Task ExecuteConsolidateOnlyAsync()
+    {
+        _isMoving = true;
+        _moveCts = new CancellationTokenSource();
+        var ct = _moveCts.Token;
+
+        SetUiBusy(true);
+        var progress = new Progress<MoveLibraryProgress>(p =>
+        {
+            MovePhaseText.Text = p.Phase;
+            MoveFileText.Text = string.IsNullOrEmpty(p.CurrentFile) ? "" : p.CurrentFile;
+            double pct = p.TotalFiles > 0 ? Math.Clamp(p.FilesDone * 100.0 / p.TotalFiles, 0, 100) : 100;
+            MoveProgressBar.Value = pct;
+            MoveStatsText.Text = $"{pct:0}% • {p.FilesDone}/{p.TotalFiles} giochi ({FormatBytes(p.BytesDone)})";
+        });
+
+        try
+        {
+            var res = await App.Library.ConsolidateExternalRomsAsync(progress, ct);
+            LibraryRelocated = true;
+            MoveProgressBar.Value = 100;
+            MovePhaseText.Text = "Consolidamento completato!";
+            MoveStatsText.Text = "100%";
+
+            string msg = $"Consolidamento completato in:\n{App.Library.RomsDir}\n\n" +
+                         $"• Giochi copiati: {res.Copied} ({FormatBytes(res.BytesCopied)})" +
+                         (res.SkippedMissing > 0 ? $"\n• File non trovati su disco: {res.SkippedMissing}" : "") +
+                         (res.Failed > 0 ? $"\n• Errori: {res.Failed}" : "");
+
+            MessageBox.Show(this, msg, "Consolida ROM", MessageBoxButton.OK, MessageBoxImage.Information);
+            DialogResult = true;
+            Close();
+        }
+        catch (OperationCanceledException)
+        {
+            MovePhaseText.Text = "Consolidamento annullato.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Errore durante il consolidamento:\n\n{ex.Message}",
+                "Consolida ROM", MessageBoxButton.OK, MessageBoxImage.Error);
+            MovePhaseText.Text = "Consolidamento non riuscito.";
+        }
+        finally
+        {
+            _isMoving = false;
+            _moveCts?.Dispose();
+            _moveCts = null;
+            SetUiBusy(false);
+        }
     }
 
     private async Task ExecuteMoveAsync(StorageLocationMode targetMode, string targetDir, bool deleteSource, bool consolidateExternal)
@@ -298,10 +380,12 @@ public partial class MoveLibraryWindow : Window
         SwitchCustomBtn.IsEnabled = !busy;
         CustomFolderBox.IsEnabled = !busy;
         BrowseFolderBtn.IsEnabled = !busy;
+        ConsolidateExternalCheck.IsEnabled = !busy;
         DeleteSourceCheck.IsEnabled = !busy;
         StartMoveBtn.IsEnabled = !busy;
         ProgressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelBtn.Content = busy ? "Interrompi" : "Annulla";
+        if (!busy) UpdateDestinationState();
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
