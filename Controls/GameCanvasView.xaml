@@ -248,7 +248,7 @@
                             Background="#182E25" BorderBrush="#285945" BorderThickness="1" CornerRadius="6"
                             Padding="9,6" Margin="0,0,0,9">
                         <TextBlock x:Name="FlightYokeBadgeText"
-                                   Text="● Cloche analogica 16-bit attiva (HOTAS / Gamepad • deadzone fine 5%)"
+                                   Text="● Cloche analogica 16-bit attiva (HOTAS / Gamepad)"
                                    FontSize="11" Foreground="#7BE0AE" TextWrapping="Wrap"/>
                     </Border>
 
