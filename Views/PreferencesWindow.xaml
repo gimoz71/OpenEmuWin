@@ -8,7 +8,8 @@
         MinWidth="680" MinHeight="600"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BgWindowBrush}"
-        ResizeMode="CanResizeWithGrip">
+        ResizeMode="CanResizeWithGrip"
+        Closing="Window_Closing">
     <Window.Resources>
         <Style x:Key="PrefSegmentTabStyle" TargetType="RadioButton">
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -36,6 +37,72 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Clean dark form TextBox (matches MoveLibraryWindow input style) -->
+        <Style x:Key="PrefTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#121418"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource AccentBlueBrush}"/>
+            <Setter Property="BorderBrush" Value="#323642"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="2,0"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBlueBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Clean dark form PasswordBox -->
+        <Style x:Key="PrefPasswordBoxStyle" TargetType="PasswordBox">
+            <Setter Property="Background" Value="#121418"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource AccentBlueBrush}"/>
+            <Setter Property="BorderBrush" Value="#323642"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="2,0"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBlueBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -44,7 +111,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- OpenEmu-style Top Segmented Icon Tab Bar (cohesive with Grid/List switcher) -->
+        <!-- OpenEmu-style Top Segmented Icon Tab Bar -->
         <Border Grid.Row="0" Background="{StaticResource ToolbarBrush}">
             <Border Background="#1B1D22" CornerRadius="8" Padding="3" BorderBrush="#343740" BorderThickness="1"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -87,6 +154,7 @@
             <!-- 1. LIBRARY TAB -->
             <ScrollViewer x:Name="PanelLibrary" Visibility="Visible" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
                 <StackPanel Background="Transparent">
+                    <!-- 1. Visible Systems -->
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -108,29 +176,73 @@
                         </ScrollViewer>
                     </Border>
 
-                    <!-- 2. Folder Management & Import Options -->
-                    <StackPanel Margin="0,18,0,8">
-                        <TextBlock Text="Cartelle ROM esterne &amp; Importazione" FontSize="14" FontWeight="SemiBold"/>
-                        <TextBlock Text="La cartella interna Game Library viene sempre scansionata automaticamente. Qui puoi aggiungere cartelle esterne aggiuntive."
-                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                    </StackPanel>
+                    <!-- 2. Storage Location Card (foundational setting, placed before ROM import) -->
+                    <Grid Margin="0,18,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Posizione libreria" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="Cartella principale di OpenEmuWin (Game Library, copertine, core, BIOS e salvataggi)."
+                                       FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" HorizontalAlignment="Right" Height="24" VerticalAlignment="Center"
+                                Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="9,0">
+                            <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="#4CC38A" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                        <StackPanel>
+                            <Border Background="#14161A" BorderBrush="#282B33" BorderThickness="1" CornerRadius="5" Padding="10,7" Margin="0,0,0,10">
+                                <TextBlock x:Name="LibraryLocationText" Text="" FontSize="11.5" Foreground="#CFD5E2"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </Border>
+                            <WrapPanel VerticalAlignment="Center">
+                                <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" Margin="0,0,8,0" VerticalAlignment="Center" Click="MoveLibrary_Click"/>
+                                <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" Margin="0,0,6,0" VerticalAlignment="Center" Click="OpenLibraryFolder_Click"/>
+                                <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" VerticalAlignment="Center" Click="OpenBiosFolder_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 3. External ROM Folders & Import Options -->
+                    <Grid Margin="0,18,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                            <TextBlock Text="Cartelle ROM esterne &amp; Importazione" FontSize="14" FontWeight="SemiBold"/>
+                            <TextBlock Text="Le ROM importate vengono sempre copiate automaticamente nella Game Library della posizione attiva. Qui puoi aggiungere cartelle esterne aggiuntive da scansionare."
+                                       FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" HorizontalAlignment="Right" Height="24" VerticalAlignment="Top" Margin="0,1,0,0"
+                                Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="9,0">
+                            <TextBlock x:Name="ImportModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="#4CC38A" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,12">
                         <StackPanel>
                             <ListBox x:Name="RomFoldersList" Height="72" Background="#14161A"
-                                     BorderBrush="#282B33" Foreground="{StaticResource TextPrimaryBrush}"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,10,0,12">
-                                <Button Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" VerticalAlignment="Center" Click="AddRomFolder_Click"/>
-                                <Button Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="ScanNow_Click"/>
-                                <Button Content="Rimuovi" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="RemoveRomFolder_Click"/>
+                                     BorderBrush="#282B33" Foreground="{StaticResource TextPrimaryBrush}"
+                                     SelectionChanged="RomFoldersList_SelectionChanged"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button x:Name="AddRomFolderBtn" Content="+ Aggiungi cartella..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" VerticalAlignment="Center" Click="AddRomFolder_Click"/>
+                                <Button x:Name="ScanNowBtn" Content="Scansiona ora" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center" Click="ScanNow_Click"/>
+                                <Button x:Name="RemoveRomFolderBtn" Content="Rimuovi" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center" IsEnabled="False" Click="RemoveRomFolder_Click"/>
                             </StackPanel>
 
-                            <Rectangle Height="1" Fill="#262932" Margin="0,0,0,10"/>
+                            <TextBlock x:Name="RomScanStatusText" Text="" FontSize="11.5" Foreground="#409CFF"
+                                       Margin="0,8,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
 
-                            <CheckBox x:Name="CopyRomsToLibraryCheck" Content="Copia le ROM importate nella libreria (Game Library) per mantenerle portabili"
-                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,7"
-                                      Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
-                            <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona le cartelle ROM all'avvio"
+                            <Rectangle Height="1" Fill="#262932" Margin="0,12,0,10"/>
+
+                            <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona automaticamente la libreria e le cartelle ROM all'avvio"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,7"
                                       Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
                             <CheckBox x:Name="AutoBoxArtCheck" Content="Scarica automaticamente le copertine ufficiali quando importi una ROM"
@@ -139,7 +251,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 3. Library Maintenance Group (external header + structured action rows) -->
+                    <!-- 4. Library Maintenance Group -->
                     <StackPanel Margin="0,18,0,8">
                         <TextBlock Text="Manutenzione libreria &amp; contenuti" FontSize="14" FontWeight="SemiBold"/>
                         <TextBlock Text="Strumenti per organizzare copertine, set multi-disco, BIOS e mantenere pulita la libreria."
@@ -148,23 +260,23 @@
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,6">
                         <StackPanel>
-                            <!-- Row 0: Consolidate External ROMs -->
-                            <Grid Margin="0,7">
+                            <!-- Row 0: Consolidate External ROMs (visible only when external games exist; opens unified MoveLibraryWindow) -->
+                            <Grid x:Name="ConsolidateRomsRow" Margin="0,7" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
-                                    <TextBlock Text="Consolidamento ROM nella libreria" FontSize="12.5" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="ConsolidateRomsDescText" Text="Copia eventuali ROM collegate a cartelle esterne dentro Game Library (nella posizione attiva)."
+                                    <TextBlock Text="Consolidamento ROM esterne" FontSize="12.5" FontWeight="SemiBold" Foreground="#F5C542"/>
+                                    <TextBlock x:Name="ConsolidateRomsDescText" Text=""
                                                FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
                                 </StackPanel>
-                                <Button x:Name="ConsolidateRomsBtn" Grid.Column="1" Content="Consolida ora"
-                                        Style="{StaticResource SubtleButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
+                                <Button x:Name="ConsolidateRomsBtn" Grid.Column="1" Content="Consolida..."
+                                        Style="{StaticResource ToolbarButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
                                         VerticalAlignment="Center" Click="ConsolidateRoms_Click"/>
                             </Grid>
 
-                            <Rectangle Height="1" Fill="#242730"/>
+                            <Rectangle x:Name="ConsolidateRomsDivider" Height="1" Fill="#242730" Visibility="Collapsed"/>
 
                             <!-- Row 1: Missing Artwork -->
                             <Grid Margin="0,7">
@@ -258,40 +370,18 @@
                                        Margin="0,6,0,6" Visibility="Collapsed" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
-
-                    <!-- 4. Storage Location Card -->
-                    <Grid Margin="0,18,0,8">
-                        <TextBlock Text="Posizione libreria" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <Border HorizontalAlignment="Right" Height="24" VerticalAlignment="Center"
-                                Background="#252932" BorderBrush="#343A46" BorderThickness="1" CornerRadius="4" Padding="9,0">
-                            <TextBlock x:Name="LibraryModeBadge" Text="Portable (path relativo)" FontSize="11" FontWeight="SemiBold"
-                                       Foreground="#4CC38A" VerticalAlignment="Center"/>
-                        </Border>
-                    </Grid>
-
-                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,12">
-                        <StackPanel>
-                            <Border Background="#14161A" BorderBrush="#282B33" BorderThickness="1" CornerRadius="5" Padding="10,7" Margin="0,0,0,10">
-                                <TextBlock x:Name="LibraryLocationText" Text="" FontSize="11.5" Foreground="#CFD5E2"
-                                           TextTrimming="CharacterEllipsis"/>
-                            </Border>
-                            <WrapPanel VerticalAlignment="Center">
-                                <Button Content="Sposta libreria..." Style="{StaticResource AccentButtonStyle}" Height="31" Padding="14,0" Margin="0,0,8,0" VerticalAlignment="Center" Click="MoveLibrary_Click"/>
-                                <Button Content="Apri cartella Libreria" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" Margin="0,0,6,0" VerticalAlignment="Center" Click="OpenLibraryFolder_Click"/>
-                                <Button Content="Apri cartella BIOS" Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="11,0" VerticalAlignment="Center" Click="OpenBiosFolder_Click"/>
-                            </WrapPanel>
-                        </StackPanel>
-                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
             <!-- 2. GAMEPLAY TAB -->
             <ScrollViewer x:Name="PanelGameplay" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
                 <StackPanel Background="Transparent">
+                    <!-- Video & Shaders Card -->
                     <Grid Margin="0,0,0,10">
                         <TextBlock Text="Aspetto Video &amp; Shader" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <Button Content="Ripristina predefiniti" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
-                                HorizontalAlignment="Right" Click="ResetVideoFilters_Click"/>
+                        <Button Content="Ripristina tutti i filtri" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
+                                HorizontalAlignment="Right" Click="ResetVideoFilters_Click"
+                                ToolTip="Ripristina i filtri video predefiniti per tutte le console"/>
                     </Grid>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
@@ -320,16 +410,8 @@
 
                             <Rectangle Height="1" Fill="#262932" Margin="0,0,0,10"/>
 
-                            <CheckBox x:Name="AspectRatioCheck" Content="Mantieni proporzioni originali della console"
-                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,4"
-                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
-
-                            <CheckBox x:Name="AutoSaveCheck" Content="Salva automaticamente la memoria batteria (SRAM) alla chiusura del gioco"
-                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
-                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
-
-                            <CheckBox x:Name="SeparateWindowCheck" Content="Apri i giochi in una finestra separata (consente più giochi contemporaneamente)"
-                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,8,0,0"
+                            <CheckBox x:Name="AspectRatioCheck" Content="Mantieni proporzioni originali della console (globale)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,2,0,0"
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
                         </StackPanel>
                     </Border>
@@ -337,14 +419,18 @@
                     <!-- Vector Beam Calibration Card (shown for Vectrex & Arcade MAME Vector) -->
                     <StackPanel x:Name="VectorBeamSection" Visibility="Collapsed">
                         <Grid Margin="0,18,0,10">
-                            <TextBlock Text="Monitor Vector CRT (Vectrex &amp; Arcade MAME X-Y)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <StackPanel>
+                                <TextBlock Text="Monitor Vector CRT (Vectrex &amp; Arcade MAME X-Y)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Text="I parametri del fascio CRT si applicano a tutti i monitor vettoriali (Vectrex e giochi Arcade X-Y)."
+                                           FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
                             <Button Content="Ripristina beam" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
-                                    HorizontalAlignment="Right" Click="ResetVectorBeam_Click"/>
+                                    HorizontalAlignment="Right" VerticalAlignment="Center" Click="ResetVectorBeam_Click"/>
                         </Grid>
 
                         <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
                             <StackPanel>
-                                <Grid Margin="0,0,0,8">
+                                <Grid x:Name="ArcadeVectorStyleRow" Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>
                                         <ColumnDefinition Width="*"/>
@@ -353,7 +439,7 @@
                                     <ComboBox x:Name="ArcadeVectorStyleCombo" Grid.Column="1" SelectionChanged="ArcadeVectorStyleCombo_SelectionChanged"/>
                                 </Grid>
 
-                                <Grid Margin="0,6,0,6">
+                                <Grid Margin="0,4,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>
                                         <ColumnDefinition Width="*"/>
@@ -408,35 +494,26 @@
                         </Border>
                     </StackPanel>
 
-                    <TextBlock Text="Emulazione Arcade (MAME)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
+                    <!-- Gameplay Behavior & Saves Card (separated cleanly from Video/Shaders) -->
+                    <StackPanel Margin="0,18,0,10">
+                        <TextBlock Text="Comportamento di gioco &amp; Salvataggi" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="Opzioni globali per salvataggi automatici e apertura delle finestre di gioco."
+                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
                         <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Core Arcade / MAME attivo:" VerticalAlignment="Center" FontSize="12.5"/>
-                                <ComboBox x:Name="ArcadeCoreCombo" Grid.Column="1" Margin="0,0,10,0"
-                                          SelectionChanged="ArcadeCoreCombo_SelectionChanged"/>
-                                <Button x:Name="ArcadeCoreInstallBtn" Grid.Column="2" Content="Installa"
-                                        Style="{StaticResource AccentButtonStyle}" Height="30" Padding="14,0"
-                                        Click="ArcadeCoreInstall_Click"/>
-                            </Grid>
+                            <CheckBox x:Name="AutoSaveCheck" Content="Salva automaticamente la memoria batteria (SRAM) alla chiusura del gioco"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
 
-                            <TextBlock x:Name="ArcadeCoreDescText" Text="" FontSize="11.5"
-                                       Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-
-                            <ProgressBar x:Name="ArcadeCoreProgress" Height="5" Margin="0,0,0,8" Visibility="Collapsed"
-                                         Foreground="{StaticResource AccentBlueBrush}" Background="#252830" BorderThickness="0"/>
-
-                            <TextBlock Text="Coin = Select • Start = Start 1P • Eventuali file BIOS arcade (es. neogeo.zip) vanno nella cartella delle ROM o in BIOS."
-                                       FontSize="11" Foreground="#8E939E" TextWrapping="Wrap"/>
+                            <CheckBox x:Name="SeparateWindowCheck" Content="Apri i giochi in una finestra separata (consente più giochi contemporaneamente)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
                         </StackPanel>
                     </Border>
 
+                    <!-- RetroAchievements Card -->
                     <TextBlock Text="RetroAchievements (opzionale)" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,10"/>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
@@ -444,29 +521,38 @@
                             <CheckBox x:Name="RaEnabledCheck" Content="Abilita integrazione RetroAchievements nella scheda Info gioco"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,12"
                                       Checked="RaOption_Changed" Unchecked="RaOption_Changed"/>
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="150"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Username:" VerticalAlignment="Center" FontSize="12.5"/>
-                                <TextBox x:Name="RaUsernameBox" Grid.Column="1" Style="{StaticResource SearchBoxStyle}" Height="30"
-                                         LostFocus="RaOption_Changed"/>
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="150"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Web API Key:" VerticalAlignment="Center" FontSize="12.5"/>
-                                <TextBox x:Name="RaApiKeyBox" Grid.Column="1" Style="{StaticResource SearchBoxStyle}" Height="30"
-                                         LostFocus="RaOption_Changed"/>
-                            </Grid>
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="RaTestBtn" Content="Verifica connessione" Style="{StaticResource ToolbarButtonStyle}"
-                                        Height="29" Padding="12,0" Click="RaTest_Click"/>
-                                <TextBlock x:Name="RaStatusText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11.5"
-                                           Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                            <StackPanel x:Name="RaCredentialsPanel">
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Username:" VerticalAlignment="Center" FontSize="12.5"/>
+                                    <TextBox x:Name="RaUsernameBox" Grid.Column="1" Style="{StaticResource PrefTextBoxStyle}" Height="30"
+                                             LostFocus="RaOption_Changed"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Web API Key:" VerticalAlignment="Center" FontSize="12.5"/>
+                                    <PasswordBox x:Name="RaApiKeyPasswordBox" Grid.Column="1" Style="{StaticResource PrefPasswordBoxStyle}" Height="30"
+                                                 PasswordChanged="RaApiKeyPasswordBox_PasswordChanged" LostFocus="RaOption_Changed"/>
+                                    <TextBox x:Name="RaApiKeyPlainBox" Grid.Column="1" Style="{StaticResource PrefTextBoxStyle}" Height="30"
+                                             Visibility="Collapsed" TextChanged="RaApiKeyPlainBox_TextChanged" LostFocus="RaOption_Changed"/>
+                                    <Button x:Name="RaToggleApiKeyBtn" Grid.Column="2" Content="Mostra"
+                                            Style="{StaticResource SubtleButtonStyle}" Height="30" MinWidth="74" Padding="10,0" Margin="8,0,0,0"
+                                            Click="RaToggleApiKey_Click"/>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="RaTestBtn" Content="Verifica connessione" Style="{StaticResource ToolbarButtonStyle}"
+                                            Height="29" Padding="12,0" Click="RaTest_Click"/>
+                                    <TextBlock x:Name="RaStatusText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -483,31 +569,39 @@
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,10">
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
-                        <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="0,0,10,0"/>
-                        <ComboBox x:Name="ControlsSystemCombo" Width="235" SelectionChanged="ControlsSystemCombo_SelectionChanged"/>
-                        <TextBlock Text="Mappa:" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Margin="18,0,10,0"/>
-                        <ComboBox x:Name="ControlsDeviceCombo" Width="210" SelectionChanged="ControlsDeviceCombo_SelectionChanged">
+                        <TextBlock Text="Console:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                        <ComboBox x:Name="ControlsSystemCombo" Width="225" SelectionChanged="ControlsSystemCombo_SelectionChanged"/>
+                        <TextBlock Text="Modifica profilo:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="16,0,10,0"/>
+                        <ComboBox x:Name="ControlsDeviceCombo" Width="195" SelectionChanged="ControlsDeviceCombo_SelectionChanged">
                             <ComboBoxItem Content="Tastiera" Tag="Keyboard"/>
                             <ComboBoxItem Content="Gamepad / Joystick USB" Tag="Gamepad"/>
                         </ComboBox>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="Giocatore:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,10,0"/>
-                        <ComboBox x:Name="ControlsPortCombo" Width="130" SelectionChanged="ControlsPortCombo_SelectionChanged">
+                        <ComboBox x:Name="ControlsPortCombo" Width="140" SelectionChanged="ControlsPortCombo_SelectionChanged">
                             <ComboBoxItem Content="Giocatore 1 (P1)" Tag="0"/>
                             <ComboBoxItem Content="Giocatore 2 (P2)" Tag="1"/>
                             <ComboBoxItem Content="Giocatore 3 (P3)" Tag="2"/>
                             <ComboBoxItem Content="Giocatore 4 (P4)" Tag="3"/>
                         </ComboBox>
-                        <TextBlock Text="Dispositivo assegnato:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="18,0,10,0"/>
+                        <TextBlock Text="Input porta:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="16,0,10,0"/>
                         <ComboBox x:Name="ControlsPortSourceCombo" Width="255" SelectionChanged="ControlsPortSourceCombo_SelectionChanged"/>
                     </StackPanel>
+
+                    <!-- Subtle warning when edited profile doesn't match the assigned port hardware -->
+                    <Border x:Name="ControlsMismatchBanner" Visibility="Collapsed"
+                            Background="#251F14" BorderBrush="#664D1E" BorderThickness="1" CornerRadius="6"
+                            Padding="10,6" Margin="0,8,0,0">
+                        <TextBlock x:Name="ControlsMismatchText" Text="" FontSize="11.5" Foreground="#F5C542" TextWrapping="Wrap"/>
+                    </Border>
                 </StackPanel>
 
                 <controls:ControllerDiagramControl x:Name="ControllerDiagram" Grid.Row="1"/>
 
-                <!-- Trackball / Mouse Arcade Options under Controls -->
-                <Border Grid.Row="2" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,10,0,0">
+                <!-- Trackball / Mouse Arcade Options (contextual: shown only when Arcade is selected) -->
+                <Border x:Name="TrackballSection" Grid.Row="2" Visibility="Collapsed"
+                        Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,10,0,0">
                     <StackPanel>
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
@@ -545,14 +639,23 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Margin="0,0,0,10">
-                    <TextBlock Text="Core di Emulazione (Libretro Windows x64)" FontSize="14" FontWeight="SemiBold"/>
-                    <TextBlock Text="I core vengono scaricati automaticamente quando avvii un gioco, oppure puoi installarli qui."
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
-                </StackPanel>
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <TextBlock Text="Core di Emulazione (Libretro Windows x64)" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="I core vengono scaricati automaticamente quando avvii un gioco, oppure puoi gestirli e installarli qui."
+                                   FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Apri cartella Core"
+                            Style="{StaticResource SubtleButtonStyle}" Height="27" Padding="11,0" VerticalAlignment="Center"
+                            Click="OpenCoresFolder_Click"/>
+                </Grid>
 
                 <Border Grid.Row="1" Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="8">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer x:Name="CoresScrollViewer" VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="CoresListPanel"/>
                     </ScrollViewer>
                 </Border>

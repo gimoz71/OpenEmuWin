@@ -638,6 +638,7 @@ public class LibraryService
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToList();
                     loaded.RemovedRomPaths = loaded.RemovedRomPaths.Select(ResolveStoredPath).ToList();
+                    loaded.CopyRomsToLibrary = true;
                     Settings = loaded;
                 }
             }

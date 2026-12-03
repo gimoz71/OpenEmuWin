@@ -18,6 +18,8 @@ public partial class ControllerDiagramControl : UserControl
     private ControllerLayout _layout = new();
     private InputMappingProfile _profile = new();
     private bool _isGamepadMode;
+    private int _portIndex;
+    private bool _showPortLabel = true;
     private RetroButton? _listeningButton;
     private RetroButton? _hoveredButton;
 
@@ -50,11 +52,13 @@ public partial class ControllerDiagramControl : UserControl
         Unloaded += (_, _) => _pollTimer.Stop();
     }
 
-    public void LoadSystem(ConsoleSystem system, InputMappingProfile profile, bool isGamepadMode = false)
+    public void LoadSystem(ConsoleSystem system, InputMappingProfile profile, bool isGamepadMode = false, int portIndex = 0, bool showPortLabel = true)
     {
         _system = system;
         _profile = profile;
         _isGamepadMode = isGamepadMode;
+        _portIndex = Math.Clamp(portIndex, 0, 3);
+        _showPortLabel = showPortLabel;
         _listeningButton = null;
         _hoveredButton = null;
 
@@ -63,9 +67,10 @@ public partial class ControllerDiagramControl : UserControl
         foreach (var btn in _layout.Buttons)
             _buttonLabels[btn.RetroButton] = btn.Label;
 
+        string portSuffix = _showPortLabel ? $" (P{_portIndex + 1})" : "";
         ConsoleDiagramTitle.Text = isGamepadMode
-            ? $"{system.Name} — Gamepad / Joystick USB"
-            : $"{system.Name} — Tastiera";
+            ? $"{system.Name}{portSuffix} — Gamepad / Joystick USB"
+            : $"{system.Name}{portSuffix} — Tastiera";
 
         ResetListenPrompt();
         _lastStatusRefreshUtc = DateTime.MinValue;
@@ -84,17 +89,39 @@ public partial class ControllerDiagramControl : UserControl
         ListenPromptText.Foreground = new SolidColorBrush(Color.FromRgb(142, 147, 158));
     }
 
-    private void RefreshDeviceStatusText(bool usbOk = false, UsbJoystickReader.UsbJoystickState usbState = default, bool xpadOk = false)
+    private bool TryGetActiveXInputState(out XInputReader.XInputState xpad, out uint activeSlot)
+    {
+        uint preferred = (uint)Math.Clamp(_portIndex, 0, 3);
+        if (XInputReader.TryGetState(preferred, out xpad))
+        {
+            activeSlot = preferred;
+            return true;
+        }
+        for (uint slot = 0; slot < 4; slot++)
+        {
+            if (slot == preferred) continue;
+            if (XInputReader.TryGetState(slot, out xpad))
+            {
+                activeSlot = slot;
+                return true;
+            }
+        }
+        xpad = default;
+        activeSlot = preferred;
+        return false;
+    }
+
+    private void RefreshDeviceStatusText(bool usbOk = false, UsbJoystickReader.UsbJoystickState usbState = default, bool xpadOk = false, uint xpadSlot = 0)
     {
         if (!usbOk && !xpadOk)
         {
             usbOk = UsbJoystickReader.TryGetPrimaryState(out usbState);
-            xpadOk = XInputReader.IsConnected(0);
+            xpadOk = TryGetActiveXInputState(out _, out xpadSlot);
         }
 
         if (usbOk && xpadOk)
         {
-            GamepadStatusText.Text = $"● Joystick USB ({usbState.Name}) + Xbox/XInput attivi";
+            GamepadStatusText.Text = $"● Joystick USB ({usbState.Name}) + Xbox/XInput #{xpadSlot + 1} attivi";
             GamepadStatusText.Foreground = new SolidColorBrush(Color.FromRgb(76, 195, 138));
         }
         else if (usbOk)
@@ -104,7 +131,7 @@ public partial class ControllerDiagramControl : UserControl
         }
         else if (xpadOk)
         {
-            GamepadStatusText.Text = "● Controller Xbox/XInput rilevato e attivo (Plug & Play)";
+            GamepadStatusText.Text = $"● Controller Xbox/XInput #{xpadSlot + 1} rilevato e attivo (Plug & Play)";
             GamepadStatusText.Foreground = new SolidColorBrush(Color.FromRgb(76, 195, 138));
         }
         else
@@ -262,7 +289,7 @@ public partial class ControllerDiagramControl : UserControl
             _usbBaseline = UsbJoystickReader.TryGetPrimaryState(out var usb)
                 ? UsbJoystickReader.GetActiveBindingsSnapshot(in usb)
                 : new HashSet<string>();
-            _xpadBaseline = XInputReader.TryGetState(0, out var xpad)
+            _xpadBaseline = TryGetActiveXInputState(out var xpad, out _)
                 ? XInputReader.GetActiveBindingsSnapshot(in xpad)
                 : new HashSet<string>();
 
@@ -282,12 +309,12 @@ public partial class ControllerDiagramControl : UserControl
     private void PollTimer_Tick(object? sender, EventArgs e)
     {
         bool usbOk = UsbJoystickReader.TryGetPrimaryState(out var usb);
-        bool xpadOk = XInputReader.TryGetState(0, out var xpad);
+        bool xpadOk = TryGetActiveXInputState(out var xpad, out uint xpadSlot);
 
         if ((DateTime.UtcNow - _lastStatusRefreshUtc).TotalSeconds >= 1.0)
         {
             _lastStatusRefreshUtc = DateTime.UtcNow;
-            RefreshDeviceStatusText(usbOk, usb, xpadOk);
+            RefreshDeviceStatusText(usbOk, usb, xpadOk, xpadSlot);
         }
 
         if (!_isGamepadMode) return;

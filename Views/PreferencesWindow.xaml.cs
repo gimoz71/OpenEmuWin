@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,7 +14,15 @@ namespace OpenEmuWin.Views;
 
 public partial class PreferencesWindow : Window
 {
+    private static readonly HashSet<string> SinglePlayerHandheldIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "gb", "gba", "gg", "nds", "psp", "lynx", "ngp", "wonderswan", "virtualboy"
+    };
+
     private bool _isInitializing = true;
+    private bool _syncingRaApiKey;
+    private bool _isDownloadingCore;
+    private readonly List<Button> _coreActionButtons = new();
 
     public event Action? SettingsUpdated;
 
@@ -32,6 +43,11 @@ public partial class PreferencesWindow : Window
             TabGameplayBtn.IsChecked = true;
     }
 
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        SaveRetroAchievementsSettings();
+    }
+
     private void TabChanged(object sender, RoutedEventArgs e)
     {
         if (PanelLibrary == null) return;
@@ -40,6 +56,10 @@ public partial class PreferencesWindow : Window
         PanelControls.Visibility = TabControlsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelCores.Visibility = TabCoresBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    // =========================================================================
+    // 1. LIBRARY TAB
+    // =========================================================================
 
     private void PopulateLibraryTab()
     {
@@ -86,7 +106,6 @@ public partial class PreferencesWindow : Window
             SystemsToggleGrid.Children.Add(cb);
         }
 
-        CopyRomsToLibraryCheck.IsChecked = App.Library.Settings.CopyRomsToLibrary;
         AutoBoxArtCheck.IsChecked = App.Library.Settings.AutoFetchBoxArt;
         ScanOnStartupCheck.IsChecked = App.Library.Settings.ScanOnStartup;
         UpdateToggleAllSystemsButton();
@@ -97,23 +116,29 @@ public partial class PreferencesWindow : Window
 
     private void RefreshConsolidateRow()
     {
-        if (ConsolidateRomsDescText == null || ConsolidateRomsBtn == null) return;
+        if (ConsolidateRomsRow == null || ConsolidateRomsDivider == null || ConsolidateRomsDescText == null || ConsolidateRomsBtn == null)
+            return;
+
         var (consolidatable, missing) = App.Library.GetExternalGamesBreakdown();
         if (consolidatable == 0 && missing == 0)
         {
-            ConsolidateRomsDescText.Text = "Tutte le ROM in libreria sono già consolidate dentro Game Library (100% portabile).";
-            ConsolidateRomsBtn.IsEnabled = false;
+            ConsolidateRomsRow.Visibility = Visibility.Collapsed;
+            ConsolidateRomsDivider.Visibility = Visibility.Collapsed;
         }
         else if (consolidatable == 0 && missing > 0)
         {
+            ConsolidateRomsRow.Visibility = Visibility.Visible;
+            ConsolidateRomsDivider.Visibility = Visibility.Visible;
             ConsolidateRomsDescText.Text = $"{missing} giochi esterni non trovati su disco (collega l'unità esterna o usa Pulisci libreria).";
             ConsolidateRomsBtn.IsEnabled = false;
         }
         else
         {
+            ConsolidateRomsRow.Visibility = Visibility.Visible;
+            ConsolidateRomsDivider.Visibility = Visibility.Visible;
             string label = consolidatable == 1 ? "1 gioco punta" : $"{consolidatable} giochi puntano";
             string extra = missing > 0 ? $" ({missing} non trovati su disco)" : "";
-            ConsolidateRomsDescText.Text = $"{label} a cartelle esterne{extra}: copiali dentro Game Library nella posizione attiva.";
+            ConsolidateRomsDescText.Text = $"{label} a cartelle esterne{extra}: apri Sposta libreria per copiarli o spostarli in Game Library.";
             ConsolidateRomsBtn.IsEnabled = true;
         }
     }
@@ -122,15 +147,17 @@ public partial class PreferencesWindow : Window
     {
         if (LibraryLocationText == null) return;
         var loc = App.Library.Location;
-        if (LibraryModeBadge != null)
+        string modeBadgeText = loc.Mode switch
         {
-            LibraryModeBadge.Text = loc.Mode switch
-            {
-                Services.StorageLocationMode.Portable => "Portable (path relativo)",
-                Services.StorageLocationMode.Custom => "Cartella personalizzata",
-                _ => "Predefinita (AppData)"
-            };
-        }
+            Services.StorageLocationMode.Portable => "Portable (path relativo)",
+            Services.StorageLocationMode.Custom => "Cartella personalizzata",
+            _ => "Predefinita (AppData)"
+        };
+
+        if (LibraryModeBadge != null)
+            LibraryModeBadge.Text = modeBadgeText;
+        if (ImportModeBadge != null)
+            ImportModeBadge.Text = modeBadgeText;
 
         LibraryLocationText.Text = loc.Mode == Services.StorageLocationMode.Portable
             ? $"{loc.DisplayPath}  ({loc.ResolvedPath})"
@@ -143,6 +170,18 @@ public partial class PreferencesWindow : Window
         RomFoldersList.Items.Clear();
         foreach (var f in App.Library.Settings.RomFolders)
             RomFoldersList.Items.Add(f);
+        UpdateRemoveRomFolderButton();
+    }
+
+    private void UpdateRemoveRomFolderButton()
+    {
+        if (RemoveRomFolderBtn != null)
+            RemoveRomFolderBtn.IsEnabled = RomFoldersList.SelectedItem != null;
+    }
+
+    private void RomFoldersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateRemoveRomFolderButton();
     }
 
     private void AddRomFolder_Click(object sender, RoutedEventArgs e)
@@ -196,70 +235,43 @@ public partial class PreferencesWindow : Window
 
     private async void ScanNow_Click(object sender, RoutedEventArgs e)
     {
-        IsEnabled = false;
+        AddRomFolderBtn.IsEnabled = false;
+        ScanNowBtn.IsEnabled = false;
+        RemoveRomFolderBtn.IsEnabled = false;
+        RomScanStatusText.Visibility = Visibility.Visible;
+        RomScanStatusText.Foreground = new SolidColorBrush(Color.FromRgb(64, 156, 255));
+        RomScanStatusText.Text = "Scansione di Game Library e cartelle ROM esterne in corso...";
+
+        int beforeCount = App.Library.Games.Count;
         try
         {
             await App.Library.CleanupLibraryAsync(includeOfflineVolumes: false);
             await System.Threading.Tasks.Task.Run(() => App.Library.ScanFoldersAsync());
+            int afterCount = App.Library.Games.Count;
+            int delta = afterCount - beforeCount;
+            string deltaNote = delta > 0 ? $" (+{delta} nuovi)" : delta < 0 ? $" ({delta} rimossi)" : "";
+            RomScanStatusText.Foreground = new SolidColorBrush(Color.FromRgb(76, 195, 138));
+            RomScanStatusText.Text = $"Scansione completata • {afterCount} giochi in libreria{deltaNote}.";
+        }
+        catch (Exception ex)
+        {
+            RomScanStatusText.Foreground = new SolidColorBrush(Color.FromRgb(255, 105, 105));
+            RomScanStatusText.Text = $"Errore durante la scansione: {ex.Message}";
         }
         finally
         {
-            IsEnabled = true;
+            AddRomFolderBtn.IsEnabled = true;
+            ScanNowBtn.IsEnabled = true;
+            UpdateRemoveRomFolderButton();
             RefreshConsolidateRow();
             SettingsUpdated?.Invoke();
         }
     }
 
-    private async void ConsolidateRoms_Click(object sender, RoutedEventArgs e)
+    private void ConsolidateRoms_Click(object sender, RoutedEventArgs e)
     {
-        var (externalCount, _) = App.Library.GetExternalGamesBreakdown();
-        if (externalCount == 0)
-        {
-            RefreshConsolidateRow();
-            return;
-        }
-
-        string modeLabel = App.Library.Location.Mode switch
-        {
-            Services.StorageLocationMode.Portable => "Portable",
-            Services.StorageLocationMode.Custom => "Personalizzata",
-            _ => "AppData"
-        };
-
-        var confirm = MessageBox.Show(this,
-            $"Copiare {(externalCount == 1 ? "1 gioco esterno" : $"{externalCount} giochi esterni")} dentro la libreria attiva ({modeLabel})?\n\n" +
-            $"Destinazione: {App.Library.RomsDir}\n\nI file originali nelle cartelle esterne non verranno eliminati.",
-            "Consolida ROM nella libreria",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.Yes)
-            return;
-
-        ConsolidateRomsBtn.IsEnabled = false;
-        LibraryActionStatusText.Visibility = Visibility.Visible;
-        LibraryActionStatusText.Text = "Consolidamento ROM nella libreria in corso...";
-        try
-        {
-            var progress = new Progress<Services.MoveLibraryProgress>(p =>
-            {
-                LibraryActionStatusText.Text = $"{p.Phase} ({p.FilesDone}/{p.TotalFiles}) {p.CurrentFile}";
-            });
-            var res = await App.Library.ConsolidateExternalRomsAsync(progress);
-            double mb = res.BytesCopied / (1024.0 * 1024.0);
-            var parts = new List<string> { $"{res.Copied} copiati ({mb:0.0} MB)" };
-            if (res.SkippedMissing > 0) parts.Add($"{res.SkippedMissing} non trovati su disco");
-            if (res.Failed > 0) parts.Add($"{res.Failed} errori");
-            LibraryActionStatusText.Text = $"Consolidamento completato: {string.Join(" • ", parts)}.";
-            SettingsUpdated?.Invoke();
-        }
-        catch (Exception ex)
-        {
-            LibraryActionStatusText.Text = $"Errore consolidamento: {ex.Message}";
-        }
-        finally
-        {
-            RefreshConsolidateRow();
-        }
+        // Unified consolidation path: MoveLibraryWindow handles both move-vs-copy verification and in-place consolidation
+        OpenMoveLibraryDialog();
     }
 
     private async void CleanupLibrary_Click(object sender, RoutedEventArgs e)
@@ -300,6 +312,7 @@ public partial class PreferencesWindow : Window
         finally
         {
             CleanupLibraryBtn.IsEnabled = true;
+            RefreshConsolidateRow();
             SettingsUpdated?.Invoke();
         }
     }
@@ -336,6 +349,7 @@ public partial class PreferencesWindow : Window
     {
         var dlg = new DiagnosticsWindow { Owner = this };
         dlg.ShowDialog();
+        PopulateCoresTab();
     }
 
     private async void GroupMultiDisc_Click(object sender, RoutedEventArgs e)
@@ -458,12 +472,16 @@ public partial class PreferencesWindow : Window
     private void LibraryOption_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
-        App.Library.Settings.CopyRomsToLibrary = CopyRomsToLibraryCheck.IsChecked == true;
+        App.Library.Settings.CopyRomsToLibrary = true;
         App.Library.Settings.AutoFetchBoxArt = AutoBoxArtCheck.IsChecked == true;
         App.Library.Settings.ScanOnStartup = ScanOnStartupCheck.IsChecked == true;
         App.Library.Save();
         SettingsUpdated?.Invoke();
     }
+
+    // =========================================================================
+    // 2. GAMEPLAY TAB
+    // =========================================================================
 
     private void PopulateGameplayTab(string? initialSystemId = null)
     {
@@ -485,14 +503,14 @@ public partial class PreferencesWindow : Window
             }
             GameplaySystemCombo.SelectedItem = toSelect ?? firstEnabled ?? (GameplaySystemCombo.Items.Count > 0 ? GameplaySystemCombo.Items[0] : null);
 
-            PrefTrackballCaptureCheck.IsChecked = App.Library.Settings.TrackballExclusiveCapture;
-            double defSens = Math.Clamp(App.Library.Settings.DefaultTrackballSensitivity, 0.25, 3.0);
-            PrefTrackballSensSlider.Value = defSens;
-            PrefTrackballSensText.Text = $"{defSens:0.0#}×";
-
             RaEnabledCheck.IsChecked = App.Library.Settings.RetroAchievementsEnabled;
             RaUsernameBox.Text = App.Library.Settings.RetroAchievementsUsername ?? "";
-            RaApiKeyBox.Text = App.Library.Settings.RetroAchievementsApiKey ?? "";
+            string savedKey = App.Library.Settings.RetroAchievementsApiKey ?? "";
+            _syncingRaApiKey = true;
+            RaApiKeyPasswordBox.Password = savedKey;
+            RaApiKeyPlainBox.Text = savedKey;
+            _syncingRaApiKey = false;
+            UpdateRaPanelState();
         }
         finally
         {
@@ -504,8 +522,6 @@ public partial class PreferencesWindow : Window
         AspectRatioCheck.IsChecked = App.Library.Settings.MaintainAspectRatio;
         AutoSaveCheck.IsChecked = App.Library.Settings.AutoSaveOnExit;
         SeparateWindowCheck.IsChecked = App.Library.Settings.SeparateGameWindow;
-
-        PopulateArcadeCoreSelector();
     }
 
     private ConsoleSystem? GetSelectedGameplaySystem()
@@ -604,9 +620,14 @@ public partial class PreferencesWindow : Window
         var sys = GetSelectedGameplaySystem();
         if (VectorBeamSection == null || sys == null) return;
 
-        VectorBeamSection.Visibility = (sys.IsVectorDisplay || sys.Id == "arcade")
+        bool isArcade = string.Equals(sys.Id, "arcade", StringComparison.OrdinalIgnoreCase);
+        VectorBeamSection.Visibility = (sys.IsVectorDisplay || isArcade)
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        // Show Arcade Vector X-Y style only on Arcade (Vectrex already selects its Vector style in FilterCombo above)
+        if (ArcadeVectorStyleRow != null)
+            ArcadeVectorStyleRow.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
 
         bool prevInit = _isInitializing;
         _isInitializing = true;
@@ -678,106 +699,18 @@ public partial class PreferencesWindow : Window
 
     private void ResetVectorBeam_Click(object sender, RoutedEventArgs e)
     {
+        var sys = GetSelectedGameplaySystem();
         App.Library.Settings.ArcadeVectorStyle = VectorDisplayStyle.VectorCrtColor;
+        if (sys?.IsVectorDisplay == true)
+            App.Library.Settings.VectorStyle = VectorDisplayStyle.VectorCrtP4;
         App.Library.Settings.VectorBeamWidth = 1.00;
         App.Library.Settings.VectorGlow = 1.00;
         App.Library.Settings.VectorFlicker = 0.22;
         App.Library.Settings.VectorPersistence = 0.68;
         App.Library.Save();
+        PopulateFilterComboForSelectedSystem();
         PopulateVectorBeamControls();
         SettingsUpdated?.Invoke();
-    }
-
-    private void PopulateArcadeCoreSelector()
-    {
-        var arcade = ConsoleSystem.GetById("arcade");
-        if (arcade == null || ArcadeCoreCombo == null) return;
-
-        bool prevInit = _isInitializing;
-        _isInitializing = true;
-        try
-        {
-            ArcadeCoreCombo.Items.Clear();
-            var activeCore = arcade.GetEffectiveCore(App.Library.Settings);
-            ComboBoxItem? toSelect = null;
-            foreach (var c in arcade.AvailableCores)
-            {
-                var item = new ComboBoxItem { Content = c.Name, Tag = c.Id };
-                ArcadeCoreCombo.Items.Add(item);
-                if (c.Id == activeCore.Id) toSelect = item;
-            }
-            ArcadeCoreCombo.SelectedItem = toSelect ?? (ArcadeCoreCombo.Items.Count > 0 ? ArcadeCoreCombo.Items[0] : null);
-        }
-        finally
-        {
-            _isInitializing = prevInit;
-        }
-
-        RefreshArcadeCoreCard();
-    }
-
-    private void RefreshArcadeCoreCard()
-    {
-        var arcade = ConsoleSystem.GetById("arcade");
-        if (arcade == null || ArcadeCoreDescText == null || ArcadeCoreInstallBtn == null) return;
-
-        var activeCore = arcade.GetEffectiveCore(App.Library.Settings);
-        bool installed = App.Cores.IsCoreInstalled(activeCore);
-        ArcadeCoreDescText.Text = installed
-            ? $"{activeCore.Description}  •  ● Installato ({activeCore.DllName})"
-            : $"{activeCore.Description}  •  ○ Verrà scaricato al primo avvio ({activeCore.DllName})";
-        ArcadeCoreDescText.Foreground = installed
-            ? new SolidColorBrush(Color.FromRgb(76, 195, 138))
-            : (Brush)FindResource("TextSecondaryBrush");
-
-        ArcadeCoreInstallBtn.Content = installed ? "Aggiorna" : "Installa";
-        ArcadeCoreInstallBtn.Style = (Style)FindResource(installed ? "ToolbarButtonStyle" : "AccentButtonStyle");
-    }
-
-    private void ArcadeCoreCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing) return;
-        if (ArcadeCoreCombo.SelectedItem is ComboBoxItem item && item.Tag is string coreId)
-        {
-            App.Library.Settings.SelectedCores["arcade"] = coreId;
-            App.Library.Save();
-            RefreshArcadeCoreCard();
-            PopulateCoresTab();
-            SettingsUpdated?.Invoke();
-        }
-    }
-
-    private async void ArcadeCoreInstall_Click(object sender, RoutedEventArgs e)
-    {
-        var arcade = ConsoleSystem.GetById("arcade");
-        if (arcade == null) return;
-
-        var activeCore = arcade.GetEffectiveCore(App.Library.Settings);
-        ArcadeCoreInstallBtn.IsEnabled = false;
-        ArcadeCoreProgress.Visibility = Visibility.Visible;
-        ArcadeCoreProgress.Value = 5;
-        try
-        {
-            var progress = new Progress<(double pct, string msg)>(p =>
-            {
-                ArcadeCoreProgress.Value = p.pct;
-                ArcadeCoreDescText.Text = p.msg;
-                ArcadeCoreDescText.Foreground = new SolidColorBrush(Color.FromRgb(64, 156, 255));
-            });
-            await App.Cores.DownloadCoreAsync(activeCore, progress);
-            RefreshArcadeCoreCard();
-            PopulateCoresTab();
-        }
-        catch (Exception ex)
-        {
-            ArcadeCoreDescText.Text = $"Errore download {activeCore.Name}: {ex.Message}";
-            ArcadeCoreDescText.Foreground = new SolidColorBrush(Color.FromRgb(235, 90, 90));
-        }
-        finally
-        {
-            ArcadeCoreProgress.Visibility = Visibility.Collapsed;
-            ArcadeCoreInstallBtn.IsEnabled = true;
-        }
     }
 
     private void FilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -807,6 +740,14 @@ public partial class PreferencesWindow : Window
 
     private void ResetVideoFilters_Click(object sender, RoutedEventArgs e)
     {
+        var confirm = MessageBox.Show(this,
+            "Ripristinare i filtri video predefiniti per tutte le console (incluso Vectrex)?",
+            "Ripristina tutti i filtri",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
         App.Library.Settings.SystemVideoFilters?.Clear();
         App.Library.Settings.VectorStyle = VectorDisplayStyle.VectorCrtP4;
         App.Library.Save();
@@ -824,62 +765,101 @@ public partial class PreferencesWindow : Window
         SettingsUpdated?.Invoke();
     }
 
-    private void PrefTrackballOption_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing) return;
-        App.Library.Settings.TrackballExclusiveCapture = PrefTrackballCaptureCheck.IsChecked == true;
-        App.Library.Save();
-        SettingsUpdated?.Invoke();
-    }
-
-    private void PrefTrackballSensSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (PrefTrackballSensText == null) return;
-        double val = Math.Clamp(e.NewValue, 0.25, 3.0);
-        PrefTrackballSensText.Text = $"{val:0.0#}×";
-        if (_isInitializing) return;
-        App.Library.Settings.DefaultTrackballSensitivity = val;
-        App.Library.Save();
-        SettingsUpdated?.Invoke();
-    }
+    // =========================================================================
+    // 3. CONTROLS TAB
+    // =========================================================================
 
     private void PopulateControlsTab(string? selectedSystemId)
     {
-        ControlsSystemCombo.Items.Clear();
-        ComboBoxItem? toSelect = null;
-        foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+        try
         {
-            var item = new ComboBoxItem { Content = sys.Name, Tag = sys.Id };
-            ControlsSystemCombo.Items.Add(item);
-            if (sys.Id == selectedSystemId) toSelect = item;
+            ControlsSystemCombo.Items.Clear();
+            ComboBoxItem? toSelect = null;
+            foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var item = new ComboBoxItem { Content = sys.Name, Tag = sys.Id };
+                ControlsSystemCombo.Items.Add(item);
+                if (sys.Id == selectedSystemId) toSelect = item;
+            }
+
+            ControlsSystemCombo.SelectedItem = toSelect ?? ControlsSystemCombo.Items[0];
+            ControlsPortCombo.SelectedIndex = 0;
+            ControlsDeviceCombo.SelectedIndex = (UsbJoystickReader.IsConnected() || XInputReader.IsConnected(0)) ? 1 : 0;
+
+            PrefTrackballCaptureCheck.IsChecked = App.Library.Settings.TrackballExclusiveCapture;
+            double defSens = Math.Clamp(App.Library.Settings.DefaultTrackballSensitivity, 0.25, 3.0);
+            PrefTrackballSensSlider.Value = defSens;
+            PrefTrackballSensText.Text = $"{defSens:0.0#}×";
+        }
+        finally
+        {
+            _isInitializing = prevInit;
         }
 
-        ControlsSystemCombo.SelectedItem = toSelect ?? ControlsSystemCombo.Items[0];
-        ControlsPortCombo.SelectedIndex = 0;
-        ControlsDeviceCombo.SelectedIndex = (UsbJoystickReader.IsConnected() || XInputReader.IsConnected(0)) ? 1 : 0;
         ControllerDiagram.MappingChanged += () =>
         {
             App.Library.Save();
             SettingsUpdated?.Invoke();
         };
 
+        UpdateControlsSystemContext();
         RefreshPortSourceCombo();
         LoadSelectedControlsSystem();
+        UpdateControlsMismatchBanner();
     }
+
+    private string? SelectedControlsSystemId =>
+        ControlsSystemCombo.SelectedItem is ComboBoxItem item ? item.Tag as string : null;
+
+    private bool IsSelectedControlsSinglePlayer =>
+        SelectedControlsSystemId != null && SinglePlayerHandheldIds.Contains(SelectedControlsSystemId);
 
     private int SelectedControlsPort =>
         ControlsPortCombo.SelectedItem is ComboBoxItem pi && int.TryParse(pi.Tag?.ToString(), out int p) ? p : 0;
 
+    private void UpdateControlsSystemContext()
+    {
+        string? sysId = SelectedControlsSystemId;
+        bool isSinglePlayer = sysId != null && SinglePlayerHandheldIds.Contains(sysId);
+
+        if (isSinglePlayer)
+        {
+            bool prev = _isInitializing;
+            _isInitializing = true;
+            ControlsPortCombo.SelectedIndex = 0;
+            _isInitializing = prev;
+            ControlsPortCombo.IsEnabled = false;
+            ControlsPortCombo.ToolTip = "Console portatile a singolo giocatore (P1)";
+        }
+        else
+        {
+            ControlsPortCombo.IsEnabled = true;
+            ControlsPortCombo.ToolTip = null;
+        }
+
+        if (TrackballSection != null)
+        {
+            bool isArcade = string.Equals(sysId, "arcade", StringComparison.OrdinalIgnoreCase);
+            TrackballSection.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     private void ControlsSystemCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitializing) RefreshPortSourceCombo();
+        if (_isInitializing) return;
+        UpdateControlsSystemContext();
+        RefreshPortSourceCombo();
         LoadSelectedControlsSystem();
+        UpdateControlsMismatchBanner();
     }
 
     private void ControlsDeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitializing)
-            LoadSelectedControlsSystem();
+        if (_isInitializing) return;
+        LoadSelectedControlsSystem();
+        UpdateControlsMismatchBanner();
     }
 
     private void ControlsPortCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -887,23 +867,70 @@ public partial class PreferencesWindow : Window
         if (_isInitializing) return;
         RefreshPortSourceCombo();
         LoadSelectedControlsSystem();
+        UpdateControlsMismatchBanner();
     }
 
     private void ControlsPortSourceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
-        if (ControlsSystemCombo.SelectedItem is ComboBoxItem sysItem && sysItem.Tag is string sysId &&
+        if (SelectedControlsSystemId is string sysId &&
             ControlsPortSourceCombo.SelectedItem is ComboBoxItem srcItem && srcItem.Tag is string devTag)
         {
             App.Library.Settings.SetPortDevice(sysId, SelectedControlsPort, devTag);
             App.Library.Save();
+
+            // Smart-sync the edited mapping profile when user assigns a specific device type to the port
+            bool prev = _isInitializing;
+            _isInitializing = true;
+            try
+            {
+                if (string.Equals(devTag, "keyboard", StringComparison.OrdinalIgnoreCase))
+                    ControlsDeviceCombo.SelectedIndex = 0;
+                else if (devTag.StartsWith("xinput:", StringComparison.OrdinalIgnoreCase) ||
+                         devTag.StartsWith("usb:", StringComparison.OrdinalIgnoreCase))
+                    ControlsDeviceCombo.SelectedIndex = 1;
+            }
+            finally
+            {
+                _isInitializing = prev;
+            }
+
+            LoadSelectedControlsSystem();
+            UpdateControlsMismatchBanner();
             SettingsUpdated?.Invoke();
+        }
+    }
+
+    private void UpdateControlsMismatchBanner()
+    {
+        if (ControlsMismatchBanner == null || ControlsMismatchText == null || SelectedControlsSystemId is not string sysId)
+            return;
+
+        string portDev = App.Library.Settings.GetPortDevice(sysId, SelectedControlsPort);
+        bool editingGamepad = ControlsDeviceCombo.SelectedItem is ComboBoxItem dev && dev.Tag?.ToString() == "Gamepad";
+
+        if (string.Equals(portDev, "keyboard", StringComparison.OrdinalIgnoreCase) && editingGamepad)
+        {
+            ControlsMismatchText.Text =
+                "Nota: questa porta usa 'Solo Tastiera'. Le modifiche al profilo Gamepad non avranno effetto finché non imposti 'Input porta' su Automatico o su un controller.";
+            ControlsMismatchBanner.Visibility = Visibility.Visible;
+        }
+        else if ((portDev.StartsWith("xinput:", StringComparison.OrdinalIgnoreCase) ||
+                  portDev.StartsWith("usb:", StringComparison.OrdinalIgnoreCase)) && !editingGamepad)
+        {
+            ControlsMismatchText.Text =
+                "Nota: questa porta è assegnata a un controller dedicato. Le modifiche al profilo Tastiera non avranno effetto finché non imposti 'Input porta' su Automatico o Solo Tastiera.";
+            ControlsMismatchBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ControlsMismatchBanner.Visibility = Visibility.Collapsed;
         }
     }
 
     private void RefreshPortSourceCombo()
     {
-        if (ControlsPortSourceCombo == null || ControlsSystemCombo.SelectedItem is not ComboBoxItem sysItem || sysItem.Tag is not string sysId)
+        if (ControlsPortSourceCombo == null || SelectedControlsSystemId is not string sysId)
             return;
 
         bool prev = _isInitializing;
@@ -913,7 +940,7 @@ public partial class PreferencesWindow : Window
             string current = App.Library.Settings.GetPortDevice(sysId, SelectedControlsPort);
             ControlsPortSourceCombo.Items.Clear();
 
-            var options = new System.Collections.Generic.List<(string tag, string label)>
+            var options = new List<(string tag, string label)>
             {
                 ("auto", "Automatico (consigliato)"),
                 ("keyboard", "Solo Tastiera")
@@ -948,18 +975,51 @@ public partial class PreferencesWindow : Window
 
     private void LoadSelectedControlsSystem()
     {
-        if (ControlsSystemCombo.SelectedItem is ComboBoxItem item && item.Tag is string id)
+        if (SelectedControlsSystemId is string id)
         {
             var sys = ConsoleSystem.GetById(id);
             bool isGamepad = ControlsDeviceCombo.SelectedItem is ComboBoxItem dev && dev.Tag?.ToString() == "Gamepad";
             if (sys != null)
-                ControllerDiagram.LoadSystem(sys, App.Library.Settings.GetControlsFor(sys.Id, SelectedControlsPort), isGamepad);
+            {
+                ControllerDiagram.LoadSystem(
+                    sys,
+                    App.Library.Settings.GetControlsFor(sys.Id, SelectedControlsPort),
+                    isGamepad,
+                    portIndex: SelectedControlsPort,
+                    showPortLabel: !IsSelectedControlsSinglePlayer);
+            }
         }
     }
 
+    private void PrefTrackballOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        App.Library.Settings.TrackballExclusiveCapture = PrefTrackballCaptureCheck.IsChecked == true;
+        App.Library.Save();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void PrefTrackballSensSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PrefTrackballSensText == null) return;
+        double val = Math.Clamp(e.NewValue, 0.25, 3.0);
+        PrefTrackballSensText.Text = $"{val:0.0#}×";
+        if (_isInitializing) return;
+        App.Library.Settings.DefaultTrackballSensitivity = val;
+        App.Library.Save();
+        SettingsUpdated?.Invoke();
+    }
+
+    // =========================================================================
+    // 4. CORES TAB
+    // =========================================================================
+
     private void PopulateCoresTab()
     {
+        double savedScrollOffset = CoresScrollViewer?.VerticalOffset ?? 0;
+
         CoresListPanel.Children.Clear();
+        _coreActionButtons.Clear();
 
         foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -977,8 +1037,8 @@ public partial class PreferencesWindow : Window
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(125) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(105) });
 
             var iconBmp = sys.LoadIconBitmap();
             if (iconBmp != null)
@@ -997,10 +1057,11 @@ public partial class PreferencesWindow : Window
                 grid.Children.Add(img);
             }
 
-            var infoStack = new StackPanel();
+            var infoStack = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
+            var headerRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
             if (sys.AvailableCores.Count > 1)
             {
-                var headerRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 headerRow.Children.Add(new TextBlock
                 {
                     Text = $"{sys.Name}  —  ",
@@ -1031,31 +1092,76 @@ public partial class PreferencesWindow : Window
                         App.Library.Settings.SelectedCores[capturedSys.Id] = cid;
                         App.Library.Save();
                         PopulateCoresTab();
-                        if (capturedSys.Id == "arcade")
-                            PopulateArcadeCoreSelector();
                         SettingsUpdated?.Invoke();
                     }
                 };
                 headerRow.Children.Add(coreCombo);
-                infoStack.Children.Add(headerRow);
             }
             else
             {
-                infoStack.Children.Add(new TextBlock
+                headerRow.Children.Add(new TextBlock
                 {
                     Text = $"{sys.Name}  —  {activeCore.Name}",
                     FontSize = 12.5,
-                    FontWeight = FontWeights.SemiBold
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
                 });
             }
+
+            if (sys.RequiredBios.Length > 0)
+            {
+                bool allBiosPresent = sys.RequiredBios.All(b =>
+                    File.Exists(Path.Combine(App.Library.SystemBiosDir, b)));
+                var biosBadge = new Border
+                {
+                    Background = allBiosPresent
+                        ? new SolidColorBrush(Color.FromRgb(24, 42, 34))
+                        : new SolidColorBrush(Color.FromRgb(45, 36, 20)),
+                    BorderBrush = allBiosPresent
+                        ? new SolidColorBrush(Color.FromRgb(44, 96, 70))
+                        : new SolidColorBrush(Color.FromRgb(112, 84, 30)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = $"BIOS richiesti: {string.Join(", ", sys.RequiredBios)}"
+                };
+                biosBadge.Child = new TextBlock
+                {
+                    Text = allBiosPresent ? "BIOS OK" : "BIOS richiesto",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = allBiosPresent
+                        ? new SolidColorBrush(Color.FromRgb(76, 195, 138))
+                        : new SolidColorBrush(Color.FromRgb(245, 197, 66))
+                };
+                headerRow.Children.Add(biosBadge);
+            }
+
+            infoStack.Children.Add(headerRow);
 
             string descSuffix = !string.IsNullOrEmpty(activeCore.Description) ? $"  •  {activeCore.Description}" : "";
             infoStack.Children.Add(new TextBlock
             {
                 Text = $"Estensioni: {string.Join(", ", sys.Extensions)}  •  {activeCore.DllName}{descSuffix}",
                 FontSize = 11,
-                Foreground = (Brush)FindResource("TextSecondaryBrush")
+                Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0)
             });
+
+            if (string.Equals(sys.Id, "arcade", StringComparison.OrdinalIgnoreCase))
+            {
+                infoStack.Children.Add(new TextBlock
+                {
+                    Text = "Coin = Select • Start = Start 1P • Eventuali BIOS arcade (es. neogeo.zip) vanno nella cartella ROM o BIOS.",
+                    FontSize = 10.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(142, 147, 158)),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+            }
 
             var statusText = new TextBlock
             {
@@ -1072,14 +1178,19 @@ public partial class PreferencesWindow : Window
                 Content = installed ? "Aggiorna" : "Installa",
                 Style = (Style)FindResource(installed ? "ToolbarButtonStyle" : "AccentButtonStyle"),
                 Padding = new Thickness(10, 5, 10, 5),
-                VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center,
+                IsEnabled = !_isDownloadingCore
             };
+            _coreActionButtons.Add(actionBtn);
 
             actionBtn.Click += async (_, _) =>
             {
-                actionBtn.IsEnabled = false;
+                if (_isDownloadingCore) return;
+                _isDownloadingCore = true;
+                SetCoreActionButtonsEnabled(false);
                 CoreDownloadProgress.Visibility = Visibility.Visible;
                 CoreDownloadProgress.Value = 5;
+                CoreDownloadStatusText.Foreground = new SolidColorBrush(Color.FromRgb(64, 156, 255));
                 try
                 {
                     var progress = new Progress<(double pct, string msg)>(p =>
@@ -1088,18 +1199,21 @@ public partial class PreferencesWindow : Window
                         CoreDownloadStatusText.Text = p.msg;
                     });
                     await App.Cores.DownloadCoreAsync(activeCore, progress);
+                    CoreDownloadStatusText.Foreground = new SolidColorBrush(Color.FromRgb(76, 195, 138));
+                    CoreDownloadStatusText.Text = $"✓ {activeCore.Name} installato correttamente.";
+                    _isDownloadingCore = false;
                     PopulateCoresTab();
-                    if (sys.Id == "arcade")
-                        RefreshArcadeCoreCard();
                 }
                 catch (Exception ex)
                 {
-                    CoreDownloadStatusText.Text = $"Errore download: {ex.Message}";
+                    CoreDownloadStatusText.Foreground = new SolidColorBrush(Color.FromRgb(255, 105, 105));
+                    CoreDownloadStatusText.Text = $"Errore download {activeCore.Name}: {ex.Message}";
                 }
                 finally
                 {
+                    _isDownloadingCore = false;
                     CoreDownloadProgress.Visibility = Visibility.Collapsed;
-                    actionBtn.IsEnabled = true;
+                    SetCoreActionButtonsEnabled(true);
                 }
             };
 
@@ -1114,7 +1228,22 @@ public partial class PreferencesWindow : Window
 
             CoresListPanel.Children.Add(row);
         }
+
+        if (CoresScrollViewer != null && savedScrollOffset > 0)
+        {
+            Dispatcher.BeginInvoke(() => CoresScrollViewer.ScrollToVerticalOffset(savedScrollOffset));
+        }
     }
+
+    private void SetCoreActionButtonsEnabled(bool enabled)
+    {
+        foreach (var btn in _coreActionButtons)
+            btn.IsEnabled = enabled;
+    }
+
+    // =========================================================================
+    // FOLDERS, MOVE LIBRARY & RETROACHIEVEMENTS
+    // =========================================================================
 
     private void OpenLibraryFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -1126,27 +1255,101 @@ public partial class PreferencesWindow : Window
         Process.Start(new ProcessStartInfo("explorer.exe", App.Library.SystemBiosDir) { UseShellExecute = true });
     }
 
+    private void OpenCoresFolder_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(App.Cores.CoresDirectory);
+        Process.Start(new ProcessStartInfo("explorer.exe", App.Cores.CoresDirectory) { UseShellExecute = true });
+    }
+
     private void MoveLibrary_Click(object sender, RoutedEventArgs e)
     {
+        OpenMoveLibraryDialog();
+    }
+
+    private void OpenMoveLibraryDialog()
+    {
         var dlg = new MoveLibraryWindow { Owner = this };
-        if (dlg.ShowDialog() == true && dlg.LibraryRelocated)
+        dlg.ShowDialog();
+        if (dlg.LibraryRelocated)
         {
             RefreshLibraryLocationText();
             RefreshRomFoldersList();
             RefreshConsolidateRow();
             PopulateCoresTab();
-            RefreshArcadeCoreCard();
             SettingsUpdated?.Invoke();
         }
+    }
+
+    private string GetCurrentRaApiKey() =>
+        RaApiKeyPlainBox.Visibility == Visibility.Visible
+            ? RaApiKeyPlainBox.Text.Trim()
+            : RaApiKeyPasswordBox.Password.Trim();
+
+    private void UpdateRaPanelState()
+    {
+        if (RaCredentialsPanel == null || RaEnabledCheck == null) return;
+        bool enabled = RaEnabledCheck.IsChecked == true;
+        RaCredentialsPanel.IsEnabled = enabled;
+        RaCredentialsPanel.Opacity = enabled ? 1.0 : 0.45;
+    }
+
+    private void SaveRetroAchievementsSettings()
+    {
+        if (RaEnabledCheck == null || RaUsernameBox == null || RaApiKeyPasswordBox == null || RaApiKeyPlainBox == null)
+            return;
+        App.Library.Settings.RetroAchievementsEnabled = RaEnabledCheck.IsChecked == true;
+        App.Library.Settings.RetroAchievementsUsername = RaUsernameBox.Text.Trim();
+        App.Library.Settings.RetroAchievementsApiKey = GetCurrentRaApiKey();
+        App.Library.Save();
     }
 
     private void RaOption_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
-        App.Library.Settings.RetroAchievementsEnabled = RaEnabledCheck.IsChecked == true;
-        App.Library.Settings.RetroAchievementsUsername = RaUsernameBox.Text.Trim();
-        App.Library.Settings.RetroAchievementsApiKey = RaApiKeyBox.Text.Trim();
-        App.Library.Save();
+        UpdateRaPanelState();
+        SaveRetroAchievementsSettings();
+    }
+
+    private void RaApiKeyPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncingRaApiKey || _isInitializing) return;
+        _syncingRaApiKey = true;
+        RaApiKeyPlainBox.Text = RaApiKeyPasswordBox.Password;
+        _syncingRaApiKey = false;
+    }
+
+    private void RaApiKeyPlainBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_syncingRaApiKey || _isInitializing) return;
+        _syncingRaApiKey = true;
+        RaApiKeyPasswordBox.Password = RaApiKeyPlainBox.Text;
+        _syncingRaApiKey = false;
+    }
+
+    private void RaToggleApiKey_Click(object sender, RoutedEventArgs e)
+    {
+        bool showPlain = RaApiKeyPlainBox.Visibility != Visibility.Visible;
+        if (showPlain)
+        {
+            _syncingRaApiKey = true;
+            RaApiKeyPlainBox.Text = RaApiKeyPasswordBox.Password;
+            _syncingRaApiKey = false;
+            RaApiKeyPasswordBox.Visibility = Visibility.Collapsed;
+            RaApiKeyPlainBox.Visibility = Visibility.Visible;
+            RaToggleApiKeyBtn.Content = "Nascondi";
+            RaApiKeyPlainBox.Focus();
+            RaApiKeyPlainBox.CaretIndex = RaApiKeyPlainBox.Text.Length;
+        }
+        else
+        {
+            _syncingRaApiKey = true;
+            RaApiKeyPasswordBox.Password = RaApiKeyPlainBox.Text;
+            _syncingRaApiKey = false;
+            RaApiKeyPlainBox.Visibility = Visibility.Collapsed;
+            RaApiKeyPasswordBox.Visibility = Visibility.Visible;
+            RaToggleApiKeyBtn.Content = "Mostra";
+            RaApiKeyPasswordBox.Focus();
+        }
     }
 
     private async void RaTest_Click(object sender, RoutedEventArgs e)
@@ -1155,15 +1358,12 @@ public partial class PreferencesWindow : Window
         RaStatusText.Text = "Verifica in corso...";
         RaStatusText.Foreground = (Brush)FindResource("TextSecondaryBrush");
 
-        App.Library.Settings.RetroAchievementsEnabled = RaEnabledCheck.IsChecked == true;
-        App.Library.Settings.RetroAchievementsUsername = RaUsernameBox.Text.Trim();
-        App.Library.Settings.RetroAchievementsApiKey = RaApiKeyBox.Text.Trim();
-        App.Library.Save();
+        SaveRetroAchievementsSettings();
 
         try
         {
-            var ra = new OpenEmuWin.Services.RetroAchievementsService();
-            var (ok, msg) = await ra.TestCredentialsAsync(RaUsernameBox.Text, RaApiKeyBox.Text);
+            var ra = new Services.RetroAchievementsService();
+            var (ok, msg) = await ra.TestCredentialsAsync(RaUsernameBox.Text, GetCurrentRaApiKey());
             RaStatusText.Text = msg;
             RaStatusText.Foreground = new SolidColorBrush(ok ? Color.FromRgb(76, 195, 138) : Color.FromRgb(255, 105, 105));
         }
