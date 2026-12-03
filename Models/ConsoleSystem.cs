@@ -633,7 +633,7 @@ public class ConsoleSystem
                         ["mame2003-plus_gamma"] = "1.0",
                         ["mame2003-plus_brightness"] = "1.0",
                         ["mame2003-plus_tate_mode"] = "disabled",
-                        ["mame2003-plus_analog"] = "digital",
+                        ["mame2003-plus_analog"] = "analog",
                         ["mame2003-plus_mouse_device"] = "mouse",
                         ["mame2003-plus_vector_resolution"] = "1024x768",
                         ["mame2003-plus_vector_antialias"] = "enabled",
@@ -659,7 +659,7 @@ public class ConsoleSystem
                         ["mame_softlists_auto_media"] = "disabled",
                         ["mame_auto_save"] = "disabled",
                         ["mame_throttle"] = "disabled",
-                        ["mame_mouse_enable"] = "disabled",
+                        ["mame_mouse_enable"] = "enabled",
                         ["mame_lightgun_mode"] = "none"
                     }
                 },
@@ -1297,6 +1297,50 @@ public class ConsoleSystem
         ("kicker",   "kicker"),
         ("sinistar", "sinistar")
     };
+
+    private static readonly (string StemPrefix, string TitleSub)[] KnownAnalogFlightArcadeTitles =
+    {
+        ("starwars", "star wars"),
+        ("esb",      "empire strikes back"),
+        ("firefox",  "firefox"),
+        ("aburner",  "after burner"),
+        ("sharrier", "space harrier"),
+        ("outrun",   "out run"),
+        ("hangon",   "hang-on"),
+        ("shangon",  "super hang-on"),
+        ("paperboy", "paperboy"),
+        ("spyhunt",  "spy hunter"),
+        ("opwolf",   "operation wolf"),
+        ("othunder", "operation thunderbolt"),
+        ("term2",    "terminator 2"),
+        ("roadblst", "roadblasters"),
+        ("apb",      "all points bulletin"),
+        ("harddriv", "hard drivin"),
+        ("gloc",     "g-loc"),
+        ("nstriker", "night striker"),
+        ("gforce",   "galaxy force"),
+        ("thndrbld", "thunder blade"),
+        ("chasehq",  "chase h.q"),
+        ("pdrift",   "power drift"),
+        ("stunrun",  "s.t.u.n. runner"),
+        ("steeltal", "steel talons"),
+        ("hydra",    "hydra")
+    };
+
+    public static bool IsLikelyAnalogFlightGame(string romPath, string title)
+    {
+        string stem = System.IO.Path.GetFileNameWithoutExtension(romPath ?? "").ToLowerInvariant();
+        string normTitle = (title ?? "").ToLowerInvariant();
+        foreach (var (prefix, titleSub) in KnownAnalogFlightArcadeTitles)
+        {
+            if ((!string.IsNullOrEmpty(stem) && stem.StartsWith(prefix, StringComparison.Ordinal)) ||
+                normTitle.Contains(titleSub, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public static bool IsLikelyTrackballGame(string romPath, string title)
     {

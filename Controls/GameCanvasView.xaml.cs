@@ -28,6 +28,9 @@ public partial class GameCanvasView : UserControl
     private readonly LibretroHost _host = new();
     private readonly RawMouseInput _rawMouse = new();
     private bool _trackballActive;
+    private bool _analogFlightActive;
+    private bool _invertYActive;
+    private bool _syncingTrackballUi;
     private bool _cursorLocked;
     private bool _windowActive = true;
     private bool _isCursorClipped;
@@ -237,19 +240,40 @@ public partial class GameCanvasView : UserControl
 
         ApplyMultiPortInputProfile();
 
-        // Trackball / Mouse state for Arcade
-        bool tbDefault = isArcade && ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title);
+        // Trackball / Analog Flight Yoke (HOTAS) / Mouse state for Arcade
+        _analogFlightActive = isArcade && ConsoleSystem.IsLikelyAnalogFlightGame(game.RomPath, game.Title);
+        bool hasPhysicalStick = UsbJoystickReader.IsConnected() || XInputReader.IsConnected(0);
+        bool tbDefault = isArcade && (ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title) ||
+                                      (_analogFlightActive && !hasPhysicalStick));
         _trackballActive = isArcade && (App.Library.Settings.GameTrackballOverrides.TryGetValue(game.Id, out bool tbOv) ? tbOv : tbDefault);
+        _invertYActive = isArcade && App.Library.Settings.GameInvertYOverrides.TryGetValue(game.Id, out bool invY) && invY;
         double tbSens = App.Library.Settings.GameTrackballSensitivity.TryGetValue(game.Id, out double sVal)
             ? sVal
             : App.Library.Settings.DefaultTrackballSensitivity;
+
+        _host.AnalogFlightMode = _analogFlightActive;
+        _host.InvertAnalogY = _invertYActive;
+        _host.MouseClickFire = App.Library.Settings.TrackballMouseClickFire;
         _host.TrackballEnabled = _trackballActive;
         _host.TrackballSensitivity = tbSens;
         _rawMouse.IsActive = _trackballActive;
         _cursorLocked = _trackballActive && App.Library.Settings.TrackballExclusiveCapture;
-        TrackballEnabledCheck.IsChecked = _trackballActive;
-        TrackballSensSlider.Value = Math.Clamp(tbSens, 0.25, 3.0);
-        TrackballSensText.Text = $"{tbSens:0.0#}×";
+
+        _syncingTrackballUi = true;
+        try
+        {
+            FlightYokeBadge.Visibility = _analogFlightActive ? Visibility.Visible : Visibility.Collapsed;
+            InvertYCheck.IsChecked = _invertYActive;
+            TrackballEnabledCheck.IsChecked = _trackballActive;
+            MouseClickFireCheck.IsChecked = App.Library.Settings.TrackballMouseClickFire;
+            MouseClickFireCheck.IsEnabled = _trackballActive;
+            TrackballSensSlider.Value = Math.Clamp(tbSens, 0.25, 3.0);
+            TrackballSensText.Text = $"{tbSens:0.0#}×";
+        }
+        finally
+        {
+            _syncingTrackballUi = false;
+        }
         UpdateTrackballVisuals();
 
         // PS1 DualShock state
@@ -277,7 +301,7 @@ public partial class GameCanvasView : UserControl
         if (loadedState)
             ShowToast("Stato caricato");
 
-        if (_psxDualShockActive)
+        if (_psxDualShockActive || isArcade)
         {
             _host.SetControllerPortDevice(0, LibretroNative.RETRO_DEVICE_ANALOG);
             _host.SetControllerPortDevice(1, LibretroNative.RETRO_DEVICE_ANALOG);
@@ -364,9 +388,13 @@ public partial class GameCanvasView : UserControl
         _rawMouse.IsActive = false;
         _rawMouse.Detach();
         _trackballActive = false;
+        _analogFlightActive = false;
+        _invertYActive = false;
         _cursorLocked = false;
         GameImage.Cursor = Cursors.Arrow;
         _host.TrackballEnabled = false;
+        _host.AnalogFlightMode = false;
+        _host.InvertAnalogY = false;
         _host.SetVectorPersistence(false);
         _isVectorActive = false;
         _detectedArcadeVectorKind = ArcadeVectorKind.None;
@@ -1588,9 +1616,10 @@ public partial class GameCanvasView : UserControl
 
     private void TrackballOption_Changed(object sender, RoutedEventArgs e)
     {
-        if (_currentGame == null) return;
+        if (_syncingTrackballUi || _currentGame == null) return;
         _trackballActive = TrackballEnabledCheck.IsChecked == true;
         _host.TrackballEnabled = _trackballActive;
+        MouseClickFireCheck.IsEnabled = _trackballActive;
         _rawMouse.IsActive = _trackballActive && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
         _cursorLocked = _trackballActive && App.Library.Settings.TrackballExclusiveCapture;
         App.Library.Settings.GameTrackballOverrides[_currentGame.Id] = _trackballActive;
@@ -1599,13 +1628,32 @@ public partial class GameCanvasView : UserControl
         UpdateCursorCaptureState();
     }
 
+    private void MouseClickFireOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingTrackballUi) return;
+        bool fire = MouseClickFireCheck.IsChecked == true;
+        _host.MouseClickFire = fire;
+        App.Library.Settings.TrackballMouseClickFire = fire;
+        App.Library.ScheduleSave();
+    }
+
+    private void InvertYOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingTrackballUi || _currentGame == null) return;
+        _invertYActive = InvertYCheck.IsChecked == true;
+        _host.InvertAnalogY = _invertYActive;
+        App.Library.Settings.GameInvertYOverrides[_currentGame.Id] = _invertYActive;
+        App.Library.ScheduleSave();
+        ShowToast(_invertYActive ? "Asse Y invertito" : "Asse Y normale");
+    }
+
     private void TrackballSensSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (TrackballSensText == null) return;
         double val = Math.Clamp(e.NewValue, 0.25, 3.0);
         TrackballSensText.Text = $"{val:0.0#}×";
         _host.TrackballSensitivity = val;
-        if (_currentGame != null)
+        if (!_syncingTrackballUi && _currentGame != null)
         {
             App.Library.Settings.GameTrackballSensitivity[_currentGame.Id] = val;
             App.Library.ScheduleSave();
@@ -1615,8 +1663,15 @@ public partial class GameCanvasView : UserControl
     private void UpdateTrackballVisuals()
     {
         if (TrackballLabel == null) return;
-        TrackballLabel.Text = _trackballActive ? "Track On" : "Track";
-        TrackballLabel.Foreground = new SolidColorBrush(_trackballActive
+        if (_trackballActive)
+            TrackballLabel.Text = _analogFlightActive ? "Mouse" : "Track On";
+        else if (_analogFlightActive)
+            TrackballLabel.Text = "Cloche";
+        else
+            TrackballLabel.Text = "Track";
+
+        bool highlighted = _trackballActive || _analogFlightActive;
+        TrackballLabel.Foreground = new SolidColorBrush(highlighted
             ? Color.FromRgb(105, 195, 255)
             : Color.FromRgb(212, 216, 226));
     }

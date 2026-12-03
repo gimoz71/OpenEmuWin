@@ -107,8 +107,10 @@ public class AppSettings
     public Dictionary<string, string> PortDeviceAssignments { get; set; } = new();
     public Dictionary<string, bool> GameTrackballOverrides { get; set; } = new();
     public Dictionary<string, double> GameTrackballSensitivity { get; set; } = new();
+    public Dictionary<string, bool> GameInvertYOverrides { get; set; } = new();
     public double DefaultTrackballSensitivity { get; set; } = 1.0;
     public bool TrackballExclusiveCapture { get; set; } = true;
+    public bool TrackballMouseClickFire { get; set; } = true;
     public Dictionary<string, bool> GamePsxAnalogOverrides { get; set; } = new();
 
     // Optional RetroAchievements Web API integration

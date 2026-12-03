@@ -850,6 +850,8 @@ public class LibraryService
                             Settings.GameVectorOverrides = diskSettings.GameVectorOverrides ?? new();
                             Settings.GameTrackballOverrides = diskSettings.GameTrackballOverrides ?? new();
                             Settings.GameTrackballSensitivity = diskSettings.GameTrackballSensitivity ?? new();
+                            Settings.GameInvertYOverrides = diskSettings.GameInvertYOverrides ?? new();
+                            Settings.TrackballMouseClickFire = diskSettings.TrackballMouseClickFire;
                             Settings.GamePsxAnalogOverrides = diskSettings.GamePsxAnalogOverrides ?? new();
                             Settings.VideoFilter = diskSettings.VideoFilter;
                             Settings.Volume = diskSettings.Volume;
@@ -1098,6 +1100,10 @@ public class LibraryService
         diskSettings.GameTrackballSensitivity ??= new();
         foreach (var kv in Settings.GameTrackballSensitivity)
             diskSettings.GameTrackballSensitivity[kv.Key] = kv.Value;
+        diskSettings.GameInvertYOverrides ??= new();
+        foreach (var kv in Settings.GameInvertYOverrides)
+            diskSettings.GameInvertYOverrides[kv.Key] = kv.Value;
+        diskSettings.TrackballMouseClickFire = Settings.TrackballMouseClickFire;
         diskSettings.GamePsxAnalogOverrides ??= new();
         foreach (var kv in Settings.GamePsxAnalogOverrides)
             diskSettings.GamePsxAnalogOverrides[kv.Key] = kv.Value;

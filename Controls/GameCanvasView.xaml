@@ -224,12 +224,12 @@
             </Grid>
         </Border>
 
-        <!-- Trackball / Mouse Sensitivity Popup (Arcade) -->
+        <!-- Trackball / Analog Flight Yoke (HOTAS) / Mouse Popup (Arcade) -->
         <Border x:Name="TrackballPopup"
                 VerticalAlignment="Bottom"
                 HorizontalAlignment="Center"
                 Margin="140,0,0,88"
-                Width="270"
+                Width="300"
                 Background="#F21E2027"
                 BorderBrush="#424756"
                 BorderThickness="1"
@@ -240,16 +240,35 @@
                 <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.75" Color="Black"/>
             </Border.Effect>
             <StackPanel>
-                <TextBlock Text="Trackball / Mouse (Raw Input)" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                <CheckBox x:Name="TrackballEnabledCheck" Content="Abilita controllo Trackball / Mouse"
-                          Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,10"
+                <TextBlock Text="Cloche Analogica / Trackball / Mouse" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+
+                <Border x:Name="FlightYokeBadge" Visibility="Collapsed"
+                        Background="#182E25" BorderBrush="#285945" BorderThickness="1" CornerRadius="6"
+                        Padding="9,6" Margin="0,0,0,10">
+                    <TextBlock x:Name="FlightYokeBadgeText"
+                               Text="● Cloche analogica 16-bit attiva (HOTAS / Gamepad • deadzone fine 5%)"
+                               FontSize="11" Foreground="#7BE0AE" TextWrapping="Wrap"/>
+                </Border>
+
+                <CheckBox x:Name="InvertYCheck" Content="Inverti asse Y (Cloche da volo / Mouse)"
+                          Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,8"
+                          Checked="InvertYOption_Changed" Unchecked="InvertYOption_Changed"/>
+
+                <Rectangle Height="1" Fill="#2D313D" Margin="0,2,0,9"/>
+
+                <CheckBox x:Name="TrackballEnabledCheck" Content="Abilita controllo Mouse / Trackball (Raw Input)"
+                          Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,7"
                           Checked="TrackballOption_Changed" Unchecked="TrackballOption_Changed"/>
+                <CheckBox x:Name="MouseClickFireCheck" Content="Click Sinistro / Destro = Fuoco 1 / Fuoco 2"
+                          Foreground="#CFD5E2" FontSize="11.5" Margin="18,0,0,10"
+                          Checked="MouseClickFireOption_Changed" Unchecked="MouseClickFireOption_Changed"/>
+
                 <Grid Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Sensibilità:" FontSize="11.5" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                    <TextBlock Text="Sensibilità Mouse / Trackball:" FontSize="11.5" Foreground="#A5ACB9" VerticalAlignment="Center"/>
                     <TextBlock x:Name="TrackballSensText" Grid.Column="1" Text="1.0×" FontSize="11.5" FontWeight="SemiBold" Foreground="#78B8FF"/>
                 </Grid>
                 <Slider x:Name="TrackballSensSlider" Focusable="False" Minimum="0.25" Maximum="3.0" Value="1.0"
@@ -401,10 +420,10 @@
                     </StackPanel>
                 </Button>
 
-                <!-- Trackball / Mouse Toggle & Sensitivity (visible for Arcade) -->
+                <!-- Trackball / Analog Flight Yoke / Mouse Toggle & Sensitivity (visible for Arcade) -->
                 <Button x:Name="TrackballBtn" Focusable="False" Style="{StaticResource HudButtonStyle}"
                         Visibility="Collapsed"
-                        ToolTip="Impostazioni Trackball / Spinner / Mouse (F8)"
+                        ToolTip="Cloche analogica (HOTAS), Trackball, Mouse e Inverti asse Y (F8)"
                         Click="TrackballMenu_Click">
                     <StackPanel HorizontalAlignment="Center">
                         <Viewbox Width="15" Height="15" Margin="0,1,0,3">

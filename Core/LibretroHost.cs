@@ -91,6 +91,9 @@ public sealed class LibretroHost : IDisposable
     public RawMouseInput? RawMouse { get; set; }
     public bool TrackballEnabled { get; set; }
     public double TrackballSensitivity { get; set; } = 1.0;
+    public bool AnalogFlightMode { get; set; }
+    public bool InvertAnalogY { get; set; }
+    public bool MouseClickFire { get; set; } = true;
 
     public string ActiveCoreDllName { get; private set; } = "";
     public bool EnableArcadeKeyboardNavigation { get; set; }
@@ -689,6 +692,26 @@ public sealed class LibretroHost : IDisposable
             if (_usbStates.ContainsKey(devId) && !pinned.Contains(key)) autoPool.Add(key);
         }
 
+        // Consume Raw Mouse once per frame (so buttons can also map to Fire 1/2 on Port 0 when MouseClickFire is active)
+        byte mouseBtns = 0;
+        if (TrackballEnabled && RawMouse != null)
+        {
+            var (dx, dy, btns) = RawMouse.ConsumeAggregate(TrackballSensitivity);
+            if (InvertAnalogY && dy != 0)
+                dy = dy == short.MinValue ? short.MaxValue : (short)-dy;
+            mouseBtns = btns;
+            LibretroShimLoader.SetMousePort(0, dx, dy, btns);
+        }
+        else
+        {
+            LibretroShimLoader.SetMousePort(0, 0, 0, 0);
+        }
+
+        bool flightMode = AnalogFlightMode;
+        bool invertY = InvertAnalogY;
+        short usbDeadzone = flightMode ? (short)1800 : (short)3500;
+        short xinputDeadzone = flightMode ? (short)3200 : (short)6000;
+
         int autoIdx = 0;
         for (int port = 0; port < MaxInputPorts; port++)
         {
@@ -704,6 +727,10 @@ public sealed class LibretroHost : IDisposable
             ushort buttonsMask = 0;
             var profile = _portProfiles[port];
 
+            // On analog flight yoke games (Star Wars, ESB, After Burner...), decouple physical analog stick axes
+            // from digital D-Pad bits so MAME receives pure smooth 16-bit analog without 8-way digital snap.
+            bool suppressPadDirectional = flightMode && resolvedPad != null;
+
             lock (_pulseLock)
             {
                 for (int i = 0; i < 16; i++)
@@ -714,9 +741,19 @@ public sealed class LibretroHost : IDisposable
                         _activeButtonPulseFrames[i]--;
                         pulsed = true;
                     }
-                    if (pulsed || IsRetroButtonDown(profile, (RetroButton)i, allowKeyboard, resolvedPad))
+                    var rb = (RetroButton)i;
+                    bool isDir = rb is RetroButton.Up or RetroButton.Down or RetroButton.Left or RetroButton.Right;
+                    string? padForBtn = (suppressPadDirectional && isDir) ? null : resolvedPad;
+                    if (pulsed || IsRetroButtonDown(profile, rb, allowKeyboard, padForBtn))
                         buttonsMask |= (ushort)(1u << i);
                 }
+            }
+
+            // Optional Mouse Left/Right -> Arcade Fire 1 (B) / Fire 2 (A) when Mouse/Trackball control is active
+            if (port == 0 && TrackballEnabled && MouseClickFire)
+            {
+                if ((mouseBtns & 1) != 0) buttonsMask |= (ushort)(1u << (int)RetroButton.B);
+                if ((mouseBtns & 2) != 0) buttonsMask |= (ushort)(1u << (int)RetroButton.A);
             }
 
             short lx = 0, ly = 0, rx = 0, ry = 0;
@@ -724,13 +761,13 @@ public sealed class LibretroHost : IDisposable
                 uint.TryParse(resolvedPad.AsSpan(7), out uint xSlot) && xSlot < 4 && _xinputConnected[xSlot])
             {
                 var gp = _xinputStates[xSlot].Gamepad;
-                (lx, ly) = XInputReader.ApplyRadialDeadzone(gp.sThumbLX, gp.sThumbLY, 6000);
-                (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, 6000);
+                (lx, ly) = XInputReader.ApplyRadialDeadzone(gp.sThumbLX, gp.sThumbLY, xinputDeadzone);
+                (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, xinputDeadzone);
             }
             else if (resolvedPad != null && resolvedPad.StartsWith("usb:", StringComparison.OrdinalIgnoreCase) &&
                      uint.TryParse(resolvedPad.AsSpan(4), out uint usbId) && _usbStates.TryGetValue(usbId, out var usbSt))
             {
-                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, 6000);
+                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, usbDeadzone);
             }
 
             if (lx == 0)
@@ -744,17 +781,10 @@ public sealed class LibretroHost : IDisposable
                 else if ((buttonsMask & (1 << (int)RetroButton.Down)) != 0) ly = 32767;
             }
 
-            LibretroShimLoader.SetInputPort((uint)port, buttonsMask, lx, ly, rx, ry);
-        }
+            if (invertY && ly != 0)
+                ly = ly == short.MinValue ? short.MaxValue : (short)-ly;
 
-        if (TrackballEnabled && RawMouse != null)
-        {
-            var (dx, dy, btns) = RawMouse.ConsumeAggregate(TrackballSensitivity);
-            LibretroShimLoader.SetMousePort(0, dx, dy, btns);
-        }
-        else
-        {
-            LibretroShimLoader.SetMousePort(0, 0, 0, 0);
+            LibretroShimLoader.SetInputPort((uint)port, buttonsMask, lx, ly, rx, ry);
         }
     }
 
@@ -1126,6 +1156,8 @@ public sealed class LibretroHost : IDisposable
         _emuThread = null;
         ActiveCoreDllName = "";
         EnableArcadeKeyboardNavigation = false;
+        AnalogFlightMode = false;
+        InvertAnalogY = false;
     }
 
     private void CleanupCoreResources()
