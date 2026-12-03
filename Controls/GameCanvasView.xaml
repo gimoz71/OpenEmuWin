@@ -229,7 +229,8 @@
                 VerticalAlignment="Bottom"
                 HorizontalAlignment="Center"
                 Margin="140,0,0,88"
-                Width="300"
+                Width="324"
+                MaxHeight="480"
                 Background="#F21E2027"
                 BorderBrush="#424756"
                 BorderThickness="1"
@@ -239,43 +240,100 @@
             <Border.Effect>
                 <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.75" Color="Black"/>
             </Border.Effect>
-            <StackPanel>
-                <TextBlock Text="Cloche Analogica / Trackball / Mouse" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <TextBlock Text="Cloche Analogica / Trackball / Mouse" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
 
-                <Border x:Name="FlightYokeBadge" Visibility="Collapsed"
-                        Background="#182E25" BorderBrush="#285945" BorderThickness="1" CornerRadius="6"
-                        Padding="9,6" Margin="0,0,0,10">
-                    <TextBlock x:Name="FlightYokeBadgeText"
-                               Text="● Cloche analogica 16-bit attiva (HOTAS / Gamepad • deadzone fine 5%)"
-                               FontSize="11" Foreground="#7BE0AE" TextWrapping="Wrap"/>
-                </Border>
+                    <Border x:Name="FlightYokeBadge" Visibility="Collapsed"
+                            Background="#182E25" BorderBrush="#285945" BorderThickness="1" CornerRadius="6"
+                            Padding="9,6" Margin="0,0,0,9">
+                        <TextBlock x:Name="FlightYokeBadgeText"
+                                   Text="● Cloche analogica 16-bit attiva (HOTAS / Gamepad • deadzone fine 5%)"
+                                   FontSize="11" Foreground="#7BE0AE" TextWrapping="Wrap"/>
+                    </Border>
 
-                <CheckBox x:Name="InvertYCheck" Content="Inverti asse Y (Cloche da volo / Mouse)"
-                          Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,8"
-                          Checked="InvertYOption_Changed" Unchecked="InvertYOption_Changed"/>
+                    <!-- HOTAS / Analog Calibration & Gain -->
+                    <StackPanel x:Name="AnalogCalibrationPanel">
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="CalibrateCenterBtn" Grid.Column="0" Focusable="False"
+                                    Content="⊕ Calibra centro (cloche a riposo)"
+                                    Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="10,0" FontSize="11.5"
+                                    ToolTip="Cattura la posizione attuale della cloche a riposo come nuovo centro (0,0)"
+                                    Click="CalibrateCenter_Click"/>
+                            <Button x:Name="ResetCalibrationBtn" Grid.Column="1" Focusable="False"
+                                    Content="Reset" Style="{StaticResource SubtleButtonStyle}" Height="28" Padding="9,0" Margin="6,0,0,0" FontSize="11"
+                                    ToolTip="Azzera calibrazione centro, trim X/Y e guadagno corsa"
+                                    Click="ResetCalibration_Click"/>
+                        </Grid>
 
-                <Rectangle Height="1" Fill="#2D313D" Margin="0,2,0,9"/>
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Guadagno corsa cloche (meno forza molla):" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AnalogGainText" Grid.Column="1" Text="1.45×" FontSize="11.5" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                        </Grid>
+                        <Slider x:Name="AnalogGainSlider" Focusable="False" Minimum="1.0" Maximum="2.5" Value="1.45"
+                                TickFrequency="0.05" IsSnapToTickEnabled="True" Margin="0,0,0,7"
+                                ValueChanged="AnalogGainSlider_ValueChanged"/>
 
-                <CheckBox x:Name="TrackballEnabledCheck" Content="Abilita controllo Mouse / Trackball (Raw Input)"
-                          Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,7"
-                          Checked="TrackballOption_Changed" Unchecked="TrackballOption_Changed"/>
-                <CheckBox x:Name="MouseClickFireCheck" Content="Click Sinistro / Destro = Fuoco 1 / Fuoco 2"
-                          Foreground="#CFD5E2" FontSize="11.5" Margin="18,0,0,10"
-                          Checked="MouseClickFireOption_Changed" Unchecked="MouseClickFireOption_Changed"/>
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Trim mirino X (Sinistra / Destra):" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AnalogTrimXText" Grid.Column="1" Text="0%" FontSize="11" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                        </Grid>
+                        <Slider x:Name="AnalogTrimXSlider" Focusable="False" Minimum="-30" Maximum="30" Value="0"
+                                TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,6"
+                                ValueChanged="AnalogTrimSlider_ValueChanged"/>
 
-                <Grid Margin="0,0,0,6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Sensibilità Mouse / Trackball:" FontSize="11.5" Foreground="#A5ACB9" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TrackballSensText" Grid.Column="1" Text="1.0×" FontSize="11.5" FontWeight="SemiBold" Foreground="#78B8FF"/>
-                </Grid>
-                <Slider x:Name="TrackballSensSlider" Focusable="False" Minimum="0.25" Maximum="3.0" Value="1.0"
-                        TickFrequency="0.25" IsSnapToTickEnabled="True" ValueChanged="TrackballSensSlider_ValueChanged"/>
-                <TextBlock Text="F8 per sbloccare/bloccare il cursore durante la partita." FontSize="10.5"
-                           Foreground="#8E939E" TextWrapping="Wrap" Margin="0,8,0,0"/>
-            </StackPanel>
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Trim mirino Y (Su / Giù):" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AnalogTrimYText" Grid.Column="1" Text="0%" FontSize="11" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                        </Grid>
+                        <Slider x:Name="AnalogTrimYSlider" Focusable="False" Minimum="-30" Maximum="30" Value="0"
+                                TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,8"
+                                ValueChanged="AnalogTrimSlider_ValueChanged"/>
+                    </StackPanel>
+
+                    <CheckBox x:Name="InvertYCheck" Content="Inverti asse Y (Cloche da volo / Mouse)"
+                              Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,8"
+                              Checked="InvertYOption_Changed" Unchecked="InvertYOption_Changed"/>
+
+                    <Rectangle Height="1" Fill="#2D313D" Margin="0,2,0,9"/>
+
+                    <CheckBox x:Name="TrackballEnabledCheck" Content="Abilita controllo Mouse / Trackball (Raw Input)"
+                              Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,7"
+                              Checked="TrackballOption_Changed" Unchecked="TrackballOption_Changed"/>
+                    <CheckBox x:Name="MouseClickFireCheck" Content="Click Sinistro / Destro = Fuoco 1 / Fuoco 2"
+                              Foreground="#CFD5E2" FontSize="11.5" Margin="18,0,0,9"
+                              Checked="MouseClickFireOption_Changed" Unchecked="MouseClickFireOption_Changed"/>
+
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Sensibilità Mouse / Trackball:" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TrackballSensText" Grid.Column="1" Text="1.0×" FontSize="11.5" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                    </Grid>
+                    <Slider x:Name="TrackballSensSlider" Focusable="False" Minimum="0.25" Maximum="3.0" Value="1.0"
+                            TickFrequency="0.25" IsSnapToTickEnabled="True" ValueChanged="TrackballSensSlider_ValueChanged"/>
+                    <TextBlock Text="F8 per sbloccare/bloccare il cursore durante la partita." FontSize="10.5"
+                               Foreground="#8E939E" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
+            </ScrollViewer>
         </Border>
 
         <!-- Authentic OpenEmu Floating Translucent HUD Pill -->

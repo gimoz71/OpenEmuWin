@@ -851,6 +851,11 @@ public class LibraryService
                             Settings.GameTrackballOverrides = diskSettings.GameTrackballOverrides ?? new();
                             Settings.GameTrackballSensitivity = diskSettings.GameTrackballSensitivity ?? new();
                             Settings.GameInvertYOverrides = diskSettings.GameInvertYOverrides ?? new();
+                            Settings.GameAnalogGainOverrides = diskSettings.GameAnalogGainOverrides ?? new();
+                            Settings.GameAnalogTrimXOverrides = diskSettings.GameAnalogTrimXOverrides ?? new();
+                            Settings.GameAnalogTrimYOverrides = diskSettings.GameAnalogTrimYOverrides ?? new();
+                            Settings.AnalogZeroOffsetX = diskSettings.AnalogZeroOffsetX;
+                            Settings.AnalogZeroOffsetY = diskSettings.AnalogZeroOffsetY;
                             Settings.TrackballMouseClickFire = diskSettings.TrackballMouseClickFire;
                             Settings.GamePsxAnalogOverrides = diskSettings.GamePsxAnalogOverrides ?? new();
                             Settings.VideoFilter = diskSettings.VideoFilter;
@@ -1103,6 +1108,17 @@ public class LibraryService
         diskSettings.GameInvertYOverrides ??= new();
         foreach (var kv in Settings.GameInvertYOverrides)
             diskSettings.GameInvertYOverrides[kv.Key] = kv.Value;
+        diskSettings.GameAnalogGainOverrides ??= new();
+        foreach (var kv in Settings.GameAnalogGainOverrides)
+            diskSettings.GameAnalogGainOverrides[kv.Key] = kv.Value;
+        diskSettings.GameAnalogTrimXOverrides ??= new();
+        foreach (var kv in Settings.GameAnalogTrimXOverrides)
+            diskSettings.GameAnalogTrimXOverrides[kv.Key] = kv.Value;
+        diskSettings.GameAnalogTrimYOverrides ??= new();
+        foreach (var kv in Settings.GameAnalogTrimYOverrides)
+            diskSettings.GameAnalogTrimYOverrides[kv.Key] = kv.Value;
+        diskSettings.AnalogZeroOffsetX = Settings.AnalogZeroOffsetX;
+        diskSettings.AnalogZeroOffsetY = Settings.AnalogZeroOffsetY;
         diskSettings.TrackballMouseClickFire = Settings.TrackballMouseClickFire;
         diskSettings.GamePsxAnalogOverrides ??= new();
         foreach (var kv in Settings.GamePsxAnalogOverrides)

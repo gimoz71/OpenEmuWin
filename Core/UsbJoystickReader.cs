@@ -187,11 +187,19 @@ public static class UsbJoystickReader
         return list;
     }
 
-    public static (short lx, short ly, short rx, short ry) GetAnalogAxes(in UsbJoystickState s, short deadzone = 6000)
+    public static (short rawLx, short rawLy) GetRawLeftStick(in UsbJoystickState s)
     {
         short rawLx = NormalizeAxisSigned(s.X, s.XMin, s.XMax);
-        short rawLy = (short)-NormalizeAxisSigned(s.Y, s.YMin, s.YMax); // invert to match XInput Y+ up before radial inversion
-        var (lx, ly) = XInputReader.ApplyRadialDeadzone(rawLx, rawLy, deadzone);
+        short rawLy = (short)-NormalizeAxisSigned(s.Y, s.YMin, s.YMax); // match XInput Y+ up before radial deadzone
+        return (rawLx, rawLy);
+    }
+
+    public static (short lx, short ly, short rx, short ry) GetAnalogAxes(in UsbJoystickState s, short deadzone = 6000, int zeroOffsetX = 0, int zeroOffsetY = 0)
+    {
+        var (rawLx, rawLy) = GetRawLeftStick(in s);
+        short centeredX = (short)Math.Clamp(rawLx - zeroOffsetX, -32767, 32767);
+        short centeredY = (short)Math.Clamp(rawLy - zeroOffsetY, -32767, 32767);
+        var (lx, ly) = XInputReader.ApplyRadialDeadzone(centeredX, centeredY, deadzone);
 
         short rx = 0, ry = 0;
         if (s.AxisCount >= 4)

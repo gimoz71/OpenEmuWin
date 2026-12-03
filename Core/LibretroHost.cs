@@ -94,6 +94,45 @@ public sealed class LibretroHost : IDisposable
     public bool AnalogFlightMode { get; set; }
     public bool InvertAnalogY { get; set; }
     public bool MouseClickFire { get; set; } = true;
+    public double AnalogGain { get; set; } = 1.0;
+    public double AnalogTrimX { get; set; } = 0.0;
+    public double AnalogTrimY { get; set; } = 0.0;
+    public int AnalogZeroOffsetX { get; set; } = 0;
+    public int AnalogZeroOffsetY { get; set; } = 0;
+
+    private volatile int _lastPort0RawX;
+    private volatile int _lastPort0RawY;
+    private volatile bool _hasPort0RawStick;
+
+    /// <summary>
+    /// Captures the current resting physical stick position (USB HOTAS or XInput) as the new hardware center (0, 0).
+    /// Works both while playing and while paused.
+    /// </summary>
+    public (int zeroX, int zeroY, bool detected) CaptureAnalogZeroCenter()
+    {
+        if (UsbJoystickReader.TryGetPrimaryState(out var usbSt))
+        {
+            var (rx, ry) = UsbJoystickReader.GetRawLeftStick(in usbSt);
+            AnalogZeroOffsetX = rx;
+            AnalogZeroOffsetY = ry;
+            return (rx, ry, true);
+        }
+        if (XInputReader.TryGetState(0, out var xSt))
+        {
+            int rx = xSt.Gamepad.sThumbLX;
+            int ry = xSt.Gamepad.sThumbLY;
+            AnalogZeroOffsetX = rx;
+            AnalogZeroOffsetY = ry;
+            return (rx, ry, true);
+        }
+        if (_hasPort0RawStick)
+        {
+            AnalogZeroOffsetX = _lastPort0RawX;
+            AnalogZeroOffsetY = _lastPort0RawY;
+            return (_lastPort0RawX, _lastPort0RawY, true);
+        }
+        return (0, 0, false);
+    }
 
     public string ActiveCoreDllName { get; private set; } = "";
     public bool EnableArcadeKeyboardNavigation { get; set; }
@@ -757,17 +796,34 @@ public sealed class LibretroHost : IDisposable
             }
 
             short lx = 0, ly = 0, rx = 0, ry = 0;
+            int zeroX = port == 0 ? AnalogZeroOffsetX : 0;
+            int zeroY = port == 0 ? AnalogZeroOffsetY : 0;
             if (resolvedPad != null && resolvedPad.StartsWith("xinput:", StringComparison.OrdinalIgnoreCase) &&
                 uint.TryParse(resolvedPad.AsSpan(7), out uint xSlot) && xSlot < 4 && _xinputConnected[xSlot])
             {
                 var gp = _xinputStates[xSlot].Gamepad;
-                (lx, ly) = XInputReader.ApplyRadialDeadzone(gp.sThumbLX, gp.sThumbLY, xinputDeadzone);
+                if (port == 0)
+                {
+                    _lastPort0RawX = gp.sThumbLX;
+                    _lastPort0RawY = gp.sThumbLY;
+                    _hasPort0RawStick = true;
+                }
+                short cx = (short)Math.Clamp(gp.sThumbLX - zeroX, -32767, 32767);
+                short cy = (short)Math.Clamp(gp.sThumbLY - zeroY, -32767, 32767);
+                (lx, ly) = XInputReader.ApplyRadialDeadzone(cx, cy, xinputDeadzone);
                 (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, xinputDeadzone);
             }
             else if (resolvedPad != null && resolvedPad.StartsWith("usb:", StringComparison.OrdinalIgnoreCase) &&
                      uint.TryParse(resolvedPad.AsSpan(4), out uint usbId) && _usbStates.TryGetValue(usbId, out var usbSt))
             {
-                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, usbDeadzone);
+                if (port == 0)
+                {
+                    var (rawLx, rawLy) = UsbJoystickReader.GetRawLeftStick(in usbSt);
+                    _lastPort0RawX = rawLx;
+                    _lastPort0RawY = rawLy;
+                    _hasPort0RawStick = true;
+                }
+                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, usbDeadzone, zeroX, zeroY);
             }
 
             if (lx == 0)
@@ -781,8 +837,25 @@ public sealed class LibretroHost : IDisposable
                 else if ((buttonsMask & (1 << (int)RetroButton.Down)) != 0) ly = 32767;
             }
 
+            // Apply analog travel gain (reduces spring force needed to reach screen corners on HOTAS)
+            double gain = port == 0 ? Math.Clamp(AnalogGain, 0.5, 3.0) : 1.0;
+            if (Math.Abs(gain - 1.0) > 0.001)
+            {
+                if (lx != 0) lx = (short)Math.Clamp(Math.Round(lx * gain), -32767, 32767);
+                if (ly != 0) ly = (short)Math.Clamp(Math.Round(ly * gain), -32767, 32767);
+            }
+
             if (invertY && ly != 0)
                 ly = ly == short.MinValue ? short.MaxValue : (short)-ly;
+
+            // Apply visual crosshair center trim on Port 0 (compensates for Atari A/D neutral offset even at rest)
+            if (port == 0)
+            {
+                int trimX = (int)Math.Round(Math.Clamp(AnalogTrimX, -0.5, 0.5) * 32767.0);
+                int trimY = (int)Math.Round(Math.Clamp(AnalogTrimY, -0.5, 0.5) * 32767.0);
+                if (trimX != 0) lx = (short)Math.Clamp(lx + trimX, -32767, 32767);
+                if (trimY != 0) ly = (short)Math.Clamp(ly + trimY, -32767, 32767);
+            }
 
             LibretroShimLoader.SetInputPort((uint)port, buttonsMask, lx, ly, rx, ry);
         }
@@ -1158,6 +1231,9 @@ public sealed class LibretroHost : IDisposable
         EnableArcadeKeyboardNavigation = false;
         AnalogFlightMode = false;
         InvertAnalogY = false;
+        AnalogGain = 1.0;
+        AnalogTrimX = 0.0;
+        AnalogTrimY = 0.0;
     }
 
     private void CleanupCoreResources()

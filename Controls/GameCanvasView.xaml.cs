@@ -250,9 +250,24 @@ public partial class GameCanvasView : UserControl
         double tbSens = App.Library.Settings.GameTrackballSensitivity.TryGetValue(game.Id, out double sVal)
             ? sVal
             : App.Library.Settings.DefaultTrackballSensitivity;
+        double defaultGain = _analogFlightActive ? 1.45 : 1.0;
+        double analogGain = App.Library.Settings.GameAnalogGainOverrides.TryGetValue(game.Id, out double gVal)
+            ? Math.Clamp(gVal, 1.0, 2.5)
+            : defaultGain;
+        double trimX = App.Library.Settings.GameAnalogTrimXOverrides.TryGetValue(game.Id, out double txVal)
+            ? Math.Clamp(txVal, -0.30, 0.30)
+            : 0.0;
+        double trimY = App.Library.Settings.GameAnalogTrimYOverrides.TryGetValue(game.Id, out double tyVal)
+            ? Math.Clamp(tyVal, -0.30, 0.30)
+            : 0.0;
 
         _host.AnalogFlightMode = _analogFlightActive;
         _host.InvertAnalogY = _invertYActive;
+        _host.AnalogGain = analogGain;
+        _host.AnalogTrimX = trimX;
+        _host.AnalogTrimY = trimY;
+        _host.AnalogZeroOffsetX = App.Library.Settings.AnalogZeroOffsetX;
+        _host.AnalogZeroOffsetY = App.Library.Settings.AnalogZeroOffsetY;
         _host.MouseClickFire = App.Library.Settings.TrackballMouseClickFire;
         _host.TrackballEnabled = _trackballActive;
         _host.TrackballSensitivity = tbSens;
@@ -263,6 +278,14 @@ public partial class GameCanvasView : UserControl
         try
         {
             FlightYokeBadge.Visibility = _analogFlightActive ? Visibility.Visible : Visibility.Collapsed;
+            AnalogGainSlider.Value = analogGain;
+            AnalogGainText.Text = $"{analogGain:0.00}×";
+            int txPct = (int)Math.Round(trimX * 100.0);
+            int tyPct = (int)Math.Round(trimY * 100.0);
+            AnalogTrimXSlider.Value = txPct;
+            AnalogTrimYSlider.Value = tyPct;
+            AnalogTrimXText.Text = FormatSignedPct(txPct);
+            AnalogTrimYText.Text = FormatSignedPct(tyPct);
             InvertYCheck.IsChecked = _invertYActive;
             TrackballEnabledCheck.IsChecked = _trackballActive;
             MouseClickFireCheck.IsChecked = App.Library.Settings.TrackballMouseClickFire;
@@ -1635,6 +1658,91 @@ public partial class GameCanvasView : UserControl
         _host.MouseClickFire = fire;
         App.Library.Settings.TrackballMouseClickFire = fire;
         App.Library.ScheduleSave();
+    }
+
+    private static string FormatSignedPct(int pct) => pct > 0 ? $"+{pct}%" : $"{pct}%";
+
+    private void CalibrateCenter_Click(object sender, RoutedEventArgs e)
+    {
+        var (zx, zy, detected) = _host.CaptureAnalogZeroCenter();
+        if (!detected)
+        {
+            ShowToast("Nessuna cloche / gamepad rilevato");
+            return;
+        }
+        App.Library.Settings.AnalogZeroOffsetX = zx;
+        App.Library.Settings.AnalogZeroOffsetY = zy;
+        App.Library.Save();
+        ShowToast($"Centro cloche calibrato (offset X:{zx}, Y:{zy})");
+    }
+
+    private void ResetCalibration_Click(object sender, RoutedEventArgs e)
+    {
+        double defaultGain = _analogFlightActive ? 1.45 : 1.0;
+        _host.AnalogZeroOffsetX = 0;
+        _host.AnalogZeroOffsetY = 0;
+        _host.AnalogGain = defaultGain;
+        _host.AnalogTrimX = 0.0;
+        _host.AnalogTrimY = 0.0;
+
+        App.Library.Settings.AnalogZeroOffsetX = 0;
+        App.Library.Settings.AnalogZeroOffsetY = 0;
+        if (_currentGame != null)
+        {
+            App.Library.Settings.GameAnalogGainOverrides[_currentGame.Id] = defaultGain;
+            App.Library.Settings.GameAnalogTrimXOverrides[_currentGame.Id] = 0.0;
+            App.Library.Settings.GameAnalogTrimYOverrides[_currentGame.Id] = 0.0;
+        }
+        App.Library.Save();
+
+        _syncingTrackballUi = true;
+        try
+        {
+            AnalogGainSlider.Value = defaultGain;
+            AnalogGainText.Text = $"{defaultGain:0.00}×";
+            AnalogTrimXSlider.Value = 0;
+            AnalogTrimYSlider.Value = 0;
+            AnalogTrimXText.Text = "0%";
+            AnalogTrimYText.Text = "0%";
+        }
+        finally
+        {
+            _syncingTrackballUi = false;
+        }
+        ShowToast("Calibrazione cloche ripristinata");
+    }
+
+    private void AnalogGainSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (AnalogGainText == null) return;
+        double val = Math.Clamp(e.NewValue, 1.0, 2.5);
+        AnalogGainText.Text = $"{val:0.00}×";
+        _host.AnalogGain = val;
+        if (!_syncingTrackballUi && _currentGame != null)
+        {
+            App.Library.Settings.GameAnalogGainOverrides[_currentGame.Id] = val;
+            App.Library.ScheduleSave();
+        }
+    }
+
+    private void AnalogTrimSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (AnalogTrimXText == null || AnalogTrimYText == null || AnalogTrimXSlider == null || AnalogTrimYSlider == null)
+            return;
+        int txPct = (int)Math.Round(AnalogTrimXSlider.Value);
+        int tyPct = (int)Math.Round(AnalogTrimYSlider.Value);
+        AnalogTrimXText.Text = FormatSignedPct(txPct);
+        AnalogTrimYText.Text = FormatSignedPct(tyPct);
+        double tx = txPct / 100.0;
+        double ty = tyPct / 100.0;
+        _host.AnalogTrimX = tx;
+        _host.AnalogTrimY = ty;
+        if (!_syncingTrackballUi && _currentGame != null)
+        {
+            App.Library.Settings.GameAnalogTrimXOverrides[_currentGame.Id] = tx;
+            App.Library.Settings.GameAnalogTrimYOverrides[_currentGame.Id] = ty;
+            App.Library.ScheduleSave();
+        }
     }
 
     private void InvertYOption_Changed(object sender, RoutedEventArgs e)
