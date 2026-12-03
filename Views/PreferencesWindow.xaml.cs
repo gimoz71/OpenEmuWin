@@ -98,16 +98,22 @@ public partial class PreferencesWindow : Window
     private void RefreshConsolidateRow()
     {
         if (ConsolidateRomsDescText == null || ConsolidateRomsBtn == null) return;
-        int externalCount = App.Library.GetExternalGamesCount();
-        if (externalCount == 0)
+        var (consolidatable, missing) = App.Library.GetExternalGamesBreakdown();
+        if (consolidatable == 0 && missing == 0)
         {
             ConsolidateRomsDescText.Text = "Tutte le ROM in libreria sono già consolidate dentro Game Library (100% portabile).";
             ConsolidateRomsBtn.IsEnabled = false;
         }
+        else if (consolidatable == 0 && missing > 0)
+        {
+            ConsolidateRomsDescText.Text = $"{missing} giochi esterni non trovati su disco (collega l'unità esterna o usa Pulisci libreria).";
+            ConsolidateRomsBtn.IsEnabled = false;
+        }
         else
         {
-            string label = externalCount == 1 ? "1 gioco punta" : $"{externalCount} giochi puntano";
-            ConsolidateRomsDescText.Text = $"{label} a cartelle esterne: copiali dentro Game Library nella posizione attiva.";
+            string label = consolidatable == 1 ? "1 gioco punta" : $"{consolidatable} giochi puntano";
+            string extra = missing > 0 ? $" ({missing} non trovati su disco)" : "";
+            ConsolidateRomsDescText.Text = $"{label} a cartelle esterne{extra}: copiali dentro Game Library nella posizione attiva.";
             ConsolidateRomsBtn.IsEnabled = true;
         }
     }
@@ -206,7 +212,7 @@ public partial class PreferencesWindow : Window
 
     private async void ConsolidateRoms_Click(object sender, RoutedEventArgs e)
     {
-        int externalCount = App.Library.GetExternalGamesCount();
+        var (externalCount, _) = App.Library.GetExternalGamesBreakdown();
         if (externalCount == 0)
         {
             RefreshConsolidateRow();

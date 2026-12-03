@@ -58,19 +58,7 @@ public partial class MoveLibraryWindow : Window
             SwitchCustomBtn.IsChecked = true;
         }
 
-        int externalCount = App.Library.GetExternalGamesCount();
-        if (externalCount > 0)
-        {
-            ExternalRomsPanel.Visibility = Visibility.Visible;
-            ExternalRomsHeaderText.Text = externalCount == 1
-                ? "1 gioco punta ancora a una cartella ROM esterna"
-                : $"{externalCount} giochi puntano ancora a cartelle ROM esterne";
-        }
-        else
-        {
-            ExternalRomsPanel.Visibility = Visibility.Collapsed;
-        }
-
+        RefreshExternalRomsBanner();
         UpdateDestinationState();
 
         string baseDir = App.Library.BaseDataDir;
@@ -85,6 +73,30 @@ public partial class MoveLibraryWindow : Window
                 });
             }
         });
+    }
+
+    private void RefreshExternalRomsBanner()
+    {
+        if (ExternalRomsPanel == null || ExternalRomsHeaderText == null || ConsolidateExternalCheck == null)
+            return;
+
+        var (consolidatable, missing) = App.Library.GetExternalGamesBreakdown();
+        if (consolidatable > 0)
+        {
+            ExternalRomsPanel.Visibility = Visibility.Visible;
+            ConsolidateExternalCheck.Visibility = Visibility.Visible;
+            string baseMsg = consolidatable == 1
+                ? "1 gioco punta ancora a una cartella ROM esterna"
+                : $"{consolidatable} giochi puntano ancora a cartelle ROM esterne";
+            ExternalRomsHeaderText.Text = missing > 0
+                ? $"{baseMsg} ({missing} non trovati su disco)"
+                : baseMsg;
+        }
+        else
+        {
+            ExternalRomsPanel.Visibility = Visibility.Collapsed;
+            ConsolidateExternalCheck.IsChecked = false;
+        }
     }
 
     private void DestinationMode_Changed(object sender, RoutedEventArgs e)
@@ -214,7 +226,13 @@ public partial class MoveLibraryWindow : Window
         {
             if (consolidateExternal)
             {
-                int extCount = App.Library.GetExternalGamesCount();
+                var (extCount, _) = App.Library.GetExternalGamesBreakdown();
+                if (extCount == 0)
+                {
+                    RefreshExternalRomsBanner();
+                    UpdateDestinationState();
+                    return;
+                }
                 string verb = deleteSource ? "Spostare" : "Copiare";
                 string afterNote = deleteSource
                     ? "I file originali nelle cartelle esterne verranno eliminati solo dopo la verifica completa della copia."
@@ -297,6 +315,8 @@ public partial class MoveLibraryWindow : Window
             MoveProgressBar.Value = 100;
             MovePhaseText.Text = "Consolidamento completato!";
             MoveStatsText.Text = "100%";
+            RefreshExternalRomsBanner();
+            UpdateDestinationState();
 
             string msg = $"Consolidamento completato in:\n{App.Library.RomsDir}\n\n" +
                          $"• Giochi consolidati: {res.Copied} ({FormatBytes(res.BytesCopied)})" +
@@ -394,7 +414,11 @@ public partial class MoveLibraryWindow : Window
         StartMoveBtn.IsEnabled = !busy;
         ProgressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelBtn.Content = busy ? "Interrompi" : "Annulla";
-        if (!busy) UpdateDestinationState();
+        if (!busy)
+        {
+            RefreshExternalRomsBanner();
+            UpdateDestinationState();
+        }
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)

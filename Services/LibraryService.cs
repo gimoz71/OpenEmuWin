@@ -191,6 +191,20 @@ public class LibraryService
 
     public int GetExternalGamesCount() => Games.Count(g => !IsPathInsideLibrary(g.RomPath));
 
+    public (int consolidatable, int missingOnDisk) GetExternalGamesBreakdown()
+    {
+        int consolidatable = 0, missing = 0;
+        foreach (var g in Games)
+        {
+            if (IsPathInsideLibrary(g.RomPath)) continue;
+            if (!string.IsNullOrWhiteSpace(g.RomPath) && File.Exists(g.RomPath))
+                consolidatable++;
+            else
+                missing++;
+        }
+        return (consolidatable, missing);
+    }
+
     public int CountGamesUnderFolder(string folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath)) return 0;
