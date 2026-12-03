@@ -820,7 +820,7 @@ public sealed class LibretroHost : IDisposable
                 }
                 short cx = (short)Math.Clamp(gp.sThumbLX - zeroX, -32767, 32767);
                 short cy = (short)Math.Clamp(gp.sThumbLY - zeroY, -32767, 32767);
-                (lx, ly) = XInputReader.ApplyRadialDeadzone(cx, cy, portXinputDz);
+                (lx, ly) = XInputReader.ApplyRadialDeadzone(cx, cy, portXinputDz, squareOutput: flightMode && port == 0);
                 (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, defaultXinputDeadzone);
             }
             else if (resolvedPad != null && resolvedPad.StartsWith("usb:", StringComparison.OrdinalIgnoreCase) &&
@@ -833,7 +833,7 @@ public sealed class LibretroHost : IDisposable
                     _lastPort0RawY = rawLy;
                     _hasPort0RawStick = true;
                 }
-                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, portUsbDz, zeroX, zeroY);
+                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, portUsbDz, zeroX, zeroY, squareOutput: flightMode && port == 0);
             }
 
             if (lx == 0)
@@ -847,19 +847,35 @@ public sealed class LibretroHost : IDisposable
                 else if ((buttonsMask & (1 << (int)RetroButton.Down)) != 0) ly = 32767;
             }
 
-            // Apply Port 0 analog gain + anti-deadzone radially so small deflections immediately clear internal ROM deadzones
+            // Apply Port 0 analog gain + anti-deadzone
             if (port == 0 && (lx != 0 || ly != 0))
             {
                 double gain = Math.Clamp(AnalogGain, 0.5, 3.0);
-                double mag = Math.Sqrt((double)lx * lx + (double)ly * ly);
-                double norm = Math.Min(1.0, mag / 32767.0);
-                double gained = Math.Min(1.0, norm * gain);
-                double outNorm = antiDz > 0.001
-                    ? antiDz + gained * (1.0 - antiDz)
-                    : gained;
-                double scale = (outNorm * 32767.0) / mag;
-                lx = (short)Math.Clamp(Math.Round(lx * scale), -32767, 32767);
-                ly = (short)Math.Clamp(Math.Round(ly * scale), -32767, 32767);
+                if (flightMode)
+                {
+                    // Square-norm (Chebyshev L-infinity): preserves sharp 90° corners on [-32767..+32767]^2
+                    double maxAxis = Math.Max(Math.Abs((double)lx), Math.Abs((double)ly));
+                    double norm = Math.Min(1.0, maxAxis / 32767.0);
+                    double gained = Math.Min(1.0, norm * gain);
+                    double outNorm = antiDz > 0.001
+                        ? antiDz + gained * (1.0 - antiDz)
+                        : gained;
+                    double scale = (outNorm * 32767.0) / maxAxis;
+                    lx = (short)Math.Clamp(Math.Round(lx * scale), -32767, 32767);
+                    ly = (short)Math.Clamp(Math.Round(ly * scale), -32767, 32767);
+                }
+                else
+                {
+                    double mag = Math.Sqrt((double)lx * lx + (double)ly * ly);
+                    double norm = Math.Min(1.0, mag / 32767.0);
+                    double gained = Math.Min(1.0, norm * gain);
+                    double outNorm = antiDz > 0.001
+                        ? antiDz + gained * (1.0 - antiDz)
+                        : gained;
+                    double scale = (outNorm * 32767.0) / mag;
+                    lx = (short)Math.Clamp(Math.Round(lx * scale), -32767, 32767);
+                    ly = (short)Math.Clamp(Math.Round(ly * scale), -32767, 32767);
+                }
             }
 
             if (invertY && ly != 0)

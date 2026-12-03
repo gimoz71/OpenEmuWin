@@ -194,12 +194,12 @@ public static class UsbJoystickReader
         return (rawLx, rawLy);
     }
 
-    public static (short lx, short ly, short rx, short ry) GetAnalogAxes(in UsbJoystickState s, short deadzone = 6000, int zeroOffsetX = 0, int zeroOffsetY = 0)
+    public static (short lx, short ly, short rx, short ry) GetAnalogAxes(in UsbJoystickState s, short deadzone = 6000, int zeroOffsetX = 0, int zeroOffsetY = 0, bool squareOutput = false)
     {
         var (rawLx, rawLy) = GetRawLeftStick(in s);
         short centeredX = (short)Math.Clamp(rawLx - zeroOffsetX, -32767, 32767);
         short centeredY = (short)Math.Clamp(rawLy - zeroOffsetY, -32767, 32767);
-        var (lx, ly) = XInputReader.ApplyRadialDeadzone(centeredX, centeredY, deadzone);
+        var (lx, ly) = XInputReader.ApplyRadialDeadzone(centeredX, centeredY, deadzone, squareOutput);
 
         short rx = 0, ry = 0;
         if (s.AxisCount >= 4)

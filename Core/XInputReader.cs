@@ -82,8 +82,11 @@ public static class XInputReader
     /// <summary>
     /// Applies a smooth circular (radial) deadzone and rescales the remaining magnitude to [0..32767],
     /// eliminating axial cross-snap on N64/PS1/PSP 3D analog sticks.
+    /// When <paramref name="squareOutput"/> is true (Arcade flight yoke / crosshair games),
+    /// maps the circular physical gate smoothly onto the full square [-32767..+32767]^2 so all 4 corners
+    /// are reached cleanly instead of clipping into an octagon.
     /// </summary>
-    public static (short x, short y) ApplyRadialDeadzone(short rawX, short rawY, short deadzone = 6000)
+    public static (short x, short y) ApplyRadialDeadzone(short rawX, short rawY, short deadzone = 6000, bool squareOutput = false)
     {
         double fx = rawX;
         double fy = rawY;
@@ -91,11 +94,25 @@ public static class XInputReader
         if (mag <= deadzone)
             return (0, 0);
 
-        double norm = Math.Min(1.0, (mag - deadzone) / (32767.0 - deadzone));
-        double scale = (norm * 32767.0) / mag;
-        short ox = (short)Math.Clamp(Math.Round(fx * scale), -32767, 32767);
-        short oy = (short)Math.Clamp(Math.Round(-fy * scale), -32767, 32767); // Libretro Y+ is down
-        return (ox, oy);
+        double norm = (mag - deadzone) / (32767.0 - deadzone);
+        if (!squareOutput)
+        {
+            norm = Math.Min(1.0, norm);
+            double scale = (norm * 32767.0) / mag;
+            short ox = (short)Math.Clamp(Math.Round(fx * scale), -32767, 32767);
+            short oy = (short)Math.Clamp(Math.Round(-fy * scale), -32767, 32767); // Libretro Y+ is down
+            return (ox, oy);
+        }
+
+        // Square-boundary projection: preserves smooth circular deadzone near center while reaching exact 90° corners (±1, ±1)
+        double dx = fx / mag;
+        double dy = -fy / mag; // Libretro Y+ is down
+        double maxAxis = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        double dirScale = maxAxis > 1e-6 ? (1.0 / maxAxis) : 1.0;
+        double clampedNorm = Math.Min(1.0, norm);
+        short sx = (short)Math.Clamp(Math.Round(dx * dirScale * clampedNorm * 32767.0), -32767, 32767);
+        short sy = (short)Math.Clamp(Math.Round(dy * dirScale * clampedNorm * 32767.0), -32767, 32767);
+        return (sx, sy);
     }
 
     public static bool IsButtonPressed(in XInputState state, RetroButton button)
