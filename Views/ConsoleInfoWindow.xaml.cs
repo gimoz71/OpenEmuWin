@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -169,24 +171,8 @@ public partial class ConsoleInfoWindow : Window
             ? $"Apri scheda web ({uri.Host})"
             : "Apri voce su Wikipedia";
 
-        // Populate Technical Specs Grid
-        SpecsGrid.Children.Clear();
-        AddSpecCell("Produttore", spec.Manufacturer);
-        AddSpecCell("Anno di uscita", spec.ReleaseYear);
-        AddSpecCell("Generazione", spec.Generation);
-        AddSpecCell("Fine produzione", spec.DiscontinuedYear);
-        AddSpecCell("Processore (CPU)", spec.Cpu);
-        AddSpecCell("Grafica / Video (GPU)", spec.Gpu);
-        AddSpecCell("Memoria (RAM / VRAM)", spec.Memory);
-        AddSpecCell("Audio", spec.Audio);
-        AddSpecCell("Supporto / Media", spec.Media);
-        AddSpecCell("Unità vendute", spec.UnitsSold);
-        AddSpecCell("Core Libretro attivo", $"{core.Name} ({core.DllName})");
-        string biosText = sys.RequiredBios.Length > 0
-            ? $"BIOS: {string.Join(", ", sys.RequiredBios)}"
-            : "Nessun BIOS obbligatorio";
-        string extText = string.Join(" ", sys.Extensions.Take(6));
-        AddSpecCell("Formati ROM & BIOS", $"{extText}  •  {biosText}");
+        // Populate Technical Specs (Proposal C: 2-view compact card)
+        PopulateSpecsViews(sys, spec, core);
 
         // Populate Media Gallery (Real photo + Controller diagram)
         _galleryItems.Clear();
@@ -311,35 +297,243 @@ public partial class ConsoleInfoWindow : Window
         MetaChipsPanel.Children.Add(pill);
     }
 
-    private void AddSpecCell(string label, string? value)
+    private void SpecViewTab_Changed(object sender, RoutedEventArgs e)
     {
-        var cell = new Border
+        if (SpecReadyPanel == null || SpecHardwarePanel == null) return;
+        bool ready = SpecTabReadyBtn.IsChecked == true;
+        SpecReadyPanel.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        SpecHardwarePanel.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void PopulateSpecsViews(ConsoleSystem sys, ConsoleHardwareSpec spec, EmulatorCoreInfo core)
+    {
+        // --- VIEW 1: Pronto a giocare ---
+        var (yearsRange, fillPct) = BuildTimelineInfo(spec.ReleaseYear, spec.DiscontinuedYear);
+        SpecTimelineYearsText.Text = yearsRange;
+        double fillStar = Math.Clamp(fillPct, 18.0, 100.0);
+        SpecTimelineFillCol.Width = new GridLength(fillStar, GridUnitType.Star);
+        SpecTimelineRestCol.Width = new GridLength(Math.Max(0.01, 100.0 - fillStar), GridUnitType.Star);
+
+        var timelineSubParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(spec.UnitsSold) && spec.UnitsSold != "N/D")
+            timelineSubParts.Add(spec.UnitsSold);
+        if (!string.IsNullOrWhiteSpace(spec.FormFactor))
+            timelineSubParts.Add(spec.FormFactor);
+        SpecTimelineSubText.Text = timelineSubParts.Count > 0 ? string.Join("  •  ", timelineSubParts) : spec.Manufacturer;
+
+        // Quick hardware identity pills
+        QuickHardwarePillsPanel.Children.Clear();
+        foreach (string pillText in BuildQuickHardwarePills(sys, spec))
         {
-            Background = new SolidColorBrush(Color.FromRgb(22, 24, 31)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(40, 44, 54)),
+            var pill = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(33, 37, 49)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(48, 54, 71)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 4, 8, 4),
+                Margin = new Thickness(0, 0, 6, 6)
+            };
+            pill.Child = new TextBlock
+            {
+                Text = pillText,
+                FontSize = 11.5,
+                FontWeight = FontWeights.Medium,
+                Foreground = new SolidColorBrush(Color.FromRgb(220, 224, 234))
+            };
+            QuickHardwarePillsPanel.Children.Add(pill);
+        }
+
+        // Core active status
+        bool coreInstalled = App.Cores != null && App.Cores.IsCoreInstalled(core);
+        SpecCoreNameText.Text = core.Name;
+        SpecCoreStatusText.Text = coreInstalled ? "● Installato" : "○ Download automatico al 1° avvio";
+        SpecCoreStatusText.Foreground = coreInstalled
+            ? new SolidColorBrush(Color.FromRgb(76, 195, 138))
+            : new SolidColorBrush(Color.FromRgb(154, 161, 178));
+        SpecCoreDllText.Text = $"({core.DllName})";
+
+        // ROM format pills + BIOS status badge
+        SpecFormatsAndBiosPanel.Children.Clear();
+        SpecFormatsAndBiosPanel.Children.Add(new TextBlock
+        {
+            Text = "Formati ROM:",
+            FontSize = 11.5,
+            Foreground = (Brush)FindResource("TextSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 7, 4)
+        });
+
+        foreach (string ext in sys.Extensions.Take(8))
+        {
+            var extPill = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(34, 38, 49)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(50, 56, 72)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 0, 5, 4),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            extPill.Child = new TextBlock
+            {
+                Text = ext,
+                FontSize = 11,
+                FontFamily = new FontFamily("Consolas"),
+                Foreground = new SolidColorBrush(Color.FromRgb(201, 209, 226))
+            };
+            SpecFormatsAndBiosPanel.Children.Add(extPill);
+        }
+
+        // BIOS semantic badge
+        bool hasReqBios = sys.RequiredBios.Length > 0;
+        bool allBiosPresent = hasReqBios && App.Library != null &&
+                              sys.RequiredBios.All(b => File.Exists(Path.Combine(App.Library.SystemBiosDir, b)));
+
+        string biosBadgeText;
+        Color biosBg, biosBorder, biosFg;
+        if (!hasReqBios)
+        {
+            biosBadgeText = string.Equals(sys.Id, "arcade", StringComparison.OrdinalIgnoreCase)
+                ? "✓ Nessun BIOS obbligatorio (neogeo.zip opz.)"
+                : "✓ Nessun BIOS obbligatorio";
+            biosBg = Color.FromArgb(36, 76, 195, 138);
+            biosBorder = Color.FromArgb(90, 76, 195, 138);
+            biosFg = Color.FromRgb(130, 224, 175);
+        }
+        else if (allBiosPresent)
+        {
+            biosBadgeText = $"● BIOS presente ({string.Join(", ", sys.RequiredBios.Take(2))}{(sys.RequiredBios.Length > 2 ? "…" : "")})";
+            biosBg = Color.FromArgb(36, 76, 195, 138);
+            biosBorder = Color.FromArgb(90, 76, 195, 138);
+            biosFg = Color.FromRgb(130, 224, 175);
+        }
+        else
+        {
+            biosBadgeText = $"⚠ BIOS richiesto: {string.Join(", ", sys.RequiredBios.Take(2))}{(sys.RequiredBios.Length > 2 ? "…" : "")}";
+            biosBg = Color.FromArgb(42, 245, 197, 66);
+            biosBorder = Color.FromArgb(105, 245, 197, 66);
+            biosFg = Color.FromRgb(245, 206, 102);
+        }
+
+        var biosPill = new Border
+        {
+            Background = new SolidColorBrush(biosBg),
+            BorderBrush = new SolidColorBrush(biosBorder),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(11, 8, 11, 8),
-            Margin = new Thickness(0, 0, 8, 8)
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(8, 2, 8, 2),
+            Margin = new Thickness(6, 0, 0, 4),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = hasReqBios ? $"File BIOS richiesti: {string.Join(", ", sys.RequiredBios)}" : "Questa console non richiede file BIOS esterni."
         };
-        var sp = new StackPanel();
-        sp.Children.Add(new TextBlock
+        biosPill.Child = new TextBlock
         {
-            Text = label.ToUpperInvariant(),
-            FontSize = 10,
-            FontWeight = FontWeights.Bold,
-            Foreground = (Brush)FindResource("TextMutedBrush")
-        });
-        sp.Children.Add(new TextBlock
+            Text = biosBadgeText,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(biosFg)
+        };
+        SpecFormatsAndBiosPanel.Children.Add(biosPill);
+
+        // --- VIEW 2: Dettagli Hardware ---
+        SpecCpuText.Text = string.IsNullOrWhiteSpace(spec.Cpu) ? "N/D" : spec.Cpu;
+        SpecGpuText.Text = string.IsNullOrWhiteSpace(spec.Gpu) ? "N/D" : spec.Gpu;
+        SpecMemoryText.Text = string.IsNullOrWhiteSpace(spec.Memory) ? "N/D" : spec.Memory;
+        SpecAudioText.Text = string.IsNullOrWhiteSpace(spec.Audio) ? "N/D" : spec.Audio;
+        SpecMediaDetailText.Text = string.IsNullOrWhiteSpace(spec.Media) ? "N/D" : spec.Media;
+
+        var anagraphics = new List<string>();
+        if (!string.IsNullOrWhiteSpace(spec.Manufacturer)) anagraphics.Add($"Produttore: {spec.Manufacturer}");
+        if (!string.IsNullOrWhiteSpace(spec.ReleaseYear) && spec.ReleaseYear != "N/D") anagraphics.Add($"Uscita: {spec.ReleaseYear}");
+        if (!string.IsNullOrWhiteSpace(spec.DiscontinuedYear) && spec.DiscontinuedYear != "N/D") anagraphics.Add($"Fine prod.: {spec.DiscontinuedYear}");
+        SpecAnagraphicsDetailText.Text = string.Join("  •  ", anagraphics);
+    }
+
+    private static (string label, double fillPct) BuildTimelineInfo(string? releaseYear, string? discontinuedYear)
+    {
+        var startMatch = Regex.Match(releaseYear ?? "", @"\b(19|20)\d{2}\b");
+        var endMatches = Regex.Matches(discontinuedYear ?? "", @"\b(19|20)\d{2}\b");
+        bool ongoing = (discontinuedYear ?? "").Contains("attività", StringComparison.OrdinalIgnoreCase)
+                    || (releaseYear ?? "").Contains("oggi", StringComparison.OrdinalIgnoreCase);
+
+        if (startMatch.Success)
         {
-            Text = string.IsNullOrWhiteSpace(value) ? "N/D" : value,
-            FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(220, 224, 234)),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 3, 0, 0)
-        });
-        cell.Child = sp;
-        SpecsGrid.Children.Add(cell);
+            int start = int.Parse(startMatch.Value);
+            if (ongoing)
+                return ($"{start} — Oggi", 100.0);
+
+            if (endMatches.Count > 0)
+            {
+                int end = int.Parse(endMatches[^1].Value);
+                int span = Math.Max(1, end - start);
+                double pct = Math.Clamp(span / 16.0 * 100.0, 26.0, 96.0);
+                return ($"{start} — {end} ({span} anni)", pct);
+            }
+            return ($"Dal {start}", 50.0);
+        }
+
+        string fallback = !string.IsNullOrWhiteSpace(releaseYear) ? releaseYear : "N/D";
+        return (fallback, 50.0);
+    }
+
+    private static List<string> BuildQuickHardwarePills(ConsoleSystem sys, ConsoleHardwareSpec spec)
+    {
+        var pills = new List<string>();
+
+        // 1. Generation / bit era
+        if (!string.IsNullOrWhiteSpace(spec.Generation))
+        {
+            var paren = Regex.Match(spec.Generation, @"\(([^)]+)\)");
+            if (paren.Success && paren.Groups[1].Value.Length <= 22)
+                pills.Add(paren.Groups[1].Value);
+            else if (spec.Generation.Length <= 24)
+                pills.Add(spec.Generation);
+            else
+                pills.Add(spec.Generation[..22].TrimEnd() + "…");
+        }
+
+        // 2. CPU clock speed (or Arcade JAMMA)
+        if (!string.IsNullOrWhiteSpace(spec.Cpu))
+        {
+            var freq = Regex.Match(spec.Cpu, @"\d+(?:[.,]\d+)?\s*(?:MHz|GHz|kHz)", RegexOptions.IgnoreCase);
+            if (freq.Success)
+                pills.Add($"CPU {freq.Value}");
+            else if (string.Equals(sys.Id, "arcade", StringComparison.OrdinalIgnoreCase))
+                pills.Add("Schede JAMMA");
+        }
+
+        // 3. Native display
+        string displayPill = sys.IsVectorDisplay
+            ? "Monitor Vector CRT"
+            : sys.DefaultVideoFilter switch
+            {
+                VideoFilterMode.LcdGrid => "LCD Portatile",
+                VideoFilterMode.CrtArcade => "CRT Arcade PVM",
+                VideoFilterMode.SmoothBilinear => "480p / TV CRT",
+                _ => "TV CRT"
+            };
+        pills.Add(displayPill);
+
+        // 4. Short physical media
+        string mediaLower = (spec.Media ?? "").ToLowerInvariant();
+        string mediaPill = mediaLower switch
+        {
+            var m when m.Contains("umd") => "UMD",
+            var m when m.Contains("mini-dvd") || m.Contains("optical disc") => "Mini-DVD",
+            var m when m.Contains("cd-rom") || m.Contains("cd") => "CD-ROM",
+            var m when m.Contains("hucard") => "HuCard",
+            var m when m.Contains("floppy") || m.Contains("quick disk") => "Quick Disk",
+            var m when m.Contains("pcb") || m.Contains("multi-rom") => "PCB / ROM Set",
+            var m when m.Contains("game card") || m.Contains("scheda") => "Game Card",
+            var m when m.Contains("cartucc") => "Cartucce ROM",
+            _ => ""
+        };
+        if (!string.IsNullOrWhiteSpace(mediaPill))
+            pills.Add(mediaPill);
+
+        return pills;
     }
 
     private void OpenLightbox(int index)

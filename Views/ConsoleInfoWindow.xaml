@@ -9,6 +9,34 @@
         Background="{StaticResource BgWindowBrush}"
         PreviewKeyDown="Window_PreviewKeyDown"
         PreviewMouseWheel="Window_PreviewMouseWheel">
+    <Window.Resources>
+        <Style x:Key="SpecSubTabStyle" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#9AA1B2"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="11,4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#22252F"/>
+                                <Setter Property="Foreground" Value="#E6EAF2"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#353946"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
@@ -103,11 +131,212 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Technical Specifications Card -->
+                <!-- Technical Specifications Card (Proposal C: Compact 2-View Switcher) -->
                 <Border Background="#1B1D24" BorderBrush="#2C2F3A" BorderThickness="1" CornerRadius="10" Padding="20,16" Margin="0,0,0,18">
                     <StackPanel>
-                        <TextBlock Text="Specifiche tecniche" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,12"/>
-                        <UniformGrid x:Name="SpecsGrid" Columns="2"/>
+                        <!-- Header + Segmented View Switcher -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Specifiche tecniche" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Border Grid.Column="1" Background="#13151B" BorderBrush="#2A2E3A" BorderThickness="1" CornerRadius="7" Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="SpecTabReadyBtn" Content="Pronto a giocare" GroupName="SpecViewTabs"
+                                                 IsChecked="True" Style="{StaticResource SpecSubTabStyle}" Checked="SpecViewTab_Changed"/>
+                                    <RadioButton x:Name="SpecTabHardwareBtn" Content="Dettagli Hardware" GroupName="SpecViewTabs"
+                                                 Style="{StaticResource SpecSubTabStyle}" Margin="2,0,0,0" Checked="SpecViewTab_Changed"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- VIEW 1: Ready to Play (Default, friendly & scannable) -->
+                        <StackPanel x:Name="SpecReadyPanel" Visibility="Visible">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Lifecycle Visual Timeline Tile -->
+                                <Border Grid.Column="0" Background="#15171D" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="13,11">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <TextBlock Text="Ciclo di vita" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="SpecTimelineYearsText" Text="" FontSize="11.5" FontWeight="SemiBold" Foreground="#60A5FA"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Border Background="#242834" CornerRadius="3" Height="6" Margin="0,0,0,8">
+                                            <Grid x:Name="SpecTimelineTrackGrid">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition x:Name="SpecTimelineFillCol" Width="60*"/>
+                                                    <ColumnDefinition x:Name="SpecTimelineRestCol" Width="40*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" CornerRadius="3">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                            <GradientStop Color="#3B82F6" Offset="0"/>
+                                                            <GradientStop Color="#4CC38A" Offset="1"/>
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock x:Name="SpecTimelineSubText" Text="" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Quick Hardware Identity Pills Tile -->
+                                <Border Grid.Column="2" Background="#15171D" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="13,11">
+                                    <StackPanel>
+                                        <TextBlock Text="Carta d'identità hardware" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                                        <WrapPanel x:Name="QuickHardwarePillsPanel" Orientation="Horizontal"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Emulation, Core, ROM Formats & BIOS Strip -->
+                            <Border Background="#171A21" BorderBrush="#272B36" BorderThickness="1" CornerRadius="8" Padding="13,11" Margin="0,10,0,0">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="0,0,0,9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="28" Height="28" CornerRadius="6" Background="#183329" BorderBrush="#265A45" BorderThickness="1"
+                                                Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <Path Data="M12,3 L20,7.5 L20,16.5 L12,21 L4,16.5 L4,7.5 Z M12,12 L20,7.5 M12,12 L12,21 M12,12 L4,7.5"
+                                                  Stroke="#4CC38A" StrokeThickness="1.7" Stretch="Uniform" Width="14" Height="14"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="Core Libretro attivo" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <WrapPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                                <TextBlock x:Name="SpecCoreNameText" Text="" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,0"/>
+                                                <TextBlock x:Name="SpecCoreStatusText" Text="" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock x:Name="SpecCoreDllText" Text="" FontSize="11" FontFamily="Consolas" Foreground="#757C8E" VerticalAlignment="Center"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Grid.Row="1" BorderBrush="#262A35" BorderThickness="0,1,0,0" Padding="0,9,0,0">
+                                        <WrapPanel x:Name="SpecFormatsAndBiosPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- VIEW 2: Full Hardware Details (2x2 colored icon cards + Media/Lifecycle footer) -->
+                        <StackPanel x:Name="SpecHardwarePanel" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="10"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- CPU Card -->
+                                <Border Grid.Row="0" Grid.Column="0" Background="#15171D" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="13,11">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="30" Height="30" CornerRadius="7" Background="#1A263C" BorderBrush="#29416B" BorderThickness="1"
+                                                Margin="0,1,10,0" VerticalAlignment="Top">
+                                            <Path Data="M6,6 H18 V18 H6 Z M9.5,9.5 H14.5 V14.5 H9.5 Z M9,2 V6 M15,2 V6 M9,18 V22 M15,18 V22 M2,9 H6 M2,15 H6 M18,9 H22 M18,15 H22"
+                                                  Stroke="#60A5FA" StrokeThickness="1.6" Stretch="Uniform" Width="15" Height="15"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="Processore (CPU)" FontSize="11.5" FontWeight="SemiBold" Foreground="#8CC0FF"/>
+                                            <TextBlock x:Name="SpecCpuText" Text="" FontSize="12" Foreground="#DCE0EA" TextWrapping="Wrap" LineHeight="17.5" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- GPU Card -->
+                                <Border Grid.Row="0" Grid.Column="2" Background="#15171D" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="13,11">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="30" Height="30" CornerRadius="7" Background="#251F3A" BorderBrush="#41326B" BorderThickness="1"
+                                                Margin="0,1,10,0" VerticalAlignment="Top">
+                                            <Path Data="M3,4 H21 V17 H3 Z M8,21 H16 M12,17 V21"
+                                                  Stroke="#A78BFA" StrokeThickness="1.7" Stretch="Uniform" Width="15" Height="15"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="Grafica &amp; Video (GPU)" FontSize="11.5" FontWeight="SemiBold" Foreground="#C4B5FD"/>
+                                            <TextBlock x:Name="SpecGpuText" Text="" FontSize="12" Foreground="#DCE0EA" TextWrapping="Wrap" LineHeight="17.5" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Memory Card -->
+                                <Border Grid.Row="2" Grid.Column="0" Background="#15171D" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="13,11">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="30" Height="30" CornerRadius="7" Background="#152D36" BorderBrush="#235568" BorderThickness="1"
+                                                Margin="0,1,10,0" VerticalAlignment="Top">
+                                            <Path Data="M3,7 H21 V17 H3 Z M7,17 V20 M12,17 V20 M17,17 V20 M7,4 V7 M12,4 V7 M17,4 V7"
+                                                  Stroke="#22D3EE" StrokeThickness="1.7" Stretch="Uniform" Width="15" Height="15"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="Memoria (RAM / VRAM)" FontSize="11.5" FontWeight="SemiBold" Foreground="#67E8F9"/>
+                                            <TextBlock x:Name="SpecMemoryText" Text="" FontSize="12" Foreground="#DCE0EA" TextWrapping="Wrap" LineHeight="17.5" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Audio Card -->
+                                <Border Grid.Row="2" Grid.Column="2" Background="#15171D" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="13,11">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="30" Height="30" CornerRadius="7" Background="#332615" BorderBrush="#634721" BorderThickness="1"
+                                                Margin="0,1,10,0" VerticalAlignment="Top">
+                                            <Path Data="M11,5 L6,9 L3,9 L3,15 L6,15 L11,19 Z M15.5,8.5 A5,5 0 0 1 15.5,15.5 M18.5,6 A8.5,8.5 0 0 1 18.5,18"
+                                                  Stroke="#FBBF24" StrokeThickness="1.7" Stretch="Uniform" Width="15" Height="15"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="Audio &amp; Sintesi" FontSize="11.5" FontWeight="SemiBold" Foreground="#FCD34D"/>
+                                            <TextBlock x:Name="SpecAudioText" Text="" FontSize="12" Foreground="#DCE0EA" TextWrapping="Wrap" LineHeight="17.5" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Media, Manufacturer & Lifecycle Summary Tile -->
+                            <Border Background="#15171D" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="13,11" Margin="0,10,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Supporto fisico &amp; Anagrafica" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock x:Name="SpecMediaDetailText" Text="" FontSize="12" Foreground="#DCE0EA" TextWrapping="Wrap" LineHeight="17.5" Margin="0,3,0,0"/>
+                                    <TextBlock x:Name="SpecAnagraphicsDetailText" Text="" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
