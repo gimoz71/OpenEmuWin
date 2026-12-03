@@ -77,6 +77,7 @@ public class AppSettings
 
     public List<string> RomFolders { get; set; } = new();
     public bool ScanOnStartup { get; set; } = true;
+    public bool CopyRomsToLibrary { get; set; } = true;
     public List<string> RemovedRomPaths { get; set; } = new();
     public Dictionary<string, string> SelectedCores { get; set; } = new();
 

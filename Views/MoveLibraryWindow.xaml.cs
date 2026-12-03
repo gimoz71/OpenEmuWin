@@ -60,6 +60,19 @@ public partial class MoveLibraryWindow : Window
 
         UpdateDestinationState();
 
+        int externalCount = App.Library.GetExternalGamesCount();
+        if (externalCount > 0)
+        {
+            ExternalRomsPanel.Visibility = Visibility.Visible;
+            ExternalRomsHeaderText.Text = externalCount == 1
+                ? "1 gioco punta ancora a una cartella ROM esterna"
+                : $"{externalCount} giochi puntano ancora a cartelle ROM esterne";
+        }
+        else
+        {
+            ExternalRomsPanel.Visibility = Visibility.Collapsed;
+        }
+
         string baseDir = App.Library.BaseDataDir;
         _ = Task.Run(() => StorageLocationService.MeasureDirectory(baseDir)).ContinueWith(t =>
         {
@@ -194,15 +207,25 @@ public partial class MoveLibraryWindow : Window
         }
 
         bool deleteSource = DeleteSourceCheck.IsChecked == true;
+        bool consolidateExternal = ExternalRomsPanel.Visibility == Visibility.Visible && ConsolidateExternalCheck.IsChecked == true;
+        bool destHasExistingLib = File.Exists(Path.Combine(targetDir, "library.json"));
+
         string summary = targetMode == StorageLocationMode.Portable
             ? $"Modalità Portable (path relativo: .\\{StorageLocationService.DefaultPortableRelativePath})\n{targetDir}"
             : targetDir;
+
+        string extraNotes = "";
+        if (consolidateExternal)
+            extraNotes += "\n• Le ROM collegate a cartelle esterne verranno copiate dentro Game Library nella nuova posizione.";
+        if (destHasExistingLib)
+            extraNotes += "\n• Attenzione: nella destinazione esiste già una precedente libreria (i file omonimi verranno aggiornati).";
 
         var confirm = MessageBox.Show(this,
             $"Spostare tutti i file della libreria OpenEmuWin in:\n\n{summary}\n\n" +
             (deleteSource
                 ? "I file nella vecchia posizione verranno eliminati solo dopo la verifica completa della copia."
-                : "I file originali verranno mantenuti nella vecchia posizione come backup."),
+                : "I file originali verranno mantenuti nella vecchia posizione come backup.") +
+            extraNotes,
             "Conferma spostamento libreria",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
@@ -210,10 +233,10 @@ public partial class MoveLibraryWindow : Window
         if (confirm != MessageBoxResult.Yes)
             return;
 
-        await ExecuteMoveAsync(targetMode, targetDir, deleteSource);
+        await ExecuteMoveAsync(targetMode, targetDir, deleteSource, consolidateExternal);
     }
 
-    private async Task ExecuteMoveAsync(StorageLocationMode targetMode, string targetDir, bool deleteSource)
+    private async Task ExecuteMoveAsync(StorageLocationMode targetMode, string targetDir, bool deleteSource, bool consolidateExternal)
     {
         _isMoving = true;
         _moveCts = new CancellationTokenSource();
@@ -233,7 +256,7 @@ public partial class MoveLibraryWindow : Window
 
         try
         {
-            await App.Library.RelocateLibraryAsync(targetMode, targetDir, deleteSource, progress, ct);
+            await App.Library.RelocateLibraryAsync(targetMode, targetDir, deleteSource, progress, ct, consolidateExternal);
             LibraryRelocated = true;
             MoveProgressBar.Value = 100;
             MovePhaseText.Text = "Spostamento completato!";

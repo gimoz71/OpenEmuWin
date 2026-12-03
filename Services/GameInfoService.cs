@@ -78,12 +78,43 @@ public class GameInfoService
             if (data == null || data.CacheVersion != CurrentCacheVersion)
                 return null;
 
+            foreach (var shot in data.Screenshots)
+            {
+                if (!string.IsNullOrWhiteSpace(shot.LocalPath))
+                    shot.LocalPath = ResolveMediaPath(shot.LocalPath);
+            }
+
             return CloneWithLiveUserScreenshots(data, game);
         }
         catch
         {
             return null;
         }
+    }
+
+    private string ToStoredMediaPath(string? fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return "";
+        try
+        {
+            string normFull = Path.GetFullPath(fullPath);
+            string normMedia = Path.GetFullPath(_mediaDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (normFull.StartsWith(normMedia, StringComparison.OrdinalIgnoreCase))
+                return Path.GetFileName(normFull);
+        }
+        catch { }
+        return fullPath;
+    }
+
+    private string ResolveMediaPath(string storedPath)
+    {
+        if (string.IsNullOrWhiteSpace(storedPath)) return "";
+        if (!Path.IsPathRooted(storedPath))
+            return Path.Combine(_mediaDir, Path.GetFileName(storedPath));
+        if (File.Exists(storedPath))
+            return storedPath;
+        string candidate = Path.Combine(_mediaDir, Path.GetFileName(storedPath));
+        return File.Exists(candidate) ? candidate : storedPath;
     }
 
     public async Task<GameInfoData> FetchGameInfoAsync(
@@ -303,9 +334,37 @@ public class GameInfoService
         try
         {
             Directory.CreateDirectory(_cacheDir);
+            var stored = new GameInfoData
+            {
+                CacheVersion = data.CacheVersion,
+                GameId = data.GameId,
+                ResolvedTitle = data.ResolvedTitle,
+                SystemId = data.SystemId,
+                SystemName = data.SystemName,
+                Year = data.Year,
+                ReleaseDate = data.ReleaseDate,
+                Developer = data.Developer,
+                Publisher = data.Publisher,
+                Genre = data.Genre,
+                Players = data.Players,
+                Crc32 = data.Crc32,
+                Overview = data.Overview,
+                History = data.History,
+                WikipediaUrl = data.WikipediaUrl,
+                ReferenceUrl = data.ReferenceUrl,
+                Sources = data.Sources,
+                Screenshots = data.Screenshots.Select(s => new GameInfoScreenshot
+                {
+                    Label = s.Label,
+                    LocalPath = ToStoredMediaPath(s.LocalPath),
+                    Source = s.Source,
+                    RemoteUrl = s.RemoteUrl
+                }).ToList(),
+                FetchedAtUtc = data.FetchedAtUtc
+            };
             string target = GetCacheFilePath(data.GameId);
             string tmp = target + ".tmp";
-            string json = JsonSerializer.Serialize(data, _jsonOptions);
+            string json = JsonSerializer.Serialize(stored, _jsonOptions);
             File.WriteAllText(tmp, json, Encoding.UTF8);
             File.Move(tmp, target, overwrite: true);
         }

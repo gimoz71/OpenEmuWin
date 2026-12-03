@@ -35,6 +35,8 @@ public sealed record MultiDiscGroupResult(int GroupsCreated, int DiscsMerged, IR
 
 public sealed record CacheCleanupResult(int OrphanExtractedRemoved, int BoxArtFilesRemoved, int GameInfoFilesRemoved, long BytesFreed);
 
+public sealed record ConsolidateResult(int Copied, int SkippedMissing, int Failed, long BytesCopied);
+
 public class LibraryData
 {
     public List<GameEntry> Games { get; set; } = new();
@@ -157,12 +159,66 @@ public class LibraryService
         return path;
     }
 
+    public bool IsPathInsideLibrary(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            string full = StorageLocationService.NormalizeDirPath(path);
+            string baseNorm = StorageLocationService.NormalizeDirPath(BaseDataDir);
+            if (string.Equals(full, baseNorm, StringComparison.OrdinalIgnoreCase))
+                return true;
+            string prefix = baseNorm.EndsWith(Path.DirectorySeparatorChar) ? baseNorm : baseNorm + Path.DirectorySeparatorChar;
+            return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    public bool IsPathInsideRomsDir(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            string full = StorageLocationService.NormalizeDirPath(path);
+            string romsNorm = StorageLocationService.NormalizeDirPath(RomsDir);
+            if (string.Equals(full, romsNorm, StringComparison.OrdinalIgnoreCase))
+                return true;
+            string prefix = romsNorm.EndsWith(Path.DirectorySeparatorChar) ? romsNorm : romsNorm + Path.DirectorySeparatorChar;
+            return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    public int GetExternalGamesCount() => Games.Count(g => !IsPathInsideLibrary(g.RomPath));
+
+    public int CountGamesUnderFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath)) return 0;
+        string prefix = StorageLocationService.NormalizeDirPath(folderPath) + Path.DirectorySeparatorChar;
+        return Games.Count(g => !string.IsNullOrWhiteSpace(g.RomPath) &&
+                                NormalizePathKey(g.RomPath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public int RemoveGamesUnderFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath)) return 0;
+        string prefix = StorageLocationService.NormalizeDirPath(folderPath) + Path.DirectorySeparatorChar;
+        var toDrop = Games.Where(g => !string.IsNullOrWhiteSpace(g.RomPath) &&
+                                      NormalizePathKey(g.RomPath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (toDrop.Count == 0) return 0;
+        foreach (var g in toDrop)
+            Games.Remove(g);
+        Save();
+        return toDrop.Count;
+    }
+
     public async Task RelocateLibraryAsync(
         StorageLocationMode targetMode,
         string targetDir,
         bool deleteOldFiles,
         IProgress<MoveLibraryProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool consolidateExternalRoms = false)
     {
         Save();
         string oldBaseDir = BaseDataDir;
@@ -197,7 +253,11 @@ public class LibraryService
             {
                 sc.ImagePath = RewritePathPrefix(sc.ImagePath, oldBaseDir, targetDir);
             }
-            Settings.RomFolders = Settings.RomFolders.Select(f => RewritePathPrefix(f, oldBaseDir, targetDir)).ToList();
+            Settings.RomFolders = Settings.RomFolders
+                .Select(f => RewritePathPrefix(f, oldBaseDir, targetDir))
+                .Where(f => !IsSameDir(f, RomsDir))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             Settings.RemovedRomPaths = Settings.RemovedRomPaths.Select(r => RewritePathPrefix(r, oldBaseDir, targetDir)).ToList();
             App.Cores?.RelocateTo(BaseDataDir);
         }
@@ -208,7 +268,260 @@ public class LibraryService
         else
             ApplyInMemory();
 
+        if (consolidateExternalRoms)
+            await ConsolidateExternalRomsAsync(progress, ct);
+
         Save();
+    }
+
+    private static bool IsSameDir(string? a, string? b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+        try
+        {
+            return string.Equals(
+                StorageLocationService.NormalizeDirPath(a),
+                StorageLocationService.NormalizeDirPath(b),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    public async Task<ConsolidateResult> ConsolidateExternalRomsAsync(
+        IProgress<MoveLibraryProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        var disp = Application.Current?.Dispatcher;
+        List<GameEntry> externalGames = (disp != null && !disp.CheckAccess()
+            ? disp.Invoke(() => Games.Where(g => !IsPathInsideLibrary(g.RomPath)).ToList())
+            : Games.Where(g => !IsPathInsideLibrary(g.RomPath)).ToList());
+
+        if (externalGames.Count == 0)
+            return new ConsolidateResult(0, 0, 0, 0);
+
+        int copied = 0, skippedMissing = 0, failed = 0;
+        long totalBytesCopied = 0;
+
+        await Task.Run(() =>
+        {
+            for (int i = 0; i < externalGames.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var game = externalGames[i];
+                progress?.Report(new MoveLibraryProgress(
+                    "Consolidamento ROM nella libreria...",
+                    i,
+                    externalGames.Count,
+                    totalBytesCopied,
+                    totalBytesCopied,
+                    game.Title));
+
+                if (string.IsNullOrWhiteSpace(game.RomPath) || !File.Exists(game.RomPath))
+                {
+                    skippedMissing++;
+                    continue;
+                }
+
+                var sys = ConsoleSystem.GetById(game.SystemId);
+                if (sys == null)
+                {
+                    failed++;
+                    continue;
+                }
+
+                try
+                {
+                    string newPath = CopyRomIntoManagedLibrary(game.RomPath, sys, out long bytes);
+                    totalBytesCopied += bytes;
+                    void UpdateGame()
+                    {
+                        game.RomPath = newPath;
+                        if (!string.IsNullOrEmpty(game.SourceArchive) && !IsPathInsideLibrary(game.SourceArchive))
+                            game.SourceArchive = null;
+                    }
+                    if (disp != null && !disp.CheckAccess()) disp.Invoke(UpdateGame);
+                    else UpdateGame();
+                    copied++;
+                }
+                catch
+                {
+                    failed++;
+                }
+            }
+
+            progress?.Report(new MoveLibraryProgress(
+                "Consolidamento completato",
+                externalGames.Count,
+                externalGames.Count,
+                totalBytesCopied,
+                totalBytesCopied,
+                ""));
+        }, ct);
+
+        if (copied > 0)
+            Save();
+
+        return new ConsolidateResult(copied, skippedMissing, failed, totalBytesCopied);
+    }
+
+    private string CopyRomIntoManagedLibrary(string sourceRomPath, ConsoleSystem sys, out long bytesCopied)
+    {
+        bytesCopied = 0;
+        if (IsPathInsideRomsDir(sourceRomPath))
+            return sourceRomPath;
+
+        string sysDir = Path.Combine(RomsDir, SanitizeFileName(sys.Name));
+        Directory.CreateDirectory(sysDir);
+
+        string ext = Path.GetExtension(sourceRomPath).ToLowerInvariant();
+        string fileName = Path.GetFileName(sourceRomPath);
+        string srcDir = Path.GetDirectoryName(sourceRomPath) ?? "";
+
+        // Multi-file disc formats (.m3u, .cue, .ccd): copy into a dedicated game subfolder preserving relative sheet references
+        if (ext == ".m3u")
+        {
+            string gameFolder = Path.Combine(sysDir, SanitizeFileName(Path.GetFileNameWithoutExtension(sourceRomPath)));
+            Directory.CreateDirectory(gameFolder);
+            var copiedLines = new List<string>();
+            foreach (var rawLine in File.ReadAllLines(sourceRomPath))
+            {
+                string trimmed = rawLine.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
+                {
+                    copiedLines.Add(rawLine);
+                    continue;
+                }
+                string discSrc = Path.GetFullPath(Path.IsPathRooted(trimmed) ? trimmed : Path.Combine(srcDir, trimmed));
+                if (File.Exists(discSrc))
+                {
+                    string copiedDisc = CopySingleOrDiscSheetToDir(discSrc, gameFolder, ref bytesCopied);
+                    copiedLines.Add(Path.GetFileName(copiedDisc));
+                }
+                else
+                {
+                    copiedLines.Add(trimmed);
+                }
+            }
+            string destM3u = Path.Combine(gameFolder, fileName);
+            File.WriteAllLines(destM3u, copiedLines);
+            return destM3u;
+        }
+
+        if (ext is ".cue" or ".ccd")
+        {
+            string gameFolder = Path.Combine(sysDir, SanitizeFileName(Path.GetFileNameWithoutExtension(sourceRomPath)));
+            Directory.CreateDirectory(gameFolder);
+            return CopySingleOrDiscSheetToDir(sourceRomPath, gameFolder, ref bytesCopied);
+        }
+
+        // Single-file ROM (or arcade .zip/.7z): copy directly into Game Library\<ConsoleName>\
+        string destPath = GetNonCollidingDestPath(sysDir, fileName, sourceRomPath);
+        if (!File.Exists(destPath))
+        {
+            File.Copy(sourceRomPath, destPath, overwrite: false);
+            try { bytesCopied += new FileInfo(destPath).Length; } catch { }
+        }
+        return destPath;
+    }
+
+    private static readonly Regex CueFileDirectiveRegex = new(
+        @"^\s*FILE\s+(?:""([^""]+)""|(\S+))\s+",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static string CopySingleOrDiscSheetToDir(string sheetPath, string destDir, ref long bytesCopied)
+    {
+        string ext = Path.GetExtension(sheetPath).ToLowerInvariant();
+        string srcDir = Path.GetDirectoryName(sheetPath) ?? "";
+        string fileName = Path.GetFileName(sheetPath);
+        string destSheet = Path.Combine(destDir, fileName);
+
+        if (ext == ".cue")
+        {
+            var outLines = new List<string>();
+            foreach (var line in File.ReadAllLines(sheetPath))
+            {
+                var m = CueFileDirectiveRegex.Match(line);
+                if (m.Success)
+                {
+                    string trackRef = !string.IsNullOrEmpty(m.Groups[1].Value) ? m.Groups[1].Value : m.Groups[2].Value;
+                    string trackSrc = Path.GetFullPath(Path.IsPathRooted(trackRef) ? trackRef : Path.Combine(srcDir, trackRef));
+                    if (File.Exists(trackSrc))
+                    {
+                        string trackName = Path.GetFileName(trackSrc);
+                        string trackDst = Path.Combine(destDir, trackName);
+                        if (!File.Exists(trackDst))
+                        {
+                            File.Copy(trackSrc, trackDst, overwrite: false);
+                            try { bytesCopied += new FileInfo(trackDst).Length; } catch { }
+                        }
+                        if (!string.Equals(trackRef, trackName, StringComparison.Ordinal))
+                        {
+                            outLines.Add(line.Replace(trackRef, trackName));
+                            continue;
+                        }
+                    }
+                }
+                outLines.Add(line);
+            }
+            File.WriteAllLines(destSheet, outLines);
+            try { bytesCopied += new FileInfo(destSheet).Length; } catch { }
+            return destSheet;
+        }
+
+        if (ext == ".ccd")
+        {
+            string stem = Path.GetFileNameWithoutExtension(sheetPath);
+            foreach (var compExt in new[] { ".ccd", ".img", ".sub" })
+            {
+                string compSrc = Path.Combine(srcDir, stem + compExt);
+                if (File.Exists(compSrc))
+                {
+                    string compDst = Path.Combine(destDir, stem + compExt);
+                    if (!File.Exists(compDst))
+                    {
+                        File.Copy(compSrc, compDst, overwrite: false);
+                        try { bytesCopied += new FileInfo(compDst).Length; } catch { }
+                    }
+                }
+            }
+            return destSheet;
+        }
+
+        if (!File.Exists(destSheet))
+        {
+            File.Copy(sheetPath, destSheet, overwrite: false);
+            try { bytesCopied += new FileInfo(destSheet).Length; } catch { }
+        }
+        return destSheet;
+    }
+
+    private static string GetNonCollidingDestPath(string destDir, string fileName, string sourcePath)
+    {
+        string candidate = Path.Combine(destDir, fileName);
+        if (!File.Exists(candidate))
+            return candidate;
+
+        try
+        {
+            var srcInfo = new FileInfo(sourcePath);
+            var dstInfo = new FileInfo(candidate);
+            if (srcInfo.Length == dstInfo.Length &&
+                string.Equals(ComputeQuickCrc32(sourcePath), ComputeQuickCrc32(candidate), StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate; // Identical ROM already present in managed library
+            }
+        }
+        catch { }
+
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        string ext = Path.GetExtension(fileName);
+        for (int n = 2; n < 1000; n++)
+        {
+            string next = Path.Combine(destDir, $"{stem}_{n}{ext}");
+            if (!File.Exists(next))
+                return next;
+        }
+        return Path.Combine(destDir, $"{stem}_{Guid.NewGuid():N}{ext}");
     }
 
     public void Load()
@@ -220,7 +533,11 @@ public class LibraryService
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile));
                 if (loaded != null)
                 {
-                    loaded.RomFolders = loaded.RomFolders.Select(ResolveStoredPath).ToList();
+                    loaded.RomFolders = loaded.RomFolders
+                        .Select(ResolveStoredPath)
+                        .Where(f => !string.IsNullOrWhiteSpace(f) && !IsSameDir(f, RomsDir))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
                     loaded.RemovedRomPaths = loaded.RemovedRomPaths.Select(ResolveStoredPath).ToList();
                     Settings = loaded;
                 }
@@ -840,8 +1157,40 @@ public class LibraryService
                         toAdd.Add((rawPath, system, null));
                 }
 
-                foreach (var (finalRomPath, sys, archive) in toAdd)
+                foreach (var (candidateRomPath, sys, archive) in toAdd)
                 {
+                    if (knownPaths.Contains(candidateRomPath)) continue;
+                    if (respectRemoved && removed.Contains(candidateRomPath)) continue;
+
+                    string crc = ComputeQuickCrc32(candidateRomPath);
+                    string candidateName = Path.GetFileName(candidateRomPath);
+
+                    // Prevent duplicate copies when re-scanning external folders with CopyRomsToLibrary enabled
+                    if (Settings.CopyRomsToLibrary && !IsPathInsideRomsDir(candidateRomPath))
+                    {
+                        bool alreadyManaged = Games.Any(g =>
+                            string.Equals(g.SystemId, sys.Id, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(Path.GetFileName(g.RomPath), candidateName, StringComparison.OrdinalIgnoreCase) &&
+                            (string.IsNullOrEmpty(crc) || string.Equals(g.Crc32, crc, StringComparison.OrdinalIgnoreCase)));
+                        if (alreadyManaged)
+                            continue;
+                    }
+
+                    string finalRomPath = candidateRomPath;
+                    string? finalArchive = archive;
+                    if (Settings.CopyRomsToLibrary && !IsPathInsideRomsDir(candidateRomPath))
+                    {
+                        try
+                        {
+                            finalRomPath = CopyRomIntoManagedLibrary(candidateRomPath, sys, out _);
+                            finalArchive = null;
+                        }
+                        catch
+                        {
+                            finalRomPath = candidateRomPath;
+                        }
+                    }
+
                     if (knownPaths.Contains(finalRomPath)) continue;
                     if (respectRemoved && removed.Contains(finalRomPath)) continue;
                     knownPaths.Add(finalRomPath);
@@ -850,19 +1199,21 @@ public class LibraryService
                     {
                         SystemId = sys.Id,
                         RomPath = finalRomPath,
-                        SourceArchive = archive,
+                        SourceArchive = finalArchive,
                         Title = CleanRomTitle(Path.GetFileNameWithoutExtension(finalRomPath)),
-                        Crc32 = ComputeQuickCrc32(finalRomPath),
+                        Crc32 = crc,
                         DateAdded = DateTime.Now
                     };
 
                     if (!Settings.EnabledSystems.Contains(sys.Id))
                         Settings.EnabledSystems.Add(sys.Id);
 
-                    Application.Current.Dispatcher.Invoke(() => Games.Add(entry));
+                    var disp = Application.Current?.Dispatcher;
+                    if (disp != null && !disp.CheckAccess()) disp.Invoke(() => Games.Add(entry));
+                    else Games.Add(entry);
                     imported.Add(entry);
 
-                    if (Settings.AutoFetchBoxArt)
+                    if (Settings.AutoFetchBoxArt && Application.Current != null)
                         _ = FetchArtLaterAsync(entry);
                 }
             }

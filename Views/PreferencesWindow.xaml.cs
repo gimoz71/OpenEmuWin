@@ -86,11 +86,30 @@ public partial class PreferencesWindow : Window
             SystemsToggleGrid.Children.Add(cb);
         }
 
+        CopyRomsToLibraryCheck.IsChecked = App.Library.Settings.CopyRomsToLibrary;
         AutoBoxArtCheck.IsChecked = App.Library.Settings.AutoFetchBoxArt;
         ScanOnStartupCheck.IsChecked = App.Library.Settings.ScanOnStartup;
         UpdateToggleAllSystemsButton();
         RefreshRomFoldersList();
         RefreshLibraryLocationText();
+        RefreshConsolidateRow();
+    }
+
+    private void RefreshConsolidateRow()
+    {
+        if (ConsolidateRomsDescText == null || ConsolidateRomsBtn == null) return;
+        int externalCount = App.Library.GetExternalGamesCount();
+        if (externalCount == 0)
+        {
+            ConsolidateRomsDescText.Text = "Tutte le ROM in libreria sono già consolidate dentro Game Library (100% portabile).";
+            ConsolidateRomsBtn.IsEnabled = false;
+        }
+        else
+        {
+            string label = externalCount == 1 ? "1 gioco punta" : $"{externalCount} giochi puntano";
+            ConsolidateRomsDescText.Text = $"{label} a cartelle esterne: copiali dentro Game Library nella posizione attiva.";
+            ConsolidateRomsBtn.IsEnabled = true;
+        }
     }
 
     private void RefreshLibraryLocationText()
@@ -122,12 +141,22 @@ public partial class PreferencesWindow : Window
 
     private void AddRomFolder_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Seleziona la cartella con le ROM" };
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Seleziona una cartella ROM esterna" };
         if (dlg.ShowDialog(this) == true && !string.IsNullOrEmpty(dlg.FolderName))
         {
-            if (!App.Library.Settings.RomFolders.Contains(dlg.FolderName, StringComparer.OrdinalIgnoreCase))
+            string selectedNorm = Services.StorageLocationService.NormalizeDirPath(dlg.FolderName);
+            string romsNorm = Services.StorageLocationService.NormalizeDirPath(App.Library.RomsDir);
+            if (string.Equals(selectedNorm, romsNorm, StringComparison.OrdinalIgnoreCase))
             {
-                App.Library.Settings.RomFolders.Add(dlg.FolderName);
+                MessageBox.Show(this,
+                    "La cartella interna Game Library è già gestita e scansionata automaticamente da OpenEmuWin: non è necessario aggiungerla qui.",
+                    "Cartella già gestita", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (!App.Library.Settings.RomFolders.Contains(selectedNorm, StringComparer.OrdinalIgnoreCase))
+            {
+                App.Library.Settings.RomFolders.Add(selectedNorm);
                 App.Library.Save();
                 RefreshRomFoldersList();
                 ScanNow_Click(sender, e);
@@ -139,9 +168,23 @@ public partial class PreferencesWindow : Window
     {
         if (RomFoldersList.SelectedItem is string f)
         {
+            int linkedGames = App.Library.CountGamesUnderFolder(f);
             App.Library.Settings.RomFolders.Remove(f);
             App.Library.Save();
             RefreshRomFoldersList();
+
+            if (linkedGames > 0)
+            {
+                string msg = linkedGames == 1
+                    ? "C'è 1 gioco nella libreria ancora collegato a questa cartella esterna.\n\nVuoi rimuoverlo dalla libreria? (Il file ROM su disco non verrà eliminato.)"
+                    : $"Ci sono {linkedGames} giochi nella libreria ancora collegati a questa cartella esterna.\n\nVuoi rimuoverli dalla libreria? (I file ROM su disco non verranno eliminati.)";
+                if (MessageBox.Show(this, msg, "Rimuovi cartella ROM", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                {
+                    App.Library.RemoveGamesUnderFolder(f);
+                    SettingsUpdated?.Invoke();
+                }
+            }
+            RefreshConsolidateRow();
         }
     }
 
@@ -156,7 +199,60 @@ public partial class PreferencesWindow : Window
         finally
         {
             IsEnabled = true;
+            RefreshConsolidateRow();
             SettingsUpdated?.Invoke();
+        }
+    }
+
+    private async void ConsolidateRoms_Click(object sender, RoutedEventArgs e)
+    {
+        int externalCount = App.Library.GetExternalGamesCount();
+        if (externalCount == 0)
+        {
+            RefreshConsolidateRow();
+            return;
+        }
+
+        string modeLabel = App.Library.Location.Mode switch
+        {
+            Services.StorageLocationMode.Portable => "Portable",
+            Services.StorageLocationMode.Custom => "Personalizzata",
+            _ => "AppData"
+        };
+
+        var confirm = MessageBox.Show(this,
+            $"Copiare {(externalCount == 1 ? "1 gioco esterno" : $"{externalCount} giochi esterni")} dentro la libreria attiva ({modeLabel})?\n\n" +
+            $"Destinazione: {App.Library.RomsDir}\n\nI file originali nelle cartelle esterne non verranno eliminati.",
+            "Consolida ROM nella libreria",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        ConsolidateRomsBtn.IsEnabled = false;
+        LibraryActionStatusText.Visibility = Visibility.Visible;
+        LibraryActionStatusText.Text = "Consolidamento ROM nella libreria in corso...";
+        try
+        {
+            var progress = new Progress<Services.MoveLibraryProgress>(p =>
+            {
+                LibraryActionStatusText.Text = $"{p.Phase} ({p.FilesDone}/{p.TotalFiles}) {p.CurrentFile}";
+            });
+            var res = await App.Library.ConsolidateExternalRomsAsync(progress);
+            double mb = res.BytesCopied / (1024.0 * 1024.0);
+            var parts = new List<string> { $"{res.Copied} copiati ({mb:0.0} MB)" };
+            if (res.SkippedMissing > 0) parts.Add($"{res.SkippedMissing} non trovati su disco");
+            if (res.Failed > 0) parts.Add($"{res.Failed} errori");
+            LibraryActionStatusText.Text = $"Consolidamento completato: {string.Join(" • ", parts)}.";
+            SettingsUpdated?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            LibraryActionStatusText.Text = $"Errore consolidamento: {ex.Message}";
+        }
+        finally
+        {
+            RefreshConsolidateRow();
         }
     }
 
@@ -356,6 +452,7 @@ public partial class PreferencesWindow : Window
     private void LibraryOption_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
+        App.Library.Settings.CopyRomsToLibrary = CopyRomsToLibraryCheck.IsChecked == true;
         App.Library.Settings.AutoFetchBoxArt = AutoBoxArtCheck.IsChecked == true;
         App.Library.Settings.ScanOnStartup = ScanOnStartupCheck.IsChecked == true;
         App.Library.Save();
@@ -1030,6 +1127,7 @@ public partial class PreferencesWindow : Window
         {
             RefreshLibraryLocationText();
             RefreshRomFoldersList();
+            RefreshConsolidateRow();
             PopulateCoresTab();
             RefreshArcadeCoreCard();
             SettingsUpdated?.Invoke();

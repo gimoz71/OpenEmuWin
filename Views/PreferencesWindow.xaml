@@ -110,9 +110,9 @@
 
                     <!-- 2. Folder Management & Import Options -->
                     <StackPanel Margin="0,18,0,8">
-                        <TextBlock Text="Cartelle ROM &amp; Importazione" FontSize="14" FontWeight="SemiBold"/>
-                        <TextBlock Text="Le cartelle elencate vengono scansionate automaticamente con tutte le sottocartelle."
-                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                        <TextBlock Text="Cartelle ROM esterne &amp; Importazione" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="La cartella interna Game Library viene sempre scansionata automaticamente. Qui puoi aggiungere cartelle esterne aggiuntive."
+                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,12">
@@ -127,6 +127,9 @@
 
                             <Rectangle Height="1" Fill="#262932" Margin="0,0,0,10"/>
 
+                            <CheckBox x:Name="CopyRomsToLibraryCheck" Content="Copia le ROM importate nella libreria (Game Library) per mantenerle portabili"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,7"
+                                      Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
                             <CheckBox x:Name="ScanOnStartupCheck" Content="Scansiona le cartelle ROM all'avvio"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,7"
                                       Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
@@ -145,6 +148,24 @@
 
                     <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="14,6">
                         <StackPanel>
+                            <!-- Row 0: Consolidate External ROMs -->
+                            <Grid Margin="0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Consolidamento ROM nella libreria" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="ConsolidateRomsDescText" Text="Copia eventuali ROM collegate a cartelle esterne dentro Game Library (nella posizione attiva)."
+                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="ConsolidateRomsBtn" Grid.Column="1" Content="Consolida ora"
+                                        Style="{StaticResource SubtleButtonStyle}" Height="27" MinWidth="136" Padding="12,0"
+                                        VerticalAlignment="Center" Click="ConsolidateRoms_Click"/>
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="#242730"/>
+
                             <!-- Row 1: Missing Artwork -->
                             <Grid Margin="0,7">
                                 <Grid.ColumnDefinitions>

@@ -87,8 +87,11 @@ public class ConsoleInfoService
             if (data == null || data.CacheVersion != CurrentCacheVersion)
                 return null;
 
-            if (!string.IsNullOrWhiteSpace(data.PhotoLocalPath) && !File.Exists(data.PhotoLocalPath))
-                data.PhotoLocalPath = null;
+            if (!string.IsNullOrWhiteSpace(data.PhotoLocalPath))
+            {
+                string resolved = ResolveMediaPath(data.PhotoLocalPath);
+                data.PhotoLocalPath = File.Exists(resolved) ? resolved : null;
+            }
 
             return data;
         }
@@ -96,6 +99,32 @@ public class ConsoleInfoService
         {
             return null;
         }
+    }
+
+    private string ToStoredMediaPath(string? fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return "";
+        try
+        {
+            string normFull = Path.GetFullPath(fullPath);
+            string normMedia = Path.GetFullPath(_mediaDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (normFull.StartsWith(normMedia, StringComparison.OrdinalIgnoreCase))
+                return Path.GetFileName(normFull);
+        }
+        catch { }
+        return fullPath;
+    }
+
+    private string ResolveMediaPath(string storedPath)
+    {
+        if (string.IsNullOrWhiteSpace(storedPath)) return "";
+        if (!Path.IsPathRooted(storedPath))
+            return Path.Combine(_mediaDir, Path.GetFileName(storedPath));
+        if (File.Exists(storedPath))
+            return storedPath;
+        // Transparent migration for legacy absolute paths when moved to another folder/PC
+        string candidate = Path.Combine(_mediaDir, Path.GetFileName(storedPath));
+        return File.Exists(candidate) ? candidate : storedPath;
     }
 
     public async Task<ConsoleInfoData> FetchConsoleInfoAsync(
@@ -170,7 +199,18 @@ public class ConsoleInfoService
         try
         {
             Directory.CreateDirectory(_cacheDir);
-            File.WriteAllText(GetCacheFilePath(sys.Id), JsonSerializer.Serialize(data, _jsonOptions));
+            var stored = new ConsoleInfoData
+            {
+                CacheVersion = data.CacheVersion,
+                SystemId = data.SystemId,
+                FetchedAtUtc = data.FetchedAtUtc,
+                Overview = data.Overview,
+                History = data.History,
+                WikipediaUrl = data.WikipediaUrl,
+                PhotoLocalPath = string.IsNullOrWhiteSpace(data.PhotoLocalPath) ? null : ToStoredMediaPath(data.PhotoLocalPath),
+                Sources = data.Sources
+            };
+            File.WriteAllText(GetCacheFilePath(sys.Id), JsonSerializer.Serialize(stored, _jsonOptions));
         }
         catch { }
 
