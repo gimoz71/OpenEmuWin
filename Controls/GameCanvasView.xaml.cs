@@ -224,11 +224,21 @@ public partial class GameCanvasView : UserControl
         string savesDir = App.Library.BatterySavesDir;
         double volume = App.Library.Settings.Volume;
         var filter = _currentFilter;
-        var options = coreOptions ?? system.CoreOptions;
+        var options = new Dictionary<string, string>(coreOptions ?? system.CoreOptions, StringComparer.OrdinalIgnoreCase);
 
         bool isArcade = system.Id == "arcade";
         bool isPsx = system.Id == "psx";
-        bool isFbneo = Path.GetFileName(coreDllPath).Contains("fbneo", StringComparison.OrdinalIgnoreCase);
+        string coreFileName = Path.GetFileName(coreDllPath);
+        bool isFbneo = coreFileName.Contains("fbneo", StringComparison.OrdinalIgnoreCase);
+        bool isMameCurrent = string.Equals(coreFileName, "mame_libretro.dll", StringComparison.OrdinalIgnoreCase);
+
+        // Render vector arcade games in crisp high-res on MAME (Current) instead of default blurry 640x480
+        // (kept off for raster 240p arcade games so native scanline shaders stay razor sharp)
+        if (isArcade && isMameCurrent && _detectedArcadeVectorKind != ArcadeVectorKind.None)
+        {
+            options["mame_alternate_renderer"] = "enabled";
+            options["mame_altres"] = "1280x960";
+        }
         _host.EnableArcadeKeyboardNavigation = isArcade && !isFbneo;
         ArcadeMenuBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
         ArcadeMenuLabel.Text = isFbneo ? "Service" : "MAME";

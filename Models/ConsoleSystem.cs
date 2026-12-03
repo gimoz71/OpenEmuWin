@@ -660,7 +660,9 @@ public class ConsoleSystem
                         ["mame_auto_save"] = "disabled",
                         ["mame_throttle"] = "disabled",
                         ["mame_mouse_enable"] = "enabled",
-                        ["mame_lightgun_mode"] = "none"
+                        ["mame_lightgun_mode"] = "none",
+                        ["mame_joystick_deadzone"] = "0.0",
+                        ["mame_joystick_saturation"] = "1.0"
                     }
                 },
                 new()
