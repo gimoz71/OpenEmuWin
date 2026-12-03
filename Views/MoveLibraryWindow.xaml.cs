@@ -126,7 +126,7 @@ public partial class MoveLibraryWindow : Window
         bool sameLoc = !string.IsNullOrEmpty(targetDir) && string.Equals(targetDir, currentDir, StringComparison.OrdinalIgnoreCase);
         bool canConsolidateInPlace = sameLoc && ExternalRomsPanel.Visibility == Visibility.Visible && ConsolidateExternalCheck.IsChecked == true;
 
-        DeleteSourceCheck.IsEnabled = !_isMoving && !sameLoc;
+        DeleteSourceCheck.IsEnabled = !_isMoving && (!sameLoc || canConsolidateInPlace);
 
         if (canConsolidateInPlace)
         {
@@ -207,6 +207,7 @@ public partial class MoveLibraryWindow : Window
         }
 
         string currentDir = StorageLocationService.NormalizeDirPath(App.Library.BaseDataDir);
+        bool deleteSource = DeleteSourceCheck.IsChecked == true;
         bool consolidateExternal = ExternalRomsPanel.Visibility == Visibility.Visible && ConsolidateExternalCheck.IsChecked == true;
 
         if (string.Equals(targetDir, currentDir, StringComparison.OrdinalIgnoreCase))
@@ -214,14 +215,18 @@ public partial class MoveLibraryWindow : Window
             if (consolidateExternal)
             {
                 int extCount = App.Library.GetExternalGamesCount();
+                string verb = deleteSource ? "Spostare" : "Copiare";
+                string afterNote = deleteSource
+                    ? "I file originali nelle cartelle esterne verranno eliminati solo dopo la verifica completa della copia."
+                    : "I file originali nelle cartelle esterne verranno mantenuti come backup.";
                 var consConfirm = MessageBox.Show(this,
-                    $"Copiare {(extCount == 1 ? "1 gioco esterno" : $"{extCount} giochi esterni")} dentro la libreria attuale?\n\n" +
-                    $"Destinazione: {App.Library.RomsDir}\n\nI file originali nelle cartelle esterne non verranno eliminati.",
+                    $"{verb} {(extCount == 1 ? "1 gioco esterno" : $"{extCount} giochi esterni")} dentro la libreria attuale?\n\n" +
+                    $"Destinazione: {App.Library.RomsDir}\n\n{afterNote}",
                     "Consolida ROM nella libreria",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
                 if (consConfirm == MessageBoxResult.Yes)
-                    await ExecuteConsolidateOnlyAsync();
+                    await ExecuteConsolidateOnlyAsync(deleteSource);
                 return;
             }
 
@@ -239,7 +244,6 @@ public partial class MoveLibraryWindow : Window
             return;
         }
 
-        bool deleteSource = DeleteSourceCheck.IsChecked == true;
         bool destHasExistingLib = File.Exists(Path.Combine(targetDir, "library.json"));
 
         string summary = targetMode == StorageLocationMode.Portable
@@ -248,7 +252,9 @@ public partial class MoveLibraryWindow : Window
 
         string extraNotes = "";
         if (consolidateExternal)
-            extraNotes += "\n• Le ROM collegate a cartelle esterne verranno copiate dentro Game Library nella nuova posizione.";
+            extraNotes += deleteSource
+                ? "\n• Le ROM esterne verranno spostate dentro Game Library (eliminate dalla vecchia posizione dopo la verifica)."
+                : "\n• Le ROM esterne verranno copiate dentro Game Library mantenendo gli originali.";
         if (destHasExistingLib)
             extraNotes += "\n• Attenzione: nella destinazione esiste già una precedente libreria (i file omonimi verranno aggiornati).";
 
@@ -268,7 +274,7 @@ public partial class MoveLibraryWindow : Window
         await ExecuteMoveAsync(targetMode, targetDir, deleteSource, consolidateExternal);
     }
 
-    private async Task ExecuteConsolidateOnlyAsync()
+    private async Task ExecuteConsolidateOnlyAsync(bool deleteSource)
     {
         _isMoving = true;
         _moveCts = new CancellationTokenSource();
@@ -286,14 +292,15 @@ public partial class MoveLibraryWindow : Window
 
         try
         {
-            var res = await App.Library.ConsolidateExternalRomsAsync(progress, ct);
+            var res = await App.Library.ConsolidateExternalRomsAsync(progress, ct, deleteSourceAfterVerify: deleteSource);
             LibraryRelocated = true;
             MoveProgressBar.Value = 100;
             MovePhaseText.Text = "Consolidamento completato!";
             MoveStatsText.Text = "100%";
 
             string msg = $"Consolidamento completato in:\n{App.Library.RomsDir}\n\n" +
-                         $"• Giochi copiati: {res.Copied} ({FormatBytes(res.BytesCopied)})" +
+                         $"• Giochi consolidati: {res.Copied} ({FormatBytes(res.BytesCopied)})" +
+                         (deleteSource ? $"\n• File originali rimossi dopo verifica: {res.SourceFilesDeleted}" : "\n• File originali mantenuti come backup") +
                          (res.SkippedMissing > 0 ? $"\n• File non trovati su disco: {res.SkippedMissing}" : "") +
                          (res.Failed > 0 ? $"\n• Errori: {res.Failed}" : "");
 

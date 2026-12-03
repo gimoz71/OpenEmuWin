@@ -35,7 +35,7 @@ public sealed record MultiDiscGroupResult(int GroupsCreated, int DiscsMerged, IR
 
 public sealed record CacheCleanupResult(int OrphanExtractedRemoved, int BoxArtFilesRemoved, int GameInfoFilesRemoved, long BytesFreed);
 
-public sealed record ConsolidateResult(int Copied, int SkippedMissing, int Failed, long BytesCopied);
+public sealed record ConsolidateResult(int Copied, int SkippedMissing, int Failed, long BytesCopied, int SourceFilesDeleted = 0);
 
 public class LibraryData
 {
@@ -269,7 +269,7 @@ public class LibraryService
             ApplyInMemory();
 
         if (consolidateExternalRoms)
-            await ConsolidateExternalRomsAsync(progress, ct);
+            await ConsolidateExternalRomsAsync(progress, ct, deleteSourceAfterVerify: deleteOldFiles);
 
         Save();
     }
@@ -289,7 +289,8 @@ public class LibraryService
 
     public async Task<ConsolidateResult> ConsolidateExternalRomsAsync(
         IProgress<MoveLibraryProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool deleteSourceAfterVerify = false)
     {
         var disp = Application.Current?.Dispatcher;
         List<GameEntry> externalGames = (disp != null && !disp.CheckAccess()
@@ -297,19 +298,21 @@ public class LibraryService
             : Games.Where(g => !IsPathInsideLibrary(g.RomPath)).ToList());
 
         if (externalGames.Count == 0)
-            return new ConsolidateResult(0, 0, 0, 0);
+            return new ConsolidateResult(0, 0, 0, 0, 0);
 
-        int copied = 0, skippedMissing = 0, failed = 0;
+        int copied = 0, skippedMissing = 0, failed = 0, deletedCount = 0;
         long totalBytesCopied = 0;
+        var verifiedSourcePairs = new List<(string srcFile, string dstFile, long expectedLen)>();
 
         await Task.Run(() =>
         {
+            // Phase 1: Copy all external ROMs (and companion disc files) and verify every copied file
             for (int i = 0; i < externalGames.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 var game = externalGames[i];
                 progress?.Report(new MoveLibraryProgress(
-                    "Consolidamento ROM nella libreria...",
+                    deleteSourceAfterVerify ? "Spostamento ROM nella libreria..." : "Copia ROM nella libreria...",
                     i,
                     externalGames.Count,
                     totalBytesCopied,
@@ -331,8 +334,29 @@ public class LibraryService
 
                 try
                 {
-                    string newPath = CopyRomIntoManagedLibrary(game.RomPath, sys, out long bytes);
+                    var gamePairs = new List<(string srcFile, string dstFile, long expectedLen)>();
+                    string newPath = CopyRomIntoManagedLibrary(game.RomPath, sys, out long bytes, gamePairs);
+
+                    // Verify every copied destination file exists and matches expected byte length
+                    bool allVerified = File.Exists(newPath);
+                    foreach (var (_, dstFile, expectedLen) in gamePairs)
+                    {
+                        if (!File.Exists(dstFile) || new FileInfo(dstFile).Length != expectedLen)
+                        {
+                            allVerified = false;
+                            break;
+                        }
+                    }
+
+                    if (!allVerified)
+                    {
+                        failed++;
+                        continue;
+                    }
+
                     totalBytesCopied += bytes;
+                    verifiedSourcePairs.AddRange(gamePairs);
+
                     void UpdateGame()
                     {
                         game.RomPath = newPath;
@@ -348,23 +372,68 @@ public class LibraryService
                     failed++;
                 }
             }
-
-            progress?.Report(new MoveLibraryProgress(
-                "Consolidamento completato",
-                externalGames.Count,
-                externalGames.Count,
-                totalBytesCopied,
-                totalBytesCopied,
-                ""));
         }, ct);
 
+        // Phase 2: Persist updated relative paths in library.json BEFORE deleting any source files
         if (copied > 0)
             Save();
 
-        return new ConsolidateResult(copied, skippedMissing, failed, totalBytesCopied);
+        // Phase 3: Safely delete verified external source files only if requested and no game still references them
+        if (deleteSourceAfterVerify && verifiedSourcePairs.Count > 0)
+        {
+            List<string> stillReferencedPaths = (disp != null && !disp.CheckAccess()
+                ? disp.Invoke(() => Games.Select(g => NormalizePathKey(g.RomPath)).ToList())
+                : Games.Select(g => NormalizePathKey(g.RomPath)).ToList());
+            var stillReferencedSet = new HashSet<string>(stillReferencedPaths, StringComparer.OrdinalIgnoreCase);
+
+            await Task.Run(() =>
+            {
+                progress?.Report(new MoveLibraryProgress(
+                    "Pulizia file dalla vecchia posizione...",
+                    externalGames.Count,
+                    externalGames.Count,
+                    totalBytesCopied,
+                    totalBytesCopied,
+                    ""));
+
+                var deletedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (srcFile, dstFile, expectedLen) in verifiedSourcePairs)
+                {
+                    string normSrc = NormalizePathKey(srcFile);
+                    if (deletedSet.Contains(normSrc)) continue;
+                    if (IsPathInsideLibrary(srcFile)) continue;
+                    if (stillReferencedSet.Contains(normSrc)) continue;
+
+                    try
+                    {
+                        if (File.Exists(srcFile) && File.Exists(dstFile) && new FileInfo(dstFile).Length == expectedLen)
+                        {
+                            File.Delete(srcFile);
+                            deletedSet.Add(normSrc);
+                            deletedCount++;
+                        }
+                    }
+                    catch { }
+                }
+            }, ct);
+        }
+
+        progress?.Report(new MoveLibraryProgress(
+            "Consolidamento completato",
+            externalGames.Count,
+            externalGames.Count,
+            totalBytesCopied,
+            totalBytesCopied,
+            ""));
+
+        return new ConsolidateResult(copied, skippedMissing, failed, totalBytesCopied, deletedCount);
     }
 
-    private string CopyRomIntoManagedLibrary(string sourceRomPath, ConsoleSystem sys, out long bytesCopied)
+    private string CopyRomIntoManagedLibrary(
+        string sourceRomPath,
+        ConsoleSystem sys,
+        out long bytesCopied,
+        List<(string srcFile, string dstFile, long expectedLen)>? copiedPairs = null)
     {
         bytesCopied = 0;
         if (IsPathInsideRomsDir(sourceRomPath))
@@ -394,7 +463,7 @@ public class LibraryService
                 string discSrc = Path.GetFullPath(Path.IsPathRooted(trimmed) ? trimmed : Path.Combine(srcDir, trimmed));
                 if (File.Exists(discSrc))
                 {
-                    string copiedDisc = CopySingleOrDiscSheetToDir(discSrc, gameFolder, ref bytesCopied);
+                    string copiedDisc = CopySingleOrDiscSheetToDir(discSrc, gameFolder, ref bytesCopied, copiedPairs);
                     copiedLines.Add(Path.GetFileName(copiedDisc));
                 }
                 else
@@ -404,6 +473,8 @@ public class LibraryService
             }
             string destM3u = Path.Combine(gameFolder, fileName);
             File.WriteAllLines(destM3u, copiedLines);
+            long m3uLen = new FileInfo(destM3u).Length;
+            copiedPairs?.Add((sourceRomPath, destM3u, m3uLen));
             return destM3u;
         }
 
@@ -411,16 +482,18 @@ public class LibraryService
         {
             string gameFolder = Path.Combine(sysDir, SanitizeFileName(Path.GetFileNameWithoutExtension(sourceRomPath)));
             Directory.CreateDirectory(gameFolder);
-            return CopySingleOrDiscSheetToDir(sourceRomPath, gameFolder, ref bytesCopied);
+            return CopySingleOrDiscSheetToDir(sourceRomPath, gameFolder, ref bytesCopied, copiedPairs);
         }
 
         // Single-file ROM (or arcade .zip/.7z): copy directly into Game Library\<ConsoleName>\
         string destPath = GetNonCollidingDestPath(sysDir, fileName, sourceRomPath);
+        long srcLen = new FileInfo(sourceRomPath).Length;
         if (!File.Exists(destPath))
         {
             File.Copy(sourceRomPath, destPath, overwrite: false);
             try { bytesCopied += new FileInfo(destPath).Length; } catch { }
         }
+        copiedPairs?.Add((sourceRomPath, destPath, srcLen));
         return destPath;
     }
 
@@ -428,7 +501,11 @@ public class LibraryService
         @"^\s*FILE\s+(?:""([^""]+)""|(\S+))\s+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static string CopySingleOrDiscSheetToDir(string sheetPath, string destDir, ref long bytesCopied)
+    private static string CopySingleOrDiscSheetToDir(
+        string sheetPath,
+        string destDir,
+        ref long bytesCopied,
+        List<(string srcFile, string dstFile, long expectedLen)>? copiedPairs = null)
     {
         string ext = Path.GetExtension(sheetPath).ToLowerInvariant();
         string srcDir = Path.GetDirectoryName(sheetPath) ?? "";
@@ -449,11 +526,13 @@ public class LibraryService
                     {
                         string trackName = Path.GetFileName(trackSrc);
                         string trackDst = Path.Combine(destDir, trackName);
+                        long trackLen = new FileInfo(trackSrc).Length;
                         if (!File.Exists(trackDst))
                         {
                             File.Copy(trackSrc, trackDst, overwrite: false);
                             try { bytesCopied += new FileInfo(trackDst).Length; } catch { }
                         }
+                        copiedPairs?.Add((trackSrc, trackDst, trackLen));
                         if (!string.Equals(trackRef, trackName, StringComparison.Ordinal))
                         {
                             outLines.Add(line.Replace(trackRef, trackName));
@@ -464,7 +543,9 @@ public class LibraryService
                 outLines.Add(line);
             }
             File.WriteAllLines(destSheet, outLines);
-            try { bytesCopied += new FileInfo(destSheet).Length; } catch { }
+            long cueLen = new FileInfo(destSheet).Length;
+            bytesCopied += cueLen;
+            copiedPairs?.Add((sheetPath, destSheet, cueLen));
             return destSheet;
         }
 
@@ -477,21 +558,25 @@ public class LibraryService
                 if (File.Exists(compSrc))
                 {
                     string compDst = Path.Combine(destDir, stem + compExt);
+                    long compLen = new FileInfo(compSrc).Length;
                     if (!File.Exists(compDst))
                     {
                         File.Copy(compSrc, compDst, overwrite: false);
                         try { bytesCopied += new FileInfo(compDst).Length; } catch { }
                     }
+                    copiedPairs?.Add((compSrc, compDst, compLen));
                 }
             }
             return destSheet;
         }
 
+        long len = new FileInfo(sheetPath).Length;
         if (!File.Exists(destSheet))
         {
             File.Copy(sheetPath, destSheet, overwrite: false);
             try { bytesCopied += new FileInfo(destSheet).Length; } catch { }
         }
+        copiedPairs?.Add((sheetPath, destSheet, len));
         return destSheet;
     }
 
