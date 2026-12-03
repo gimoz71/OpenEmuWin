@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -93,12 +94,36 @@ public class ConsoleInfoService
                 data.PhotoLocalPath = File.Exists(resolved) ? resolved : null;
             }
 
+            // Self-heal: if JSON lost PhotoLocalPath (e.g. previous rate-limited refresh) but media file exists on disk, re-link it
+            if (string.IsNullOrWhiteSpace(data.PhotoLocalPath))
+            {
+                data.PhotoLocalPath = FindExistingCachedPhoto(systemId);
+            }
+
             return data;
         }
         catch
         {
             return null;
         }
+    }
+
+    private string? FindExistingCachedPhoto(string systemId)
+    {
+        try
+        {
+            if (!Directory.Exists(_mediaDir)) return null;
+            string png = Path.Combine(_mediaDir, $"{systemId}_photo.png");
+            if (File.Exists(png) && new FileInfo(png).Length >= 1200)
+                return png;
+            foreach (var f in Directory.EnumerateFiles(_mediaDir, $"{systemId}_photo.*"))
+            {
+                if (new FileInfo(f).Length >= 1200)
+                    return f;
+            }
+        }
+        catch { }
+        return null;
     }
 
     private string ToStoredMediaPath(string? fullPath)
@@ -132,53 +157,84 @@ public class ConsoleInfoService
         bool forceRefresh = false,
         CancellationToken ct = default)
     {
-        if (!forceRefresh)
+        var existingCached = GetCached(sys.Id);
+        if (!forceRefresh && existingCached != null && (DateTime.UtcNow - existingCached.FetchedAtUtc) < CacheMaxAge)
         {
-            var cached = GetCached(sys.Id);
-            if (cached != null && (DateTime.UtcNow - cached.FetchedAtUtc) < CacheMaxAge)
-            {
-                bool hasRich = !string.IsNullOrWhiteSpace(cached.History) || cached.HasPhoto;
-                if (hasRich)
-                    return cached;
-            }
+            bool hasComplete = !string.IsNullOrWhiteSpace(existingCached.History) && existingCached.HasPhoto;
+            if (hasComplete)
+                return existingCached;
         }
 
-        if (forceRefresh)
-            DeleteCachedMedia(sys.Id);
+        string? preservedPhoto = existingCached?.HasPhoto == true
+            ? existingCached.PhotoLocalPath
+            : FindExistingCachedPhoto(sys.Id);
 
         var spec = GetSpec(sys);
         WikiConsoleResult? itWiki = null;
         WikiConsoleResult? enWiki = null;
-        string? commonsUrl = null;
 
-        if (!string.IsNullOrWhiteSpace(spec.WikiTitleIt))
-            itWiki = await FetchWikipediaConsoleAsync("it", spec.WikiTitleIt, ct);
-
-        if (itWiki == null || string.IsNullOrWhiteSpace(itWiki.History) ||
-            (string.IsNullOrWhiteSpace(spec.CommonsPhotoFile) && string.IsNullOrWhiteSpace(itWiki.ThumbnailUrl)))
+        bool needWikiText = forceRefresh || existingCached == null || string.IsNullOrWhiteSpace(existingCached.History);
+        if (needWikiText)
         {
-            if (!string.IsNullOrWhiteSpace(spec.WikiTitleEn))
-                enWiki = await FetchWikipediaConsoleAsync("en", spec.WikiTitleEn, ct);
+            if (!string.IsNullOrWhiteSpace(spec.WikiTitleIt))
+                itWiki = await FetchWikipediaConsoleAsync("it", spec.WikiTitleIt, ct);
+
+            if (itWiki == null || string.IsNullOrWhiteSpace(itWiki.History) ||
+                (string.IsNullOrWhiteSpace(spec.CommonsPhotoFile) && string.IsNullOrWhiteSpace(itWiki.ThumbnailUrl)))
+            {
+                if (!string.IsNullOrWhiteSpace(spec.WikiTitleEn))
+                    enWiki = await FetchWikipediaConsoleAsync("en", spec.WikiTitleEn, ct);
+            }
         }
 
-        if (!string.IsNullOrWhiteSpace(spec.CommonsPhotoFile))
-            commonsUrl = await FetchCommonsImageUrlAsync(spec.CommonsPhotoFile, ct);
-
-        string? photoUrl = commonsUrl ?? itWiki?.ThumbnailUrl ?? enWiki?.ThumbnailUrl;
-        string? photoLocal = !string.IsNullOrWhiteSpace(photoUrl)
-            ? await DownloadPhotoAsync(sys.Id, photoUrl!, ct)
+        string? photoLocal = (!forceRefresh && !string.IsNullOrWhiteSpace(preservedPhoto) && File.Exists(preservedPhoto))
+            ? preservedPhoto
             : null;
+
+        if (photoLocal == null)
+        {
+            var candidateUrls = new List<string>();
+            if (!string.IsNullOrWhiteSpace(spec.CommonsPhotoFile))
+            {
+                var (thumbUrl, directUrl) = await FetchCommonsImageUrlsAsync(spec.CommonsPhotoFile, ct);
+                if (!string.IsNullOrWhiteSpace(thumbUrl)) candidateUrls.Add(thumbUrl!);
+                if (!string.IsNullOrWhiteSpace(directUrl) && !string.Equals(directUrl, thumbUrl, StringComparison.OrdinalIgnoreCase))
+                    candidateUrls.Add(directUrl!);
+            }
+            if (!string.IsNullOrWhiteSpace(itWiki?.ThumbnailUrl)) candidateUrls.Add(itWiki!.ThumbnailUrl!);
+            if (!string.IsNullOrWhiteSpace(enWiki?.ThumbnailUrl)) candidateUrls.Add(enWiki!.ThumbnailUrl!);
+
+            foreach (string url in candidateUrls.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                photoLocal = await DownloadPhotoAsync(sys.Id, url, ct);
+                if (photoLocal != null)
+                    break;
+            }
+
+            // Never lose a valid previously cached photo if Wikimedia rate-limited this refresh
+            if (photoLocal == null && !string.IsNullOrWhiteSpace(preservedPhoto) && File.Exists(preservedPhoto))
+                photoLocal = preservedPhoto;
+        }
 
         string? overview = !string.IsNullOrWhiteSpace(itWiki?.Overview)
             ? itWiki!.Overview
-            : (!string.IsNullOrWhiteSpace(spec.Summary) ? spec.Summary : enWiki?.Overview);
+            : (!string.IsNullOrWhiteSpace(existingCached?.Overview) && !forceRefresh
+                ? existingCached!.Overview
+                : (!string.IsNullOrWhiteSpace(spec.Summary) ? spec.Summary : enWiki?.Overview));
 
         string? history = !string.IsNullOrWhiteSpace(itWiki?.History)
             ? itWiki!.History
-            : enWiki?.History;
+            : (!string.IsNullOrWhiteSpace(enWiki?.History)
+                ? enWiki!.History
+                : existingCached?.History);
 
         var sources = new List<string> { "Scheda tecnica OpenEmuWin" };
         if (itWiki != null) sources.Add(itWiki.SourceTag);
+        else if (existingCached != null)
+        {
+            foreach (var s in existingCached.Sources)
+                if (!string.IsNullOrWhiteSpace(s)) sources.Add(s);
+        }
         if (enWiki != null && (itWiki == null || (photoLocal != null && itWiki.ThumbnailUrl == null) || string.IsNullOrWhiteSpace(itWiki.History)))
             sources.Add(enWiki.SourceTag);
         if (photoLocal != null)
@@ -191,7 +247,7 @@ public class ConsoleInfoService
             FetchedAtUtc = DateTime.UtcNow,
             Overview = overview,
             History = history,
-            WikipediaUrl = itWiki?.Url ?? enWiki?.Url ?? GetFallbackWikipediaUrl(spec),
+            WikipediaUrl = itWiki?.Url ?? enWiki?.Url ?? existingCached?.WikipediaUrl ?? GetFallbackWikipediaUrl(spec),
             PhotoLocalPath = photoLocal,
             Sources = sources.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
         };
@@ -245,8 +301,8 @@ public class ConsoleInfoService
                          $"&prop=extracts|info|pageimages&explaintext=1&inprop=url&piprop=thumbnail&pithumbsize=640" +
                          $"&titles={Uri.EscapeDataString(title)}";
 
-            using var resp = await _boxArt.SharedHttp.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            using var resp = await GetWithRetryAsync(url, ct);
+            if (resp == null) return null;
 
             string json = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);
@@ -283,20 +339,48 @@ public class ConsoleInfoService
         return null;
     }
 
-    private async Task<string?> FetchCommonsImageUrlAsync(string fileTitle, CancellationToken ct)
+    private async Task<HttpResponseMessage?> GetWithRetryAsync(string url, CancellationToken ct, int maxRetries = 2)
+    {
+        for (int attempt = 0; attempt <= maxRetries; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.UserAgent.ParseAdd("OpenEmuWin/1.2 (+https://github.com/gimoz71/OpenEmuWin)");
+
+            var resp = await _boxArt.SharedHttp.SendAsync(req, ct);
+            if (resp.IsSuccessStatusCode)
+                return resp;
+
+            bool retryable = resp.StatusCode == (HttpStatusCode)429 ||
+                             resp.StatusCode == HttpStatusCode.ServiceUnavailable ||
+                             resp.StatusCode == HttpStatusCode.BadGateway;
+
+            TimeSpan delay = TimeSpan.FromMilliseconds(attempt == 0 ? 900 : 2000);
+            if (retryable && resp.Headers.RetryAfter?.Delta is TimeSpan retryDelta)
+                delay = TimeSpan.FromMilliseconds(Math.Clamp(retryDelta.TotalMilliseconds, 800, 4000));
+
+            resp.Dispose();
+            if (!retryable || attempt == maxRetries)
+                return null;
+
+            await Task.Delay(delay, ct);
+        }
+        return null;
+    }
+
+    private async Task<(string? thumbUrl, string? directUrl)> FetchCommonsImageUrlsAsync(string fileTitle, CancellationToken ct)
     {
         try
         {
             string url = $"https://commons.wikimedia.org/w/api.php?action=query&format=json" +
                          $"&prop=imageinfo&iiprop=url&iiurlwidth=640&titles={Uri.EscapeDataString(fileTitle)}";
-            using var resp = await _boxArt.SharedHttp.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            using var resp = await GetWithRetryAsync(url, ct);
+            if (resp == null) return (null, null);
 
             string json = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("query", out var queryEl) ||
                 !queryEl.TryGetProperty("pages", out var pagesEl))
-                return null;
+                return (null, null);
 
             foreach (var prop in pagesEl.EnumerateObject())
             {
@@ -307,19 +391,19 @@ public class ConsoleInfoService
                     continue;
 
                 var info = infoArr[0];
-                return GetJsonString(info, "thumburl") ?? GetJsonString(info, "url");
+                return (GetJsonString(info, "thumburl"), GetJsonString(info, "url"));
             }
         }
         catch { }
-        return null;
+        return (null, null);
     }
 
     private async Task<string?> DownloadPhotoAsync(string systemId, string url, CancellationToken ct)
     {
         try
         {
-            using var resp = await _boxArt.SharedHttp.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            using var resp = await GetWithRetryAsync(url, ct);
+            if (resp == null) return null;
 
             byte[] bytes = await resp.Content.ReadAsByteArrayAsync(ct);
             if (bytes.Length < 1200) return null;

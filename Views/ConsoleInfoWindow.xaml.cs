@@ -26,6 +26,7 @@ public partial class ConsoleInfoWindow : Window
     private CancellationTokenSource? _fetchCts;
     private List<GalleryMediaItem> _galleryItems = new();
     private int _lightboxIndex;
+    private readonly HashSet<string> _autoFetchAttempted = new(StringComparer.OrdinalIgnoreCase);
 
     public event Action<string>? SelectConsoleRequested;
     public event Action<string>? OpenControlsRequested;
@@ -81,7 +82,8 @@ public partial class ConsoleInfoWindow : Window
         var cached = App.Library?.ConsoleInfo.GetCached(sys.Id);
         RenderImmediate(sys, cached);
 
-        if (cached == null || (!cached.HasPhoto && string.IsNullOrWhiteSpace(cached.History)))
+        bool needsFetch = cached == null || !cached.HasPhoto || string.IsNullOrWhiteSpace(cached.History);
+        if (needsFetch && _autoFetchAttempted.Add(sys.Id))
             _ = FetchForCurrentAsync(forceRefresh: false);
     }
 
