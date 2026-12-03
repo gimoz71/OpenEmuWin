@@ -89,18 +89,20 @@ public partial class MoveLibraryWindow : Window
 
     private void DestinationMode_Changed(object sender, RoutedEventArgs e)
     {
-        if (PortablePanel == null) return;
+        if (!IsInitialized) return;
         UpdateDestinationState();
     }
 
     private void CustomFolderBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
-        if (PortablePanel != null)
-            UpdateDestinationState();
+        if (!IsInitialized) return;
+        UpdateDestinationState();
     }
 
     private void UpdateDestinationState()
     {
+        if (PortablePanel == null || DeleteSourceCheck == null || StartMoveBtn == null || SameLocationHintText == null || ExternalRomsPanel == null || ConsolidateExternalCheck == null)
+            return;
         bool isPortable = SwitchPortableBtn.IsChecked == true;
         bool isAppData = SwitchAppDataBtn.IsChecked == true;
         bool isCustom = SwitchCustomBtn.IsChecked == true;
