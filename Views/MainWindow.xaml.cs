@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private bool _isScanning;
     private CancellationTokenSource? _scanCts;
     private WindowStyle _prevWindowStyle;
+    private ResizeMode _prevResizeMode;
     private readonly Dictionary<string, Process> _runningGameProcesses = new(StringComparer.OrdinalIgnoreCase);
 
     [DllImport("user32.dll")]
@@ -1514,6 +1515,8 @@ public partial class MainWindow : Window
             LibraryShell.Visibility = Visibility.Collapsed;
             GameCanvas.Visibility = Visibility.Visible;
             Title = $"{game.Title} — OpenEmuWin";
+            if (App.Library.Settings.StartGamesInFullscreen && !_isFullscreen)
+                ToggleFullscreen();
             GameCanvas.RestoreFocus();
         }
         catch (Exception ex)
@@ -1618,16 +1621,24 @@ public partial class MainWindow : Window
         {
             _prevWindowStyle = WindowStyle;
             _prevWindowState = WindowState;
+            _prevResizeMode = ResizeMode;
+
+            if (WindowState == WindowState.Maximized)
+                WindowState = WindowState.Normal;
+            ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
             _isFullscreen = true;
         }
         else
         {
+            WindowState = WindowState.Normal;
             WindowStyle = _prevWindowStyle;
+            ResizeMode = _prevResizeMode;
             WindowState = _prevWindowState;
             _isFullscreen = false;
         }
+        GameCanvas.SetFullscreenVisualState(_isFullscreen);
     }
 
     private async void AddRoms_Click(object sender, RoutedEventArgs e)

@@ -522,6 +522,7 @@ public partial class PreferencesWindow : Window
         AspectRatioCheck.IsChecked = App.Library.Settings.MaintainAspectRatio;
         AutoSaveCheck.IsChecked = App.Library.Settings.AutoSaveOnExit;
         SeparateWindowCheck.IsChecked = App.Library.Settings.SeparateGameWindow;
+        StartFullscreenCheck.IsChecked = App.Library.Settings.StartGamesInFullscreen;
     }
 
     private ConsoleSystem? GetSelectedGameplaySystem()
@@ -761,6 +762,7 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.MaintainAspectRatio = AspectRatioCheck.IsChecked == true;
         App.Library.Settings.AutoSaveOnExit = AutoSaveCheck.IsChecked == true;
         App.Library.Settings.SeparateGameWindow = SeparateWindowCheck.IsChecked == true;
+        App.Library.Settings.StartGamesInFullscreen = StartFullscreenCheck.IsChecked == true;
         App.Library.Save();
         SettingsUpdated?.Invoke();
     }

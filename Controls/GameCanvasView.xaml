@@ -554,13 +554,13 @@
                         ValueChanged="VolumeSlider_ValueChanged"/>
 
                 <!-- Fullscreen -->
-                <Button Focusable="False" Style="{StaticResource HudButtonStyle}" ToolTip="Schermo intero (F11)" Click="Fullscreen_Click">
+                <Button x:Name="FullscreenBtn" Focusable="False" Style="{StaticResource HudButtonStyle}" ToolTip="Schermo intero (F11 / Alt+Invio)" Click="Fullscreen_Click">
                     <StackPanel HorizontalAlignment="Center">
                         <Viewbox Width="15" Height="15" Margin="0,1,0,3">
                             <Path Data="M 2,5.5 V 2 H 5.5 M 10.5,2 H 14 V 5.5 M 14,10.5 V 14 H 10.5 M 5.5,14 H 2 V 10.5"
                                   Stroke="#ECEEF2" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
                         </Viewbox>
-                        <TextBlock Text="Schermo" FontSize="10" Foreground="#D4D8E2" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="FullscreenLabel" Text="Schermo" FontSize="10" Foreground="#D4D8E2" HorizontalAlignment="Center"/>
                     </StackPanel>
                 </Button>
             </StackPanel>

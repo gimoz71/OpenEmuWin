@@ -742,7 +742,7 @@ public partial class GameCanvasView : UserControl
             e.Handled = true;
             return;
         }
-        if (key == Key.F11)
+        if (key == Key.F11 || (key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Alt) != 0))
         {
             FullscreenToggleRequested?.Invoke();
             e.Handled = true;
@@ -1627,6 +1627,17 @@ public partial class GameCanvasView : UserControl
         {
             App.Library.Settings.Volume = e.NewValue;
         }
+    }
+
+    public void SetFullscreenVisualState(bool isFullscreen)
+    {
+        if (FullscreenLabel != null)
+            FullscreenLabel.Text = isFullscreen ? "Finestra" : "Schermo";
+        if (FullscreenBtn != null)
+            FullscreenBtn.ToolTip = isFullscreen
+                ? "Esci da schermo intero (F11 / Alt+Invio)"
+                : "Schermo intero (F11 / Alt+Invio)";
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateCursorCaptureState);
     }
 
     private void Fullscreen_Click(object sender, RoutedEventArgs e)

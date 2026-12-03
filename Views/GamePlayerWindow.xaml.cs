@@ -15,6 +15,7 @@ public partial class GamePlayerWindow : Window
     private bool _isFullscreen;
     private WindowStyle _prevWindowStyle;
     private WindowState _prevWindowState;
+    private ResizeMode _prevResizeMode;
     private FileSystemWatcher? _settingsWatcher;
     private readonly DispatcherTimer _settingsDebounce;
 
@@ -191,6 +192,8 @@ public partial class GamePlayerWindow : Window
                 msg => LoadingSubText.Text = msg);
 
             Title = $"{game.Title} — {system.ShortName} — OpenEmuWin";
+            if (App.Library.Settings.StartGamesInFullscreen && !_isFullscreen)
+                ToggleFullscreen();
             GameCanvas.RestoreFocus();
         }
         catch (Exception ex)
@@ -215,16 +218,25 @@ public partial class GamePlayerWindow : Window
         {
             _prevWindowStyle = WindowStyle;
             _prevWindowState = WindowState;
+            _prevResizeMode = ResizeMode;
+
+            // Reset to Normal first so WPF recalculates true borderless fullscreen above the taskbar even if already Maximized
+            if (WindowState == WindowState.Maximized)
+                WindowState = WindowState.Normal;
+            ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
             _isFullscreen = true;
         }
         else
         {
+            WindowState = WindowState.Normal;
             WindowStyle = _prevWindowStyle;
+            ResizeMode = _prevResizeMode;
             WindowState = _prevWindowState;
             _isFullscreen = false;
         }
+        GameCanvas.SetFullscreenVisualState(_isFullscreen);
     }
 
     protected override void OnActivated(EventArgs e)

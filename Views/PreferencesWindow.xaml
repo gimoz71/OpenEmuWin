@@ -508,6 +508,10 @@
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
 
                             <CheckBox x:Name="SeparateWindowCheck" Content="Apri i giochi in una finestra separata (consente più giochi contemporaneamente)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="StartFullscreenCheck" Content="Avvia i giochi direttamente a tutto schermo (F11 / Alt+Invio per uscire)"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
                         </StackPanel>
