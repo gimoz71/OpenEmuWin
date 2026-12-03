@@ -308,11 +308,12 @@ public partial class ConsoleInfoWindow : Window
     private void PopulateSpecsViews(ConsoleSystem sys, ConsoleHardwareSpec spec, EmulatorCoreInfo core)
     {
         // --- VIEW 1: Pronto a giocare ---
-        var (yearsRange, fillPct) = BuildTimelineInfo(spec.ReleaseYear, spec.DiscontinuedYear);
+        var (yearsRange, beforePct, spanPct, afterPct) = BuildTimelineInfo(spec.ReleaseYear, spec.DiscontinuedYear);
         SpecTimelineYearsText.Text = yearsRange;
-        double fillStar = Math.Clamp(fillPct, 18.0, 100.0);
-        SpecTimelineFillCol.Width = new GridLength(fillStar, GridUnitType.Star);
-        SpecTimelineRestCol.Width = new GridLength(Math.Max(0.01, 100.0 - fillStar), GridUnitType.Star);
+        SpecTimelineBeforeCol.Width = new GridLength(beforePct, GridUnitType.Star);
+        SpecTimelineSpanCol.Width = new GridLength(spanPct, GridUnitType.Star);
+        SpecTimelineAfterCol.Width = new GridLength(afterPct, GridUnitType.Star);
+        SpecTimelineContainer.ToolTip = $"Periodo attivo: {yearsRange} (scala storica 1970 – Oggi)";
 
         var timelineSubParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(spec.UnitsSold) && spec.UnitsSold != "N/D")
@@ -451,8 +452,12 @@ public partial class ConsoleInfoWindow : Window
         SpecAnagraphicsDetailText.Text = string.Join("  •  ", anagraphics);
     }
 
-    private static (string label, double fillPct) BuildTimelineInfo(string? releaseYear, string? discontinuedYear)
+    private static (string label, double beforePct, double spanPct, double afterPct) BuildTimelineInfo(string? releaseYear, string? discontinuedYear)
     {
+        const double axisStart = 1970.0;
+        const double axisEnd = 2025.0;
+        const double axisRange = axisEnd - axisStart; // 55 years
+
         var startMatch = Regex.Match(releaseYear ?? "", @"\b(19|20)\d{2}\b");
         var endMatches = Regex.Matches(discontinuedYear ?? "", @"\b(19|20)\d{2}\b");
         bool ongoing = (discontinuedYear ?? "").Contains("attività", StringComparison.OrdinalIgnoreCase)
@@ -461,21 +466,40 @@ public partial class ConsoleInfoWindow : Window
         if (startMatch.Success)
         {
             int start = int.Parse(startMatch.Value);
-            if (ongoing)
-                return ($"{start} — Oggi", 100.0);
+            int end;
+            string label;
 
-            if (endMatches.Count > 0)
+            if (ongoing)
             {
-                int end = int.Parse(endMatches[^1].Value);
-                int span = Math.Max(1, end - start);
-                double pct = Math.Clamp(span / 16.0 * 100.0, 26.0, 96.0);
-                return ($"{start} — {end} ({span} anni)", pct);
+                end = (int)axisEnd;
+                label = $"{start} — Oggi";
             }
-            return ($"Dal {start}", 50.0);
+            else if (endMatches.Count > 0)
+            {
+                end = Math.Max(start, int.Parse(endMatches[^1].Value));
+                int span = Math.Max(1, end - start);
+                label = $"{start} — {end} ({span} {(span == 1 ? "anno" : "anni")})";
+            }
+            else
+            {
+                end = Math.Min((int)axisEnd, start + 6);
+                label = $"Dal {start}";
+            }
+
+            double clampedStart = Math.Clamp(start, axisStart, axisEnd - 2);
+            double clampedEnd = Math.Clamp(end, clampedStart + 1, axisEnd);
+
+            double before = (clampedStart - axisStart) / axisRange * 100.0;
+            double spanPct = Math.Max(4.5, (clampedEnd - clampedStart) / axisRange * 100.0);
+            if (before + spanPct > 100.0)
+                before = Math.Max(0.0, 100.0 - spanPct);
+            double after = Math.Max(0.001, 100.0 - before - spanPct);
+
+            return (label, Math.Max(0.001, before), spanPct, after);
         }
 
         string fallback = !string.IsNullOrWhiteSpace(releaseYear) ? releaseYear : "N/D";
-        return (fallback, 50.0);
+        return (fallback, 0.001, 100.0, 0.001);
     }
 
     private static List<string> BuildQuickHardwarePills(ConsoleSystem sys, ConsoleHardwareSpec spec)
