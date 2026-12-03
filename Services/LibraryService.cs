@@ -852,6 +852,8 @@ public class LibraryService
                             Settings.GameTrackballSensitivity = diskSettings.GameTrackballSensitivity ?? new();
                             Settings.GameInvertYOverrides = diskSettings.GameInvertYOverrides ?? new();
                             Settings.GameAnalogGainOverrides = diskSettings.GameAnalogGainOverrides ?? new();
+                            Settings.GameAnalogDeadzoneOverrides = diskSettings.GameAnalogDeadzoneOverrides ?? new();
+                            Settings.GameAnalogAntiDeadzoneOverrides = diskSettings.GameAnalogAntiDeadzoneOverrides ?? new();
                             Settings.GameAnalogTrimXOverrides = diskSettings.GameAnalogTrimXOverrides ?? new();
                             Settings.GameAnalogTrimYOverrides = diskSettings.GameAnalogTrimYOverrides ?? new();
                             Settings.AnalogZeroOffsetX = diskSettings.AnalogZeroOffsetX;
@@ -1111,6 +1113,12 @@ public class LibraryService
         diskSettings.GameAnalogGainOverrides ??= new();
         foreach (var kv in Settings.GameAnalogGainOverrides)
             diskSettings.GameAnalogGainOverrides[kv.Key] = kv.Value;
+        diskSettings.GameAnalogDeadzoneOverrides ??= new();
+        foreach (var kv in Settings.GameAnalogDeadzoneOverrides)
+            diskSettings.GameAnalogDeadzoneOverrides[kv.Key] = kv.Value;
+        diskSettings.GameAnalogAntiDeadzoneOverrides ??= new();
+        foreach (var kv in Settings.GameAnalogAntiDeadzoneOverrides)
+            diskSettings.GameAnalogAntiDeadzoneOverrides[kv.Key] = kv.Value;
         diskSettings.GameAnalogTrimXOverrides ??= new();
         foreach (var kv in Settings.GameAnalogTrimXOverrides)
             diskSettings.GameAnalogTrimXOverrides[kv.Key] = kv.Value;

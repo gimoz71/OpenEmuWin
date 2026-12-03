@@ -109,6 +109,8 @@ public class AppSettings
     public Dictionary<string, double> GameTrackballSensitivity { get; set; } = new();
     public Dictionary<string, bool> GameInvertYOverrides { get; set; } = new();
     public Dictionary<string, double> GameAnalogGainOverrides { get; set; } = new();
+    public Dictionary<string, double> GameAnalogDeadzoneOverrides { get; set; } = new();
+    public Dictionary<string, double> GameAnalogAntiDeadzoneOverrides { get; set; } = new();
     public Dictionary<string, double> GameAnalogTrimXOverrides { get; set; } = new();
     public Dictionary<string, double> GameAnalogTrimYOverrides { get; set; } = new();
     public int AnalogZeroOffsetX { get; set; } = 0;

@@ -254,6 +254,14 @@ public partial class GameCanvasView : UserControl
         double analogGain = App.Library.Settings.GameAnalogGainOverrides.TryGetValue(game.Id, out double gVal)
             ? Math.Clamp(gVal, 1.0, 2.5)
             : defaultGain;
+        double defaultDz = _analogFlightActive ? 0.03 : 0.10;
+        double analogDz = App.Library.Settings.GameAnalogDeadzoneOverrides.TryGetValue(game.Id, out double dzVal)
+            ? Math.Clamp(dzVal, 0.0, 0.25)
+            : defaultDz;
+        double defaultAntiDz = _analogFlightActive ? 0.10 : 0.0;
+        double analogAntiDz = App.Library.Settings.GameAnalogAntiDeadzoneOverrides.TryGetValue(game.Id, out double adzVal)
+            ? Math.Clamp(adzVal, 0.0, 0.25)
+            : defaultAntiDz;
         double trimX = App.Library.Settings.GameAnalogTrimXOverrides.TryGetValue(game.Id, out double txVal)
             ? Math.Clamp(txVal, -0.30, 0.30)
             : 0.0;
@@ -264,6 +272,8 @@ public partial class GameCanvasView : UserControl
         _host.AnalogFlightMode = _analogFlightActive;
         _host.InvertAnalogY = _invertYActive;
         _host.AnalogGain = analogGain;
+        _host.AnalogDeadzone = analogDz;
+        _host.AnalogAntiDeadzone = analogAntiDz;
         _host.AnalogTrimX = trimX;
         _host.AnalogTrimY = trimY;
         _host.AnalogZeroOffsetX = App.Library.Settings.AnalogZeroOffsetX;
@@ -278,6 +288,12 @@ public partial class GameCanvasView : UserControl
         try
         {
             FlightYokeBadge.Visibility = _analogFlightActive ? Visibility.Visible : Visibility.Collapsed;
+            int dzPct = (int)Math.Round(analogDz * 100.0);
+            int adzPct = (int)Math.Round(analogAntiDz * 100.0);
+            AnalogDeadzoneSlider.Value = dzPct;
+            AnalogDeadzoneText.Text = $"{dzPct}%";
+            AnalogAntiDeadzoneSlider.Value = adzPct;
+            AnalogAntiDeadzoneText.Text = $"{adzPct}%";
             AnalogGainSlider.Value = analogGain;
             AnalogGainText.Text = $"{analogGain:0.00}×";
             int txPct = (int)Math.Round(trimX * 100.0);
@@ -1679,9 +1695,13 @@ public partial class GameCanvasView : UserControl
     private void ResetCalibration_Click(object sender, RoutedEventArgs e)
     {
         double defaultGain = _analogFlightActive ? 1.45 : 1.0;
+        double defaultDz = _analogFlightActive ? 0.03 : 0.10;
+        double defaultAntiDz = _analogFlightActive ? 0.10 : 0.0;
         _host.AnalogZeroOffsetX = 0;
         _host.AnalogZeroOffsetY = 0;
         _host.AnalogGain = defaultGain;
+        _host.AnalogDeadzone = defaultDz;
+        _host.AnalogAntiDeadzone = defaultAntiDz;
         _host.AnalogTrimX = 0.0;
         _host.AnalogTrimY = 0.0;
 
@@ -1690,6 +1710,8 @@ public partial class GameCanvasView : UserControl
         if (_currentGame != null)
         {
             App.Library.Settings.GameAnalogGainOverrides[_currentGame.Id] = defaultGain;
+            App.Library.Settings.GameAnalogDeadzoneOverrides[_currentGame.Id] = defaultDz;
+            App.Library.Settings.GameAnalogAntiDeadzoneOverrides[_currentGame.Id] = defaultAntiDz;
             App.Library.Settings.GameAnalogTrimXOverrides[_currentGame.Id] = 0.0;
             App.Library.Settings.GameAnalogTrimYOverrides[_currentGame.Id] = 0.0;
         }
@@ -1698,6 +1720,12 @@ public partial class GameCanvasView : UserControl
         _syncingTrackballUi = true;
         try
         {
+            int dzPct = (int)Math.Round(defaultDz * 100.0);
+            int adzPct = (int)Math.Round(defaultAntiDz * 100.0);
+            AnalogDeadzoneSlider.Value = dzPct;
+            AnalogDeadzoneText.Text = $"{dzPct}%";
+            AnalogAntiDeadzoneSlider.Value = adzPct;
+            AnalogAntiDeadzoneText.Text = $"{adzPct}%";
             AnalogGainSlider.Value = defaultGain;
             AnalogGainText.Text = $"{defaultGain:0.00}×";
             AnalogTrimXSlider.Value = 0;
@@ -1710,6 +1738,34 @@ public partial class GameCanvasView : UserControl
             _syncingTrackballUi = false;
         }
         ShowToast("Calibrazione cloche ripristinata");
+    }
+
+    private void AnalogDeadzoneSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (AnalogDeadzoneText == null) return;
+        int pct = (int)Math.Round(Math.Clamp(e.NewValue, 0, 25));
+        AnalogDeadzoneText.Text = $"{pct}%";
+        double dz = pct / 100.0;
+        _host.AnalogDeadzone = dz;
+        if (!_syncingTrackballUi && _currentGame != null)
+        {
+            App.Library.Settings.GameAnalogDeadzoneOverrides[_currentGame.Id] = dz;
+            App.Library.ScheduleSave();
+        }
+    }
+
+    private void AnalogAntiDeadzoneSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (AnalogAntiDeadzoneText == null) return;
+        int pct = (int)Math.Round(Math.Clamp(e.NewValue, 0, 25));
+        AnalogAntiDeadzoneText.Text = $"{pct}%";
+        double adz = pct / 100.0;
+        _host.AnalogAntiDeadzone = adz;
+        if (!_syncingTrackballUi && _currentGame != null)
+        {
+            App.Library.Settings.GameAnalogAntiDeadzoneOverrides[_currentGame.Id] = adz;
+            App.Library.ScheduleSave();
+        }
     }
 
     private void AnalogGainSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

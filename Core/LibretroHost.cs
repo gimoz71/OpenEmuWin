@@ -95,6 +95,10 @@ public sealed class LibretroHost : IDisposable
     public bool InvertAnalogY { get; set; }
     public bool MouseClickFire { get; set; } = true;
     public double AnalogGain { get; set; } = 1.0;
+    /// <summary>Custom radial deadzone [0.0..0.30] for Port 0 analog stick, or negative for automatic default.</summary>
+    public double AnalogDeadzone { get; set; } = -1.0;
+    /// <summary>Initial response / anti-deadzone [0.0..0.30] on Port 0 to bypass game/MAME internal center deadzones.</summary>
+    public double AnalogAntiDeadzone { get; set; } = 0.0;
     public double AnalogTrimX { get; set; } = 0.0;
     public double AnalogTrimY { get; set; } = 0.0;
     public int AnalogZeroOffsetX { get; set; } = 0;
@@ -748,8 +752,11 @@ public sealed class LibretroHost : IDisposable
 
         bool flightMode = AnalogFlightMode;
         bool invertY = InvertAnalogY;
-        short usbDeadzone = flightMode ? (short)1800 : (short)3500;
-        short xinputDeadzone = flightMode ? (short)3200 : (short)6000;
+        short defaultUsbDeadzone = flightMode ? (short)1000 : (short)3500;
+        short defaultXinputDeadzone = flightMode ? (short)2600 : (short)6000;
+        bool hasCustomDz = AnalogDeadzone >= 0.0;
+        short customDzShort = (short)Math.Clamp(Math.Round(Math.Clamp(AnalogDeadzone, 0.0, 0.35) * 32767.0), 0, 12000);
+        double antiDz = Math.Clamp(AnalogAntiDeadzone, 0.0, 0.30);
 
         int autoIdx = 0;
         for (int port = 0; port < MaxInputPorts; port++)
@@ -798,6 +805,9 @@ public sealed class LibretroHost : IDisposable
             short lx = 0, ly = 0, rx = 0, ry = 0;
             int zeroX = port == 0 ? AnalogZeroOffsetX : 0;
             int zeroY = port == 0 ? AnalogZeroOffsetY : 0;
+            short portUsbDz = (port == 0 && hasCustomDz) ? customDzShort : defaultUsbDeadzone;
+            short portXinputDz = (port == 0 && hasCustomDz) ? customDzShort : defaultXinputDeadzone;
+
             if (resolvedPad != null && resolvedPad.StartsWith("xinput:", StringComparison.OrdinalIgnoreCase) &&
                 uint.TryParse(resolvedPad.AsSpan(7), out uint xSlot) && xSlot < 4 && _xinputConnected[xSlot])
             {
@@ -810,8 +820,8 @@ public sealed class LibretroHost : IDisposable
                 }
                 short cx = (short)Math.Clamp(gp.sThumbLX - zeroX, -32767, 32767);
                 short cy = (short)Math.Clamp(gp.sThumbLY - zeroY, -32767, 32767);
-                (lx, ly) = XInputReader.ApplyRadialDeadzone(cx, cy, xinputDeadzone);
-                (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, xinputDeadzone);
+                (lx, ly) = XInputReader.ApplyRadialDeadzone(cx, cy, portXinputDz);
+                (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, defaultXinputDeadzone);
             }
             else if (resolvedPad != null && resolvedPad.StartsWith("usb:", StringComparison.OrdinalIgnoreCase) &&
                      uint.TryParse(resolvedPad.AsSpan(4), out uint usbId) && _usbStates.TryGetValue(usbId, out var usbSt))
@@ -823,7 +833,7 @@ public sealed class LibretroHost : IDisposable
                     _lastPort0RawY = rawLy;
                     _hasPort0RawStick = true;
                 }
-                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, usbDeadzone, zeroX, zeroY);
+                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, portUsbDz, zeroX, zeroY);
             }
 
             if (lx == 0)
@@ -837,12 +847,19 @@ public sealed class LibretroHost : IDisposable
                 else if ((buttonsMask & (1 << (int)RetroButton.Down)) != 0) ly = 32767;
             }
 
-            // Apply analog travel gain (reduces spring force needed to reach screen corners on HOTAS)
-            double gain = port == 0 ? Math.Clamp(AnalogGain, 0.5, 3.0) : 1.0;
-            if (Math.Abs(gain - 1.0) > 0.001)
+            // Apply Port 0 analog gain + anti-deadzone radially so small deflections immediately clear internal ROM deadzones
+            if (port == 0 && (lx != 0 || ly != 0))
             {
-                if (lx != 0) lx = (short)Math.Clamp(Math.Round(lx * gain), -32767, 32767);
-                if (ly != 0) ly = (short)Math.Clamp(Math.Round(ly * gain), -32767, 32767);
+                double gain = Math.Clamp(AnalogGain, 0.5, 3.0);
+                double mag = Math.Sqrt((double)lx * lx + (double)ly * ly);
+                double norm = Math.Min(1.0, mag / 32767.0);
+                double gained = Math.Min(1.0, norm * gain);
+                double outNorm = antiDz > 0.001
+                    ? antiDz + gained * (1.0 - antiDz)
+                    : gained;
+                double scale = (outNorm * 32767.0) / mag;
+                lx = (short)Math.Clamp(Math.Round(lx * scale), -32767, 32767);
+                ly = (short)Math.Clamp(Math.Round(ly * scale), -32767, 32767);
             }
 
             if (invertY && ly != 0)
@@ -1232,6 +1249,8 @@ public sealed class LibretroHost : IDisposable
         AnalogFlightMode = false;
         InvertAnalogY = false;
         AnalogGain = 1.0;
+        AnalogDeadzone = -1.0;
+        AnalogAntiDeadzone = 0.0;
         AnalogTrimX = 0.0;
         AnalogTrimY = 0.0;
     }

@@ -275,6 +275,30 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
+                            <TextBlock Text="Deadzone cloche (gioco al centro):" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AnalogDeadzoneText" Grid.Column="1" Text="3%" FontSize="11" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                        </Grid>
+                        <Slider x:Name="AnalogDeadzoneSlider" Focusable="False" Minimum="0" Maximum="25" Value="3"
+                                TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,6"
+                                ValueChanged="AnalogDeadzoneSlider_ValueChanged"/>
+
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Spinta iniziale (Anti-Deadzone gioco):" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AnalogAntiDeadzoneText" Grid.Column="1" Text="10%" FontSize="11" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                        </Grid>
+                        <Slider x:Name="AnalogAntiDeadzoneSlider" Focusable="False" Minimum="0" Maximum="25" Value="10"
+                                TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,6"
+                                ValueChanged="AnalogAntiDeadzoneSlider_ValueChanged"/>
+
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
                             <TextBlock Text="Guadagno corsa cloche (meno forza molla):" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
                             <TextBlock x:Name="AnalogGainText" Grid.Column="1" Text="1.45×" FontSize="11.5" FontWeight="SemiBold" Foreground="#78B8FF"/>
                         </Grid>
