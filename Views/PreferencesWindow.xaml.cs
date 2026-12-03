@@ -703,10 +703,10 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.ArcadeVectorStyle = VectorDisplayStyle.VectorCrtColor;
         if (sys?.IsVectorDisplay == true)
             App.Library.Settings.VectorStyle = VectorDisplayStyle.VectorCrtP4;
-        App.Library.Settings.VectorBeamWidth = 1.00;
-        App.Library.Settings.VectorGlow = 1.00;
-        App.Library.Settings.VectorFlicker = 0.22;
-        App.Library.Settings.VectorPersistence = 0.68;
+        App.Library.Settings.VectorBeamWidth = AppSettings.DefaultVectorBeamWidth;
+        App.Library.Settings.VectorGlow = AppSettings.DefaultVectorGlow;
+        App.Library.Settings.VectorFlicker = AppSettings.DefaultVectorFlicker;
+        App.Library.Settings.VectorPersistence = AppSettings.DefaultVectorPersistence;
         App.Library.Save();
         PopulateFilterComboForSelectedSystem();
         PopulateVectorBeamControls();

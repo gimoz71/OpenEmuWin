@@ -61,10 +61,10 @@ public partial class GameCanvasView : UserControl
     private VectorDisplayStyle _currentVectorStyle;
     private bool _isVectorActive;
     private ArcadeVectorKind _detectedArcadeVectorKind;
-    private double _beamWidth = 1.00;
-    private double _beamGlow = 1.00;
-    private double _beamFlicker = 0.22;
-    private double _beamPersistence = 0.68;
+    private double _beamWidth = AppSettings.DefaultVectorBeamWidth;
+    private double _beamGlow = AppSettings.DefaultVectorGlow;
+    private double _beamFlicker = AppSettings.DefaultVectorFlicker;
+    private double _beamPersistence = AppSettings.DefaultVectorPersistence;
     private double _vectorFlickerPhase;
 
     private readonly object _presentLock = new();
@@ -1187,10 +1187,10 @@ public partial class GameCanvasView : UserControl
 
         resetBtn.Click += (_, _) =>
         {
-            _beamWidth = 1.00;
-            _beamGlow = 1.00;
-            _beamFlicker = 0.22;
-            _beamPersistence = 0.68;
+            _beamWidth = AppSettings.DefaultVectorBeamWidth;
+            _beamGlow = AppSettings.DefaultVectorGlow;
+            _beamFlicker = AppSettings.DefaultVectorFlicker;
+            _beamPersistence = AppSettings.DefaultVectorPersistence;
             App.Library.Settings.VectorBeamWidth = _beamWidth;
             App.Library.Settings.VectorGlow = _beamGlow;
             App.Library.Settings.VectorFlicker = _beamFlicker;

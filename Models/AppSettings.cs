@@ -83,12 +83,17 @@ public class AppSettings
 
     public VideoFilterMode VideoFilter { get; set; } = VideoFilterMode.CrtScanlines;
     public Dictionary<string, VideoFilterMode> SystemVideoFilters { get; set; } = new();
+    public const double DefaultVectorBeamWidth = 0.50;
+    public const double DefaultVectorGlow = 1.00;
+    public const double DefaultVectorFlicker = 0.50;
+    public const double DefaultVectorPersistence = 0.68;
+
     public VectorDisplayStyle VectorStyle { get; set; } = VectorDisplayStyle.VectorCrtP4;
     public VectorDisplayStyle ArcadeVectorStyle { get; set; } = VectorDisplayStyle.VectorCrtColor;
-    public double VectorBeamWidth { get; set; } = 1.00;
-    public double VectorGlow { get; set; } = 1.00;
-    public double VectorFlicker { get; set; } = 0.22;
-    public double VectorPersistence { get; set; } = 0.68;
+    public double VectorBeamWidth { get; set; } = DefaultVectorBeamWidth;
+    public double VectorGlow { get; set; } = DefaultVectorGlow;
+    public double VectorFlicker { get; set; } = DefaultVectorFlicker;
+    public double VectorPersistence { get; set; } = DefaultVectorPersistence;
     public Dictionary<string, bool> GameVectorOverrides { get; set; } = new();
     public bool MaintainAspectRatio { get; set; } = true;
     public bool IntegerScaling { get; set; } = false;
