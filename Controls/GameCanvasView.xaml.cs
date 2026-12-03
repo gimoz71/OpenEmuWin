@@ -163,9 +163,16 @@ public partial class GameCanvasView : UserControl
             if (system.AvailableCores.Count <= 1)
                 throw;
 
+            bool preferMameFallback = system.Id == "arcade" &&
+                (ConsoleSystem.DetectArcadeVectorKind(game.RomPath, game.Title) != ArcadeVectorKind.None ||
+                 ConsoleSystem.IsLikelyAnalogFlightGame(game.RomPath, game.Title) ||
+                 ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title));
+
             var fallbacks = system.AvailableCores
                 .Where(c => !string.Equals(c.Id, primaryCore.Id, StringComparison.OrdinalIgnoreCase) && cores.IsCoreInstalled(c))
-                .OrderBy(c => c.Id == "fbneo" ? 0 : (c.Id == "mame2003_plus" ? 1 : 2))
+                .OrderBy(c => preferMameFallback
+                    ? (c.Id == "mame" ? 0 : (c.Id == "mame2003_plus" ? 1 : 2))
+                    : (c.Id == "fbneo" ? 0 : (c.Id == "mame2003_plus" ? 1 : 2)))
                 .ToList();
 
             if (fallbacks.Count == 0)
