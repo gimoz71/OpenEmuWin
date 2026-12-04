@@ -843,6 +843,9 @@ public class LibraryService
                             Settings.SystemVideoFilters = diskSettings.SystemVideoFilters ?? new();
                             Settings.VectorStyle = diskSettings.VectorStyle;
                             Settings.ArcadeVectorStyle = diskSettings.ArcadeVectorStyle;
+                            Settings.ArcadeVectorResolution = string.IsNullOrWhiteSpace(diskSettings.ArcadeVectorResolution)
+                                ? AppSettings.DefaultArcadeVectorResolution
+                                : diskSettings.ArcadeVectorResolution;
                             Settings.VectorBeamWidth = diskSettings.VectorBeamWidth;
                             Settings.VectorGlow = diskSettings.VectorGlow;
                             Settings.VectorFlicker = diskSettings.VectorFlicker;
@@ -1094,6 +1097,7 @@ public class LibraryService
             diskSettings.SystemVideoFilters[kv.Key] = kv.Value;
         diskSettings.VectorStyle = Settings.VectorStyle;
         diskSettings.ArcadeVectorStyle = Settings.ArcadeVectorStyle;
+        diskSettings.ArcadeVectorResolution = Settings.ArcadeVectorResolution;
         diskSettings.VectorBeamWidth = Settings.VectorBeamWidth;
         diskSettings.VectorGlow = Settings.VectorGlow;
         diskSettings.VectorFlicker = Settings.VectorFlicker;

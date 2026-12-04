@@ -232,12 +232,25 @@ public partial class GameCanvasView : UserControl
         bool isFbneo = coreFileName.Contains("fbneo", StringComparison.OrdinalIgnoreCase);
         bool isMameCurrent = string.Equals(coreFileName, "mame_libretro.dll", StringComparison.OrdinalIgnoreCase);
 
-        // Render vector arcade games in crisp high-res on MAME (Current) instead of default blurry 640x480
-        // (kept off for raster 240p arcade games so native scanline shaders stay razor sharp)
-        if (isArcade && isMameCurrent && _detectedArcadeVectorKind != ArcadeVectorKind.None)
+        // Render vector arcade games at the user's chosen resolution (or Auto display 4:3)
+        // while keeping raster 240p arcade games at native resolution for crisp scanlines.
+        if (isArcade && _detectedArcadeVectorKind != ArcadeVectorKind.None)
         {
-            options["mame_alternate_renderer"] = "enabled";
-            options["mame_altres"] = "1280x960";
+            double dpiY = 1.0;
+            var ps = PresentationSource.FromVisual(this);
+            if (ps?.CompositionTarget != null)
+                dpiY = ps.CompositionTarget.TransformToDevice.M22;
+            int screenPhysH = (int)Math.Round(SystemParameters.PrimaryScreenHeight * dpiY);
+            string resSetting = App.Library.Settings.ArcadeVectorResolution;
+            if (isMameCurrent)
+            {
+                options["mame_alternate_renderer"] = "enabled";
+                options["mame_altres"] = AppSettings.ResolveArcadeVectorResolution(resSetting, screenPhysH, isMame2003Plus: false);
+            }
+            else if (coreFileName.Contains("mame2003", StringComparison.OrdinalIgnoreCase))
+            {
+                options["mame2003-plus_vector_resolution"] = AppSettings.ResolveArcadeVectorResolution(resSetting, screenPhysH, isMame2003Plus: true);
+            }
         }
         _host.EnableArcadeKeyboardNavigation = isArcade && !isFbneo;
         ArcadeMenuBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
@@ -1272,6 +1285,48 @@ public partial class GameCanvasView : UserControl
                 App.Library.ScheduleSave();
             });
 
+        ComboBox? vecResCombo = null;
+        if (_currentSystem?.Id == "arcade")
+        {
+            var resPanel = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
+            resPanel.Children.Add(new TextBlock
+            {
+                Text = "Risoluzione Vettori MAME (al prossimo avvio)",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(185, 194, 210)),
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+            vecResCombo = new ComboBox
+            {
+                Focusable = false,
+                FontSize = 11.5
+            };
+            string curRes = string.IsNullOrWhiteSpace(App.Library.Settings.ArcadeVectorResolution)
+                ? AppSettings.DefaultArcadeVectorResolution
+                : App.Library.Settings.ArcadeVectorResolution;
+            ComboBoxItem? selRes = null;
+            foreach (var (val, lbl) in AppSettings.ArcadeVectorResolutionChoices)
+            {
+                var item = new ComboBoxItem { Content = lbl, Tag = val };
+                vecResCombo.Items.Add(item);
+                if (string.Equals(val, curRes, StringComparison.OrdinalIgnoreCase)) selRes = item;
+            }
+            vecResCombo.SelectedItem = selRes ?? vecResCombo.Items[0];
+            bool initRes = false;
+            vecResCombo.SelectionChanged += (_, _) =>
+            {
+                if (initRes) return;
+                if (vecResCombo.SelectedItem is ComboBoxItem ci && ci.Tag is string rVal)
+                {
+                    App.Library.Settings.ArcadeVectorResolution = rVal;
+                    App.Library.Save();
+                    ShowToast($"Risoluzione vettori: {ci.Content} (attiva al prossimo avvio)");
+                }
+            };
+            resPanel.Children.Add(vecResCombo);
+            FilterOptionsPanel.Children.Add(resPanel);
+        }
+
         resetBtn.Click += (_, _) =>
         {
             _beamWidth = AppSettings.DefaultVectorBeamWidth;
@@ -1286,6 +1341,13 @@ public partial class GameCanvasView : UserControl
             glowSlider.Value = _beamGlow;
             flickerSlider.Value = _beamFlicker;
             persistSlider.Value = _beamPersistence;
+            if (vecResCombo != null)
+            {
+                App.Library.Settings.ArcadeVectorResolution = AppSettings.DefaultArcadeVectorResolution;
+                foreach (ComboBoxItem ci in vecResCombo.Items)
+                    if (string.Equals(ci.Tag as string, AppSettings.DefaultArcadeVectorResolution, StringComparison.OrdinalIgnoreCase))
+                    { vecResCombo.SelectedItem = ci; break; }
+            }
             _host.SetVectorPersistence(_isVectorActive && _currentVectorStyle != VectorDisplayStyle.VectorClean, _beamPersistence);
             ApplyLiveBeamParameters();
             App.Library.Save();

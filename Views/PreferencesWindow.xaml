@@ -439,6 +439,16 @@
                                     <ComboBox x:Name="ArcadeVectorStyleCombo" Grid.Column="1" SelectionChanged="ArcadeVectorStyleCombo_SelectionChanged"/>
                                 </Grid>
 
+                                <Grid x:Name="ArcadeVectorResRow" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Risoluzione Vettori MAME:" VerticalAlignment="Center" FontSize="12.5"
+                                               ToolTip="Risoluzione interna di rasterizzazione per giochi vettoriali Arcade (effettiva al riavvio del gioco)"/>
+                                    <ComboBox x:Name="ArcadeVectorResCombo" Grid.Column="1" SelectionChanged="ArcadeVectorResCombo_SelectionChanged"/>
+                                </Grid>
+
                                 <Grid Margin="0,4,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>

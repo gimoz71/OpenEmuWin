@@ -626,9 +626,11 @@ public partial class PreferencesWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        // Show Arcade Vector X-Y style only on Arcade (Vectrex already selects its Vector style in FilterCombo above)
+        // Show Arcade Vector X-Y style & resolution only on Arcade (Vectrex already selects its Vector style in FilterCombo above)
         if (ArcadeVectorStyleRow != null)
             ArcadeVectorStyleRow.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
+        if (ArcadeVectorResRow != null)
+            ArcadeVectorResRow.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
 
         bool prevInit = _isInitializing;
         _isInitializing = true;
@@ -652,6 +654,22 @@ public partial class PreferencesWindow : Window
                 if (st == s.ArcadeVectorStyle) sel = item;
             }
             ArcadeVectorStyleCombo.SelectedItem = sel ?? ArcadeVectorStyleCombo.Items[0];
+
+            if (ArcadeVectorResCombo != null)
+            {
+                ArcadeVectorResCombo.Items.Clear();
+                string curRes = string.IsNullOrWhiteSpace(s.ArcadeVectorResolution)
+                    ? AppSettings.DefaultArcadeVectorResolution
+                    : s.ArcadeVectorResolution;
+                ComboBoxItem? selRes = null;
+                foreach (var (val, lbl) in AppSettings.ArcadeVectorResolutionChoices)
+                {
+                    var item = new ComboBoxItem { Content = lbl, Tag = val };
+                    ArcadeVectorResCombo.Items.Add(item);
+                    if (string.Equals(val, curRes, StringComparison.OrdinalIgnoreCase)) selRes = item;
+                }
+                ArcadeVectorResCombo.SelectedItem = selRes ?? ArcadeVectorResCombo.Items[0];
+            }
 
             PrefBeamWidthSlider.Value = Math.Clamp(s.VectorBeamWidth, 0.35, 2.50);
             PrefBeamGlowSlider.Value = Math.Clamp(s.VectorGlow, 0.0, 2.00);
@@ -686,6 +704,17 @@ public partial class PreferencesWindow : Window
         }
     }
 
+    private void ArcadeVectorResCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (ArcadeVectorResCombo.SelectedItem is ComboBoxItem item && item.Tag is string res && !string.IsNullOrWhiteSpace(res))
+        {
+            App.Library.Settings.ArcadeVectorResolution = res;
+            App.Library.Save();
+            SettingsUpdated?.Invoke();
+        }
+    }
+
     private void VectorBeamSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_isInitializing || App.Library == null) return;
@@ -702,6 +731,7 @@ public partial class PreferencesWindow : Window
     {
         var sys = GetSelectedGameplaySystem();
         App.Library.Settings.ArcadeVectorStyle = VectorDisplayStyle.VectorCrtColor;
+        App.Library.Settings.ArcadeVectorResolution = AppSettings.DefaultArcadeVectorResolution;
         if (sys?.IsVectorDisplay == true)
             App.Library.Settings.VectorStyle = VectorDisplayStyle.VectorCrtP4;
         App.Library.Settings.VectorBeamWidth = AppSettings.DefaultVectorBeamWidth;

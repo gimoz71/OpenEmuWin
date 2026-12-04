@@ -87,9 +87,39 @@ public class AppSettings
     public const double DefaultVectorGlow = 1.00;
     public const double DefaultVectorFlicker = 0.50;
     public const double DefaultVectorPersistence = 0.68;
+    public const string DefaultArcadeVectorResolution = "1280x960";
+
+    public static readonly (string Value, string Label)[] ArcadeVectorResolutionChoices =
+    {
+        ("auto",      "Auto (Risoluzione Display 4:3)"),
+        ("1024x768",  "1024 × 768"),
+        ("1280x960",  "1280 × 960 (Predefinita)"),
+        ("1440x1080", "1440 × 1080 (Full HD 4:3)"),
+        ("1600x1200", "1600 × 1200"),
+        ("1920x1440", "1920 × 1440 (QHD 2K 4:3)"),
+        ("2880x2160", "2880 × 2160 (4K UHD 4:3)")
+    };
+
+    public static string ResolveArcadeVectorResolution(string? setting, int screenPhysicalHeight, bool isMame2003Plus = false)
+    {
+        string raw = string.IsNullOrWhiteSpace(setting) ? DefaultArcadeVectorResolution : setting.Trim().ToLowerInvariant();
+        string res = raw switch
+        {
+            "auto" => screenPhysicalHeight >= 2100 ? "2880x2160"
+                    : screenPhysicalHeight >= 1400 ? "1920x1440"
+                    : screenPhysicalHeight >= 1050 ? "1440x1080"
+                    : "1280x960",
+            "1024x768" or "1280x960" or "1440x1080" or "1600x1200" or "1920x1440" or "2880x2160" => raw,
+            _ => DefaultArcadeVectorResolution
+        };
+        if (isMame2003Plus && res == "2880x2160")
+            return "2048x1536";
+        return res;
+    }
 
     public VectorDisplayStyle VectorStyle { get; set; } = VectorDisplayStyle.VectorCrtP4;
     public VectorDisplayStyle ArcadeVectorStyle { get; set; } = VectorDisplayStyle.VectorCrtColor;
+    public string ArcadeVectorResolution { get; set; } = DefaultArcadeVectorResolution;
     public double VectorBeamWidth { get; set; } = DefaultVectorBeamWidth;
     public double VectorGlow { get; set; } = DefaultVectorGlow;
     public double VectorFlicker { get; set; } = DefaultVectorFlicker;
