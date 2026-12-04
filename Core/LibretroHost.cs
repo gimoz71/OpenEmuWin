@@ -884,10 +884,16 @@ public sealed class LibretroHost : IDisposable
             // Apply visual crosshair center trim on Port 0 (compensates for Atari A/D neutral offset even at rest)
             if (port == 0)
             {
-                int trimX = (int)Math.Round(Math.Clamp(AnalogTrimX, -0.5, 0.5) * 32767.0);
-                int trimY = (int)Math.Round(Math.Clamp(AnalogTrimY, -0.5, 0.5) * 32767.0);
-                if (trimX != 0) lx = (short)Math.Clamp(lx + trimX, -32767, 32767);
-                if (trimY != 0) ly = (short)Math.Clamp(ly + trimY, -32767, 32767);
+                // Keep MAME Current analog values inside safe ADC bounds (±28500 ≈ ADC 0x11..0xEF) so Atari
+                // starwars.cpp ADC0809 never hits 0x00 / 0xFF (which triggers 8-bit signed wrap/edge-jump
+                // and corrupts Atari's self-calibration).
+                int maxAxisLimit = (flightMode && string.Equals(ActiveCoreDllName, "mame_libretro.dll", StringComparison.OrdinalIgnoreCase))
+                    ? 28500
+                    : 32767;
+                int trimX = (int)Math.Round(Math.Clamp(AnalogTrimX, -0.5, 0.5) * maxAxisLimit);
+                int trimY = (int)Math.Round(Math.Clamp(AnalogTrimY, -0.5, 0.5) * maxAxisLimit);
+                lx = (short)Math.Clamp(lx + trimX, -maxAxisLimit, maxAxisLimit);
+                ly = (short)Math.Clamp(ly + trimY, -maxAxisLimit, maxAxisLimit);
             }
 
             LibretroShimLoader.SetInputPort((uint)port, buttonsMask, lx, ly, rx, ry);

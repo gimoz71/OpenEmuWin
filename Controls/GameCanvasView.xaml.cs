@@ -263,6 +263,9 @@ public partial class GameCanvasView : UserControl
         bool tbDefault = isArcade && (ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title) ||
                                       (_analogFlightActive && !hasPhysicalStick));
         _trackballActive = isArcade && (App.Library.Settings.GameTrackballOverrides.TryGetValue(game.Id, out bool tbOv) ? tbOv : tbDefault);
+        // Only enable MAME Current mouse when mouse/trackball mode is active (prevents relative mouse fighting HOTAS absolute axes)
+        if (isArcade && isMameCurrent)
+            options["mame_mouse_enable"] = _trackballActive ? "enabled" : "disabled";
         _invertYActive = isArcade && App.Library.Settings.GameInvertYOverrides.TryGetValue(game.Id, out bool invY) && invY;
         double tbSens = App.Library.Settings.GameTrackballSensitivity.TryGetValue(game.Id, out double sVal)
             ? sVal
