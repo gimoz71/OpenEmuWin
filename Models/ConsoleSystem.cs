@@ -662,7 +662,7 @@ public class ConsoleSystem
                         ["mame_mouse_enable"] = "disabled",
                         ["mame_lightgun_mode"] = "none",
                         ["mame_joystick_deadzone"] = "0.0",
-                        ["mame_joystick_saturation"] = "1.0"
+                        ["mame_joystick_saturation"] = "0.85"
                     }
                 },
                 new()

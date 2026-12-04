@@ -270,7 +270,7 @@ public partial class GameCanvasView : UserControl
         double tbSens = App.Library.Settings.GameTrackballSensitivity.TryGetValue(game.Id, out double sVal)
             ? sVal
             : App.Library.Settings.DefaultTrackballSensitivity;
-        double defaultGain = _analogFlightActive ? 1.45 : 1.0;
+        double defaultGain = _analogFlightActive ? (isMameCurrent ? 1.15 : 1.45) : 1.0;
         double analogGain = App.Library.Settings.GameAnalogGainOverrides.TryGetValue(game.Id, out double gVal)
             ? Math.Clamp(gVal, 1.0, 2.5)
             : defaultGain;
@@ -278,7 +278,7 @@ public partial class GameCanvasView : UserControl
         double analogDz = App.Library.Settings.GameAnalogDeadzoneOverrides.TryGetValue(game.Id, out double dzVal)
             ? Math.Clamp(dzVal, 0.0, 0.25)
             : defaultDz;
-        double defaultAntiDz = _analogFlightActive ? 0.10 : 0.0;
+        double defaultAntiDz = _analogFlightActive ? (isMameCurrent ? 0.0 : 0.10) : 0.0;
         double analogAntiDz = App.Library.Settings.GameAnalogAntiDeadzoneOverrides.TryGetValue(game.Id, out double adzVal)
             ? Math.Clamp(adzVal, 0.0, 0.25)
             : defaultAntiDz;

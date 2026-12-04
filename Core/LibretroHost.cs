@@ -820,7 +820,16 @@ public sealed class LibretroHost : IDisposable
                 }
                 short cx = (short)Math.Clamp(gp.sThumbLX - zeroX, -32767, 32767);
                 short cy = (short)Math.Clamp(gp.sThumbLY - zeroY, -32767, 32767);
-                (lx, ly) = XInputReader.ApplyRadialDeadzone(cx, cy, portXinputDz, squareOutput: flightMode && port == 0);
+                if (flightMode && port == 0)
+                {
+                    // Decoupled per-axis deadzone for flight yokes (prevents X/Y cross-axis coupling near stops)
+                    lx = ApplyIndependentAxisDeadzone(cx, portXinputDz);
+                    ly = (short)-ApplyIndependentAxisDeadzone(cy, portXinputDz); // Libretro Y+ is down
+                }
+                else
+                {
+                    (lx, ly) = XInputReader.ApplyRadialDeadzone(cx, cy, portXinputDz, squareOutput: false);
+                }
                 (rx, ry) = XInputReader.ApplyRadialDeadzone(gp.sThumbRX, gp.sThumbRY, defaultXinputDeadzone);
             }
             else if (resolvedPad != null && resolvedPad.StartsWith("usb:", StringComparison.OrdinalIgnoreCase) &&
@@ -832,8 +841,24 @@ public sealed class LibretroHost : IDisposable
                     _lastPort0RawX = rawLx;
                     _lastPort0RawY = rawLy;
                     _hasPort0RawStick = true;
+                    if (flightMode)
+                    {
+                        short cx = (short)Math.Clamp(rawLx - zeroX, -32767, 32767);
+                        short cy = (short)Math.Clamp(rawLy - zeroY, -32767, 32767);
+                        // Decoupled per-axis deadzone for flight yokes / HOTAS (zero cross-axis jump at edges)
+                        lx = ApplyIndependentAxisDeadzone(cx, portUsbDz);
+                        ly = (short)-ApplyIndependentAxisDeadzone(cy, portUsbDz); // Libretro Y+ is down
+                        (_, _, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, portUsbDz, zeroX, zeroY, squareOutput: false);
+                    }
+                    else
+                    {
+                        (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, portUsbDz, zeroX, zeroY, squareOutput: false);
+                    }
                 }
-                (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, portUsbDz, zeroX, zeroY, squareOutput: flightMode && port == 0);
+                else
+                {
+                    (lx, ly, rx, ry) = UsbJoystickReader.GetAnalogAxes(in usbSt, portUsbDz, zeroX, zeroY, squareOutput: false);
+                }
             }
 
             if (lx == 0)
@@ -853,16 +878,10 @@ public sealed class LibretroHost : IDisposable
                 double gain = Math.Clamp(AnalogGain, 0.5, 3.0);
                 if (flightMode)
                 {
-                    // Square-norm (Chebyshev L-infinity): preserves sharp 90° corners on [-32767..+32767]^2
-                    double maxAxis = Math.Max(Math.Abs((double)lx), Math.Abs((double)ly));
-                    double norm = Math.Min(1.0, maxAxis / 32767.0);
-                    double gained = Math.Min(1.0, norm * gain);
-                    double outNorm = antiDz > 0.001
-                        ? antiDz + gained * (1.0 - antiDz)
-                        : gained;
-                    double scale = (outNorm * 32767.0) / maxAxis;
-                    lx = (short)Math.Clamp(Math.Round(lx * scale), -32767, 32767);
-                    ly = (short)Math.Clamp(Math.Round(ly * scale), -32767, 32767);
+                    // Strictly independent per-axis scaling: saturating X at the edge never causes Y to jump
+                    // (fixes cross-axis edge jitter on HOTAS/flight yokes while preserving full 90° corners).
+                    lx = ApplyFlightAxisCurve(lx, gain, antiDz);
+                    ly = ApplyFlightAxisCurve(ly, gain, antiDz);
                 }
                 else
                 {
@@ -881,23 +900,41 @@ public sealed class LibretroHost : IDisposable
             if (invertY && ly != 0)
                 ly = ly == short.MinValue ? short.MaxValue : (short)-ly;
 
-            // Apply visual crosshair center trim on Port 0 (compensates for Atari A/D neutral offset even at rest)
+            // Apply visual crosshair center trim on Port 0 (compensates for Atari A/D neutral offset even at rest).
+            // Always allow full ±32767 so Atari Star Wars / ESB ADC0809 self-calibration reaches 0x00/0xFF
+            // and centers cleanly at (50%, 55%) instead of locking off-center.
             if (port == 0)
             {
-                // Keep MAME Current analog values inside safe ADC bounds (±28500 ≈ ADC 0x11..0xEF) so Atari
-                // starwars.cpp ADC0809 never hits 0x00 / 0xFF (which triggers 8-bit signed wrap/edge-jump
-                // and corrupts Atari's self-calibration).
-                int maxAxisLimit = (flightMode && string.Equals(ActiveCoreDllName, "mame_libretro.dll", StringComparison.OrdinalIgnoreCase))
-                    ? 28500
-                    : 32767;
-                int trimX = (int)Math.Round(Math.Clamp(AnalogTrimX, -0.5, 0.5) * maxAxisLimit);
-                int trimY = (int)Math.Round(Math.Clamp(AnalogTrimY, -0.5, 0.5) * maxAxisLimit);
-                lx = (short)Math.Clamp(lx + trimX, -maxAxisLimit, maxAxisLimit);
-                ly = (short)Math.Clamp(ly + trimY, -maxAxisLimit, maxAxisLimit);
+                int trimX = (int)Math.Round(Math.Clamp(AnalogTrimX, -0.5, 0.5) * 32767.0);
+                int trimY = (int)Math.Round(Math.Clamp(AnalogTrimY, -0.5, 0.5) * 32767.0);
+                lx = (short)Math.Clamp(lx + trimX, -32767, 32767);
+                ly = (short)Math.Clamp(ly + trimY, -32767, 32767);
             }
 
             LibretroShimLoader.SetInputPort((uint)port, buttonsMask, lx, ly, rx, ry);
         }
+    }
+
+    private static short ApplyIndependentAxisDeadzone(short value, short deadzone)
+    {
+        int av = Math.Abs((int)value);
+        if (av <= deadzone) return 0;
+        double span = Math.Max(32767.0 - deadzone, 1.0);
+        double norm = Math.Min(1.0, (av - deadzone) / span);
+        int mag = (int)Math.Clamp(Math.Round(norm * 32767.0), 0, 32767);
+        return (short)(value < 0 ? -mag : mag);
+    }
+
+    private static short ApplyFlightAxisCurve(short value, double gain, double antiDz)
+    {
+        if (value == 0) return 0;
+        double norm = Math.Min(1.0, Math.Abs((double)value) / 32767.0);
+        double gained = Math.Min(1.0, norm * gain);
+        double outNorm = antiDz > 0.001
+            ? antiDz + gained * (1.0 - antiDz)
+            : gained;
+        int mag = (int)Math.Clamp(Math.Round(outNorm * 32767.0), 0, 32767);
+        return (short)(value < 0 ? -mag : mag);
     }
 
     private unsafe void PumpShimOutputs()
