@@ -116,6 +116,10 @@
                                 Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,6,0" Click="ScanLibrary_Click"
                                 ToolTip="Scansiona le cartelle ROM e aggiorna titoli e copertine"/>
 
+                        <Button x:Name="FetchCoversBtn" Content="🖼 Copertine" Style="{StaticResource ToolbarButtonStyle}"
+                                Height="28" Padding="9,0" VerticalAlignment="Center" Margin="0,0,6,0" Click="FetchMissingCovers_Click"
+                                ToolTip="Aggiorna tutte le copertine mancanti in libreria"/>
+
                         <Button Content="+ Aggiungi ROM" Style="{StaticResource ToolbarButtonStyle}"
                                 Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,10,0" Click="AddRoms_Click" ToolTip="Importa file ROM o archivi ZIP"/>
 

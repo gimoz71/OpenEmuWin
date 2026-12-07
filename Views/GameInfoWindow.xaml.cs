@@ -446,6 +446,32 @@ public partial class GameInfoWindow : Window
     private void LightboxBackdrop_Click(object sender, MouseButtonEventArgs e) => LightboxOverlay.Visibility = Visibility.Collapsed;
     private void LightboxCard_StopPropagation(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
+    private void HeroCover_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => ChangeCover_Click(sender, e);
+
+    private void ChangeCover_Click(object sender, RoutedEventArgs e)
+    {
+        var game = CurrentGame;
+        var picker = new CoverPickerWindow(game) { Owner = this };
+        if (picker.ShowDialog() == true && picker.CoverChanged)
+        {
+            HeroCoverImg.Source = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!) : null;
+        }
+    }
+
+    private void LightboxSetCover_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lightboxShots.Count == 0 || _lightboxIndex < 0 || _lightboxIndex >= _lightboxShots.Count)
+            return;
+        var shot = _lightboxShots[_lightboxIndex];
+        if (string.IsNullOrWhiteSpace(shot.LocalPath) || !File.Exists(shot.LocalPath))
+            return;
+
+        var game = CurrentGame;
+        App.Library.SetCustomBoxArtAndNotify(game, shot.LocalPath);
+        HeroCoverImg.Source = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!) : null;
+        LightboxCaptionText.Text = $"✓ Impostata come copertina — {shot.Label}";
+    }
+
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (LightboxOverlay.Visibility == Visibility.Visible || MainScrollViewer.ScrollableHeight <= 0)

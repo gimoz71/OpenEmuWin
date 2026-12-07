@@ -134,6 +134,10 @@ public class RomIdentifierService
             {
                 (serial, embeddedTitle, iconPng) = ReadPspIsoInfo(game.RomPath);
             }
+            else if (system.Id == "gc")
+            {
+                (serial, embeddedTitle) = ReadGameCubeIsoInfo(game.RomPath);
+            }
         }
         else if (!string.IsNullOrWhiteSpace(game.Crc32) && game.Crc32 != "00000000")
         {
@@ -380,5 +384,33 @@ public class RomIdentifierService
             }
         }
         return null;
+    }
+
+    private static (string? Serial, string? Title) ReadGameCubeIsoInfo(string romPath)
+    {
+        try
+        {
+            using var fs = File.OpenRead(romPath);
+            byte[] header = new byte[0x80];
+            if (fs.Read(header, 0, header.Length) < 0x40) return (null, null);
+
+            // Standard GameCube disc magic word at offset 0x1C: C2 33 9F 3D
+            bool isRawGc = header[0x1C] == 0xC2 && header[0x1D] == 0x33 &&
+                           header[0x1E] == 0x9F && header[0x1F] == 0x3D;
+            if (!isRawGc) return (null, null);
+
+            string serial = System.Text.Encoding.ASCII.GetString(header, 0, 6).Trim('\0', ' ');
+            if (serial.Length != 6 || !serial.All(c => char.IsLetterOrDigit(c)))
+                serial = "";
+
+            int titleEnd = Array.IndexOf(header, (byte)0, 0x20, 0x60);
+            int titleLen = titleEnd > 0x20 ? titleEnd - 0x20 : 0x60;
+            string title = System.Text.Encoding.ASCII.GetString(header, 0x20, titleLen).Trim();
+            return (string.IsNullOrEmpty(serial) ? null : serial, string.IsNullOrWhiteSpace(title) ? null : title);
+        }
+        catch
+        {
+            return (null, null);
+        }
     }
 }

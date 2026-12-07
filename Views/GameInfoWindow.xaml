@@ -58,7 +58,9 @@
 
                     <Border x:Name="HeroCoverBorder" Grid.Column="0" Width="148" Height="194"
                             CornerRadius="8" Background="#1E2027" BorderBrush="#343844" BorderThickness="1"
-                            ClipToBounds="True" VerticalAlignment="Top">
+                            ClipToBounds="True" VerticalAlignment="Top" Cursor="Hand"
+                            ToolTip="Clicca per scegliere o cambiare copertina"
+                            MouseLeftButtonUp="HeroCover_MouseLeftButtonUp">
                         <Border.Effect>
                             <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.55" Color="Black"/>
                         </Border.Effect>
@@ -88,7 +90,10 @@
                                     Width="32" Height="30" Margin="0,0,6,6" Padding="0" FontSize="14" VerticalAlignment="Center"
                                     ToolTip="Aggiungi / rimuovi dai Preferiti" Click="Fav_Click"/>
                             <Button x:Name="RefreshBtn" Content="↻  Aggiorna" Style="{StaticResource ToolbarButtonStyle}"
-                                    Height="30" Margin="0,0,10,6" Padding="12,0" FontSize="12" VerticalAlignment="Center" Click="Refresh_Click"/>
+                                    Height="30" Margin="0,0,6,6" Padding="12,0" FontSize="12" VerticalAlignment="Center" Click="Refresh_Click"/>
+                            <Button x:Name="ChangeCoverBtn" Content="🖼  Copertina" Style="{StaticResource SubtleButtonStyle}"
+                                    Height="26" Margin="0,0,6,6" Padding="10,0" FontSize="11.5" VerticalAlignment="Center"
+                                    ToolTip="Scegli copertina online o da file locale" Click="ChangeCover_Click"/>
                             <Button x:Name="ManualBtn" Content="📖  Manuale PDF" Style="{StaticResource SubtleButtonStyle}"
                                     Height="26" Margin="0,0,6,6" Padding="10,0" FontSize="11.5" VerticalAlignment="Center" Click="Manual_Click"/>
                             <Button x:Name="WikiBtn" Content="Scheda web ↗" Style="{StaticResource SubtleButtonStyle}"
@@ -167,6 +172,8 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="LightboxCaptionText" Grid.Column="0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button x:Name="LightboxSetCoverBtn" Content="🖼 Imposta come copertina" Style="{StaticResource ToolbarButtonStyle}"
+                                        Height="28" Padding="10,0" Margin="0,0,10,0" FontSize="11.5" Click="LightboxSetCover_Click"/>
                                 <Button Content="‹" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,6,0" Click="LightboxPrev_Click"/>
                                 <Button Content="›" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,10,0" Click="LightboxNext_Click"/>
                                 <Button Content="Chiudi" Style="{StaticResource ToolbarButtonStyle}" Padding="12,5" Click="LightboxClose_Click"/>

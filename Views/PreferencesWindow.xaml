@@ -248,6 +248,34 @@
                             <CheckBox x:Name="AutoBoxArtCheck" Content="Scarica automaticamente le copertine ufficiali quando importi una ROM"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"
                                       Checked="LibraryOption_Changed" Unchecked="LibraryOption_Changed"/>
+
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Priorità regione copertine:" FontSize="12"
+                                           Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <ComboBox x:Name="CoverRegionCombo" Grid.Column="1" Height="28" MaxWidth="280" HorizontalAlignment="Left"
+                                          SelectionChanged="CoverRegionCombo_SelectionChanged">
+                                    <ComboBoxItem Content="Europa → USA → Giappone (Predefinita)" Tag="eu_us_jp"/>
+                                    <ComboBoxItem Content="USA → Europa → Giappone" Tag="us_eu_jp"/>
+                                    <ComboBoxItem Content="Giappone → USA → Europa" Tag="jp_us_eu"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="SteamGridDB API Key (opzionale):" FontSize="12"
+                                           Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <TextBox x:Name="SteamGridDbKeyBox" Grid.Column="1" Style="{StaticResource SearchBoxStyle}"
+                                         Height="28" MaxWidth="280" HorizontalAlignment="Left" Padding="8,4"
+                                         ToolTip="Chiave API gratuita da steamgriddb.com per copertine verticali HD extra"
+                                         LostFocus="SteamGridDbKeyBox_LostFocus"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 

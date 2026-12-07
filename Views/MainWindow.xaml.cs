@@ -205,6 +205,55 @@ public partial class MainWindow : Window
 
     private async void ScanLibrary_Click(object sender, RoutedEventArgs e) => await RunLibraryScanAsync(true);
 
+    private async void FetchMissingCovers_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isScanning) return;
+        int missingCount = App.Library.Games.Count(g => !g.HasCoverArt);
+        if (missingCount == 0)
+        {
+            ScanStatusText.Text = "Tutte le copertine della libreria sono già presenti";
+            return;
+        }
+
+        _scanCts?.Dispose();
+        _scanCts = new CancellationTokenSource();
+        var ct = _scanCts.Token;
+        bool canceled = false;
+        int found = 0;
+        int total = missingCount;
+
+        BeginScanUi($"Ricerca {missingCount} copertine mancanti...");
+        if (FetchCoversBtn != null) FetchCoversBtn.IsEnabled = false;
+        try
+        {
+            var artProgress = new Progress<(int done, int total, int found)>(p =>
+            {
+                double pct = p.total > 0 ? (double)p.done * 100.0 / p.total : 0;
+                UpdateScanUi($"Copertine mancanti: {p.done}/{p.total} ({p.found} trovate)", null, pct, p.total <= 0);
+            });
+            var res = await Task.Run(() => App.Library.FetchMissingBoxArtAsync(true, artProgress, ct), ct);
+            found = res.found;
+            total = res.total;
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+        finally
+        {
+            if (ct.IsCancellationRequested) canceled = true;
+            _scanCts?.Dispose();
+            _scanCts = null;
+            if (FetchCoversBtn != null) FetchCoversBtn.IsEnabled = true;
+
+            string msg = canceled
+                ? $"Aggiornamento copertine interrotto ({found} trovate)"
+                : $"Copertine aggiornate: {found}/{total} trovate";
+            EndScanUi(msg);
+            RefreshCurrentView();
+        }
+    }
+
     private void CancelScan_Click(object sender, RoutedEventArgs e)
     {
         _scanCts?.Cancel();
@@ -1168,6 +1217,15 @@ public partial class MainWindow : Window
         renameItem.Click += (_, _) => PromptRenameGame(game);
         cm.Items.Add(renameItem);
 
+        var pickOnlineArt = new MenuItem { Header = "Scegli copertina online..." };
+        pickOnlineArt.Click += (_, _) =>
+        {
+            var picker = new CoverPickerWindow(game) { Owner = this };
+            if (picker.ShowDialog() == true && picker.CoverChanged)
+                RefreshCurrentView();
+        };
+        cm.Items.Add(pickOnlineArt);
+
         var setArt = new MenuItem { Header = "Imposta copertina personalizzata..." };
         setArt.Click += (_, _) =>
         {
@@ -1178,8 +1236,7 @@ public partial class MainWindow : Window
             };
             if (dlg.ShowDialog() == true)
             {
-                App.Library.BoxArt.SetCustomBoxArt(game, dlg.FileName);
-                App.Library.Save();
+                App.Library.SetCustomBoxArtAndNotify(game, dlg.FileName);
                 RefreshCurrentView();
             }
         };

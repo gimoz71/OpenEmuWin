@@ -439,6 +439,8 @@ public class GameInfoService
             AddImg("url_image_title", "Titolo");
             AddImg("url_image_ingame", "In-Game");
             AddImg("url_image_flyer", "Flyer");
+            AddImg("url_image_cabinet", "Cabinato");
+            AddImg("url_image_marquee", "Marquee");
 
             var res = new ArcadeInfoResult(
                 shortTitle,

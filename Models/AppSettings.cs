@@ -196,6 +196,10 @@ public class AppSettings
     public bool SeparateGameWindow { get; set; } = true;
     public bool StartGamesInFullscreen { get; set; } = false;
     public bool AutoFetchBoxArt { get; set; } = true;
+    /// <summary>Preferred cover art region order: "eu_us_jp", "us_eu_jp", or "jp_us_eu".</summary>
+    public string CoverRegionPriority { get; set; } = "eu_us_jp";
+    /// <summary>Optional SteamGridDB API key for HD vertical grid covers.</summary>
+    public string SteamGridDbApiKey { get; set; } = "";
     public double Volume { get; set; } = 0.85;
     public double CoverZoom { get; set; } = 165.0;
     public Dictionary<string, InputMappingProfile> SystemControls { get; set; } = new();

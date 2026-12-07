@@ -15,13 +15,16 @@ namespace OpenEmuWin.Services;
 
 public record BoxArtFetchResult(string? LocalPath, string? SourceName, string? ResolvedTitle = null);
 
+public record CoverCandidate(string Url, string SourceLabel, string Caption);
+
 /// <summary>
-/// 5-layer redundant box art & artwork fetcher:
-///   1. GitHub libretro-thumbnails (Named_Boxarts) matched via No-Intro DAT CRC32 + OpenVGDB + fuzzy index
+/// 6-layer redundant box art & artwork fetcher:
+///   1. Libretro Thumbnails CDN (thumbnails.libretro.com, zero rate-limit) + GitHub fallback (Named_Boxarts)
 ///   2. OpenVGDB releaseCoverFront (with legacy TGDB CDN URL rewrite)
-///   3. Console-specific sources: Arcade Italia API (Arcade), GameTDB (NDS), Embedded ICON0.PNG (PSP)
-///   4. GitHub libretro-thumbnails fallback folders (Named_Titles -> Named_Snaps)
+///   3. Console-specific sources: Arcade Italia API (Arcade), GameTDB (NDS & GameCube), Embedded ICON0.PNG (PSP), optional SteamGridDB
+///   4. Libretro Thumbnails fallback folders (Named_Titles -> Named_Snaps)
 ///   5. Wikipedia REST PageImage API
+///   6. Web Image Search fallback (Wikimedia Commons + Bing Image search)
 /// </summary>
 public class BoxArtService
 {
@@ -41,6 +44,8 @@ public class BoxArtService
     public RomIdentifierService RomIdentifier { get; }
     internal HttpClient SharedHttp => _http;
     internal SemaphoreSlim ArcadeItaliaGate => _arcadeItaliaLock;
+    public string RegionPriority { get; set; } = "eu_us_jp";
+    public string SteamGridDbApiKey { get; set; } = "";
 
     public List<string> BuildTitleSearchCandidates(params string?[] raw) => BuildSearchCandidates(raw);
     internal static string StripTitleTags(string s) => StripTags(s);
@@ -191,12 +196,18 @@ public class BoxArtService
                 return new BoxArtFetchResult(saved, "OpenVGDB", resolvedTitle);
         }
 
-        // Source 3: Console-specific sources (GameTDB for NDS, Embedded ICON0.PNG for PSP)
+        // Source 3: Console-specific sources (GameTDB for NDS & GameCube, Embedded ICON0.PNG for PSP, optional SteamGridDB)
         if (system.Id == "nds" && !string.IsNullOrWhiteSpace(identity.Serial))
         {
             var tdb = await TryFetchGameTdbDsAsync(game.Id, identity.Serial, ct);
             if (tdb != null)
                 return new BoxArtFetchResult(tdb, "GameTDB", resolvedTitle);
+        }
+        if (system.Id == "gc" && !string.IsNullOrWhiteSpace(identity.Serial))
+        {
+            var tdbGc = await TryFetchGameTdbGcAsync(game.Id, identity.Serial, ct);
+            if (tdbGc != null)
+                return new BoxArtFetchResult(tdbGc, "GameTDB-GC", resolvedTitle);
         }
         if (system.Id == "psp" && identity.EmbeddedPngIcon is { Length: >= 800 })
         {
@@ -204,8 +215,18 @@ public class BoxArtService
             if (savedIcon != null)
                 return new BoxArtFetchResult(savedIcon, "PSP-ISO", resolvedTitle);
         }
+        if (!string.IsNullOrWhiteSpace(SteamGridDbApiKey))
+        {
+            var sgdbUrls = await QuerySteamGridDbUrlsAsync(allTitles.FirstOrDefault() ?? game.Title, ct);
+            foreach (var u in sgdbUrls.Take(2))
+            {
+                var saved = await DownloadAndValidateImageAsync(game.Id, u, ct);
+                if (saved != null)
+                    return new BoxArtFetchResult(saved, "SteamGridDB", resolvedTitle);
+            }
+        }
 
-        // Source 4: GitHub libretro-thumbnails fallback artwork (Named_Titles -> Named_Snaps)
+        // Source 4: Libretro Thumbnails fallback artwork (Named_Titles -> Named_Snaps)
         var ghFallback = await TryFetchFromGitHubReposAsync(game, system, allTitles, new[] { "Named_Titles", "Named_Snaps" }, ct);
         if (ghFallback.LocalPath != null)
             return ghFallback with { ResolvedTitle = resolvedTitle ?? ghFallback.ResolvedTitle };
@@ -214,6 +235,15 @@ public class BoxArtService
         var wiki = await TryFetchWikipediaAsync(game.Id, system, allTitles, ct);
         if (wiki != null)
             return new BoxArtFetchResult(wiki, "Wikipedia", resolvedTitle);
+
+        // Source 6: Web Image Search fallback (Wikimedia Commons + Bing Images)
+        var webUrls = await SearchWebCoverUrlsAsync(allTitles.FirstOrDefault() ?? game.Title, system.ShortName, ct);
+        foreach (var (u, src) in webUrls.Take(3))
+        {
+            var saved = await DownloadAndValidateImageAsync(game.Id, u, ct);
+            if (saved != null)
+                return new BoxArtFetchResult(saved, src, resolvedTitle);
+        }
 
         return new BoxArtFetchResult(null, null, resolvedTitle);
     }
@@ -303,9 +333,13 @@ public class BoxArtService
                 (DateTime.UtcNow - File.GetLastWriteTimeUtc(cacheFile)) < TimeSpan.FromDays(30) &&
                 new FileInfo(cacheFile).Length > 100;
 
-            if (!cacheValid && !_githubApiRateLimited)
+            if (!cacheValid)
             {
-                var paths = await FetchGitHubRepoPathsAsync(repo, ct);
+                // Primary: official Libretro CDN directory index (thumbnails.libretro.com) — ZERO GitHub API rate-limit!
+                var paths = await FetchLibretroCdnPathsAsync(repo, ct);
+                if ((paths == null || paths.Count == 0) && !_githubApiRateLimited)
+                    paths = await FetchGitHubRepoPathsAsync(repo, ct);
+
                 if (paths is { Count: > 0 })
                 {
                     await File.WriteAllLinesAsync(cacheFile, paths, ct);
@@ -327,6 +361,42 @@ public class BoxArtService
         }
         return null;
     }
+
+    private async Task<List<string>?> FetchLibretroCdnPathsAsync(string repo, CancellationToken ct)
+    {
+        try
+        {
+            string cdnSys = RepoToCdnSystemName(repo);
+            string[] folders = { "Named_Boxarts", "Named_Titles", "Named_Snaps" };
+            var results = new List<string>(2048);
+            var hrefRx = new Regex(@"href=""([^""]+\.(?:png|jpg))""", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+            foreach (var folder in folders)
+            {
+                string url = $"https://thumbnails.libretro.com/{Uri.EscapeDataString(cdnSys)}/{folder}/";
+                using var resp = await _http.GetAsync(url, ct);
+                if (!resp.IsSuccessStatusCode) continue;
+                string html = await resp.Content.ReadAsStringAsync(ct);
+                foreach (Match m in hrefRx.Matches(html))
+                {
+                    string rawHref = m.Groups[1].Value;
+                    if (rawHref.StartsWith("http", StringComparison.OrdinalIgnoreCase) || rawHref.Contains('/'))
+                        continue;
+                    string decoded = Uri.UnescapeDataString(rawHref);
+                    if (!string.IsNullOrWhiteSpace(decoded))
+                        results.Add($"{folder}/{decoded}");
+                }
+            }
+
+            return results.Count > 0 ? results.Distinct().ToList() : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string RepoToCdnSystemName(string repo) => repo.Replace('_', ' ');
 
     private async Task<List<string>?> FetchGitHubRepoPathsAsync(string repo, CancellationToken ct)
     {
@@ -436,7 +506,7 @@ public class BoxArtService
     }
 
     private static string BuildRawGitHubUrl(string repo, string folder, string fileName) =>
-        $"https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/{folder}/{Uri.EscapeDataString(fileName)}";
+        $"https://thumbnails.libretro.com/{Uri.EscapeDataString(RepoToCdnSystemName(repo))}/{folder}/{Uri.EscapeDataString(fileName)}";
 
     /// <summary>
     /// Resolves Libretro Named_Titles ("Titolo") and Named_Snaps ("In-Game") sample screenshot URLs
@@ -692,7 +762,7 @@ public class BoxArtService
     // Fuzzy Index Matching & Title Normalization
     // -------------------------------------------------------------------------
 
-    private static (string Folder, string FileName)? FindBestIndexMatch(
+    private (string Folder, string FileName)? FindBestIndexMatch(
         RepoIndex index,
         string targetFolder,
         List<string> titleCandidates)
@@ -734,7 +804,7 @@ public class BoxArtService
             {
                 double score = ScoreCandidate(nq, e.NormTitle, e.RawBase);
                 if (score > entryBest) entryBest = score;
-                if (entryBest >= 1.05) break;
+                if (entryBest >= 1.06) break;
             }
 
             if (entryBest > bestScore)
@@ -747,7 +817,7 @@ public class BoxArtService
         return bestScore >= 0.80 ? best : null;
     }
 
-    private static double ScoreCandidate(string normQuery, string normEntry, string rawBase)
+    private double ScoreCandidate(string normQuery, string normEntry, string rawBase)
     {
         if (normQuery == normEntry)
             return 1.00 + RegionBonus(rawBase);
@@ -763,14 +833,41 @@ public class BoxArtService
         return sim + RegionBonus(rawBase);
     }
 
-    private static double RegionBonus(string rawBase)
+    private double RegionBonus(string rawBase)
     {
         double bonus = 0.0;
-        if (rawBase.Contains("(USA)", StringComparison.OrdinalIgnoreCase)) bonus += 0.06;
-        else if (rawBase.Contains("(USA, Europe)", StringComparison.OrdinalIgnoreCase)) bonus += 0.055;
-        else if (rawBase.Contains("(World)", StringComparison.OrdinalIgnoreCase)) bonus += 0.05;
-        else if (rawBase.Contains("(Europe)", StringComparison.OrdinalIgnoreCase)) bonus += 0.04;
-        else if (rawBase.Contains("(Japan)", StringComparison.OrdinalIgnoreCase)) bonus += 0.02;
+        string prio = RegionPriority ?? "eu_us_jp";
+        bool isEu = rawBase.Contains("(Europe", StringComparison.OrdinalIgnoreCase) ||
+                    rawBase.Contains("(Italy", StringComparison.OrdinalIgnoreCase);
+        bool isUs = rawBase.Contains("(USA)", StringComparison.OrdinalIgnoreCase);
+        bool isUsEu = rawBase.Contains("(USA, Europe)", StringComparison.OrdinalIgnoreCase) ||
+                      rawBase.Contains("(Europe, USA)", StringComparison.OrdinalIgnoreCase);
+        bool isWorld = rawBase.Contains("(World)", StringComparison.OrdinalIgnoreCase);
+        bool isJp = rawBase.Contains("(Japan", StringComparison.OrdinalIgnoreCase);
+
+        if (prio == "jp_us_eu")
+        {
+            if (isJp) bonus += 0.065;
+            else if (isWorld) bonus += 0.055;
+            else if (isUs || isUsEu) bonus += 0.045;
+            else if (isEu) bonus += 0.035;
+        }
+        else if (prio == "us_eu_jp")
+        {
+            if (isUs) bonus += 0.065;
+            else if (isUsEu) bonus += 0.060;
+            else if (isWorld) bonus += 0.055;
+            else if (isEu) bonus += 0.045;
+            else if (isJp) bonus += 0.020;
+        }
+        else // default: eu_us_jp
+        {
+            if (isEu) bonus += 0.065;
+            else if (isUsEu) bonus += 0.060;
+            else if (isWorld) bonus += 0.055;
+            else if (isUs) bonus += 0.045;
+            else if (isJp) bonus += 0.020;
+        }
 
         if (rawBase.Contains("(Beta", StringComparison.OrdinalIgnoreCase) ||
             rawBase.Contains("(Proto", StringComparison.OrdinalIgnoreCase) ||
@@ -988,6 +1085,318 @@ public class BoxArtService
         string targetFile = Path.Combine(_boxArtDir, $"{gameId}{ext}");
         await File.WriteAllBytesAsync(targetFile, bytes);
         return targetFile;
+    }
+
+    // -------------------------------------------------------------------------
+    // Source 3C: GameTDB (GameCube 6-char GameID covers)
+    // -------------------------------------------------------------------------
+
+    private List<string> BuildGameTdbRegionOrder(string serial)
+    {
+        var regions = new List<string>();
+        char regionChar = serial.Length >= 4 ? serial[3] : 'E';
+        if (regionChar == 'P' || regionChar == 'X' || regionChar == 'Y' || regionChar == 'D' || regionChar == 'F' || regionChar == 'I')
+        {
+            regions.Add("EN");
+            regions.Add("EU");
+            regions.Add("IT");
+        }
+        else if (regionChar == 'E') regions.Add("US");
+        else if (regionChar == 'J') regions.Add("JA");
+
+        string[] prioOrder = (RegionPriority ?? "eu_us_jp") switch
+        {
+            "us_eu_jp" => new[] { "US", "EN", "EU", "JA" },
+            "jp_us_eu" => new[] { "JA", "US", "EN", "EU" },
+            _ => new[] { "EN", "EU", "US", "JA" }
+        };
+        foreach (var r in prioOrder)
+        {
+            if (!regions.Contains(r)) regions.Add(r);
+        }
+        return regions;
+    }
+
+    private async Task<string?> TryFetchGameTdbGcAsync(string gameId, string serial, CancellationToken ct)
+    {
+        foreach (var reg in BuildGameTdbRegionOrder(serial))
+        {
+            string[] urls =
+            {
+                $"https://art.gametdb.com/wii/coverHQ/{reg}/{serial}.jpg",
+                $"https://art.gametdb.com/wii/cover/{reg}/{serial}.png",
+                $"https://art.gametdb.com/wii/cover3D/{reg}/{serial}.png"
+            };
+            foreach (var u in urls)
+            {
+                var saved = await DownloadAndValidateImageAsync(gameId, u, ct);
+                if (saved != null) return saved;
+            }
+        }
+        return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Source 3D: Optional SteamGridDB (user API key in Preferences)
+    // -------------------------------------------------------------------------
+
+    private async Task<List<string>> QuerySteamGridDbUrlsAsync(string rawTitle, CancellationToken ct)
+    {
+        var urls = new List<string>();
+        string key = SteamGridDbApiKey?.Trim() ?? "";
+        if (string.IsNullOrEmpty(key)) return urls;
+
+        string clean = StripTags(rawTitle).Trim();
+        if (clean.Length < 2) return urls;
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get,
+                $"https://www.steamgriddb.com/api/v2/search/autocomplete/{Uri.EscapeDataString(clean)}");
+            req.Headers.TryAddWithoutValidation("Authorization", $"Bearer {key}");
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return urls;
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array || data.GetArrayLength() == 0)
+                return urls;
+
+            int sgdbId = data[0].GetProperty("id").GetInt32();
+            using var req2 = new HttpRequestMessage(HttpMethod.Get,
+                $"https://www.steamgriddb.com/api/v2/grids/game/{sgdbId}?dimensions=600x900,342x482,660x930,512x512&types=static");
+            req2.Headers.TryAddWithoutValidation("Authorization", $"Bearer {key}");
+            using var resp2 = await _http.SendAsync(req2, ct);
+            if (!resp2.IsSuccessStatusCode) return urls;
+
+            using var doc2 = JsonDocument.Parse(await resp2.Content.ReadAsStringAsync(ct));
+            if (doc2.RootElement.TryGetProperty("data", out var grids) && grids.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var g in grids.EnumerateArray().Take(6))
+                {
+                    if (g.TryGetProperty("url", out var uEl))
+                    {
+                        string? u = uEl.GetString();
+                        if (!string.IsNullOrWhiteSpace(u)) urls.Add(u);
+                    }
+                }
+            }
+        }
+        catch { }
+        return urls;
+    }
+
+    // -------------------------------------------------------------------------
+    // Source 6: Web Image Search Fallback (Wikimedia Commons + Bing Images)
+    // -------------------------------------------------------------------------
+
+    private async Task<List<(string Url, string Source)>> SearchWebCoverUrlsAsync(
+        string rawTitle,
+        string systemShortName,
+        CancellationToken ct)
+    {
+        var results = new List<(string Url, string Source)>();
+        string clean = StripTags(rawTitle).Trim();
+        if (clean.Length < 2) return results;
+
+        // 6A. Wikimedia Commons file search
+        try
+        {
+            string q = Uri.EscapeDataString($"{clean} {systemShortName} cover OR boxart");
+            string apiUrl = $"https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch={q}&gsrlimit=4&prop=imageinfo&iiprop=url|size&iiurlwidth=600&format=json";
+            using var resp = await _http.GetAsync(apiUrl, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                if (doc.RootElement.TryGetProperty("query", out var qEl) &&
+                    qEl.TryGetProperty("pages", out var pages))
+                {
+                    foreach (var p in pages.EnumerateObject())
+                    {
+                        if (!p.Value.TryGetProperty("imageinfo", out var ii) || ii.GetArrayLength() == 0) continue;
+                        var info = ii[0];
+                        int w = info.TryGetProperty("width", out var wEl) ? wEl.GetInt32() : 0;
+                        int h = info.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 0;
+                        if (w < 180 || h < 180) continue;
+                        string? u = info.TryGetProperty("thumburl", out var tEl) ? tEl.GetString()
+                                  : (info.TryGetProperty("url", out var uEl) ? uEl.GetString() : null);
+                        if (!string.IsNullOrWhiteSpace(u) && !u.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                            results.Add((u, "Wikimedia"));
+                    }
+                }
+            }
+        }
+        catch { }
+
+        // 6B. Bing Images lightweight search (no API key)
+        try
+        {
+            string q = Uri.EscapeDataString($"{clean} {systemShortName} box art cover");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://www.bing.com/images/search?q={q}&form=HDRSC2&first=1");
+            req.Headers.TryAddWithoutValidation("Accept-Language", "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7");
+            using var resp = await _http.SendAsync(req, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                string html = await resp.Content.ReadAsStringAsync(ct);
+                var murlRx = new Regex(@"murl&quot;:&quot;(https?://[^&]+?)&quot;", RegexOptions.IgnoreCase);
+                int added = 0;
+                foreach (Match m in murlRx.Matches(html))
+                {
+                    string u = WebUtility.HtmlDecode(m.Groups[1].Value);
+                    if (u.Contains("logo", StringComparison.OrdinalIgnoreCase) ||
+                        u.Contains("icon", StringComparison.OrdinalIgnoreCase) ||
+                        u.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
+                        u.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (!results.Any(r => r.Url.Equals(u, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        results.Add((u, "Web"));
+                        if (++added >= 8) break;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return results;
+    }
+
+    // -------------------------------------------------------------------------
+    // Visual Cover Picker: Aggregate Multi-Source Candidates + Apply Selected URL
+    // -------------------------------------------------------------------------
+
+    public async Task<List<CoverCandidate>> SearchCoverCandidatesAsync(
+        GameEntry game,
+        string? customQuery = null,
+        CancellationToken ct = default)
+    {
+        var results = new List<CoverCandidate>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddCand(string? url, string source, string caption)
+        {
+            if (string.IsNullOrWhiteSpace(url) || !seen.Add(url)) return;
+            results.Add(new CoverCandidate(url, source, caption));
+        }
+
+        var system = ConsoleSystem.GetById(game.SystemId);
+        if (system == null) return results;
+
+        string rawFileBase = Path.GetFileNameWithoutExtension(game.RomPath);
+        RomIdentity? identity = null;
+        if (string.IsNullOrWhiteSpace(customQuery))
+        {
+            try { identity = await RomIdentifier.IdentifyAsync(game, system, ct); } catch { }
+        }
+
+        var searchTitles = string.IsNullOrWhiteSpace(customQuery)
+            ? BuildSearchCandidates(identity?.NoIntroName, identity?.EmbeddedTitle, game.Title, rawFileBase)
+            : BuildSearchCandidates(customQuery);
+        string primaryQuery = !string.IsNullOrWhiteSpace(customQuery)
+            ? customQuery.Trim()
+            : (searchTitles.FirstOrDefault() ?? game.Title);
+
+        // 1. Arcade Italia (Flyer, Cabinet, Marquee, Title, In-Game)
+        if (system.Id == "arcade" && string.IsNullOrWhiteSpace(customQuery))
+        {
+            string rom = Uri.EscapeDataString(rawFileBase);
+            AddCand($"https://adb.arcadeitalia.net/media/mame/machines/{rom}/flyer", "Arcade Italia", "Flyer");
+            AddCand($"https://adb.arcadeitalia.net/media/mame/machines/{rom}/cabinet", "Arcade Italia", "Cabinato");
+            AddCand($"https://adb.arcadeitalia.net/media/mame/machines/{rom}/marquee", "Arcade Italia", "Marquee");
+            AddCand($"https://adb.arcadeitalia.net/media/mame/machines/{rom}/title", "Arcade Italia", "Titolo");
+            AddCand($"https://adb.arcadeitalia.net/media/mame/machines/{rom}/ingame", "Arcade Italia", "In-Game");
+        }
+
+        // 2. Libretro Thumbnails top matches (multiple regions + Titles/Snaps)
+        var normQueries = searchTitles
+            .SelectMany(ExpandTitleVariants)
+            .Select(NormalizeForMatching)
+            .Where(s => s.Length >= 2)
+            .Distinct()
+            .ToList();
+
+        foreach (var repo in system.ThumbnailRepos)
+        {
+            var index = await GetOrLoadRepoIndexAsync(repo, ct);
+            if (index == null || index.Entries.Count == 0) continue;
+
+            var scored = new List<(double Score, string Folder, string FileName, string RawBase)>();
+            foreach (var e in index.Entries)
+            {
+                if (e.Folder != "Named_Boxarts" && e.Folder != "Named_Titles") continue;
+                double best = 0;
+                foreach (var nq in normQueries)
+                {
+                    double sc = ScoreCandidate(nq, e.NormTitle, e.RawBase);
+                    if (sc > best) best = sc;
+                }
+                if (best >= 0.78)
+                    scored.Add((best + (e.Folder == "Named_Boxarts" ? 0.15 : 0.0), e.Folder, e.FileName, e.RawBase));
+            }
+
+            foreach (var item in scored.OrderByDescending(x => x.Score).Take(8))
+            {
+                string url = BuildRawGitHubUrl(repo, item.Folder, item.FileName);
+                string tag = item.Folder == "Named_Boxarts" ? "Libretro Box" : "Libretro Title";
+                AddCand(url, tag, item.RawBase);
+            }
+        }
+
+        // 3. OpenVGDB
+        if (string.IsNullOrWhiteSpace(customQuery))
+        {
+            try
+            {
+                var vgdb = await OpenVgdb.LookupAsync(system, identity?.Crc32Candidates ?? new List<string>(), identity?.Serial, searchTitles, ct);
+                if (!string.IsNullOrWhiteSpace(vgdb?.CoverUrl))
+                    AddCand(vgdb.CoverUrl, "OpenVGDB", vgdb.CanonicalTitle ?? game.Title);
+            }
+            catch { }
+        }
+
+        // 4. GameTDB (NDS / GC)
+        if (!string.IsNullOrWhiteSpace(identity?.Serial))
+        {
+            if (system.Id == "nds")
+            {
+                foreach (var reg in BuildGameTdbRegionOrder(identity.Serial).Take(3))
+                    AddCand($"https://art.gametdb.com/ds/coverHQ/{reg}/{identity.Serial}.jpg", $"GameTDB ({reg})", identity.Serial);
+            }
+            else if (system.Id == "gc")
+            {
+                foreach (var reg in BuildGameTdbRegionOrder(identity.Serial).Take(3))
+                {
+                    AddCand($"https://art.gametdb.com/wii/coverHQ/{reg}/{identity.Serial}.jpg", $"GameTDB 2D ({reg})", identity.Serial);
+                    AddCand($"https://art.gametdb.com/wii/cover3D/{reg}/{identity.Serial}.png", $"GameTDB 3D ({reg})", identity.Serial);
+                }
+            }
+        }
+
+        // 5. SteamGridDB (if API key configured)
+        if (!string.IsNullOrWhiteSpace(SteamGridDbApiKey))
+        {
+            var sgdb = await QuerySteamGridDbUrlsAsync(primaryQuery, ct);
+            int idx = 1;
+            foreach (var u in sgdb)
+                AddCand(u, "SteamGridDB", $"Grid HD #{idx++}");
+        }
+
+        // 6. Web Search (Wikimedia Commons + Bing Images)
+        var web = await SearchWebCoverUrlsAsync(primaryQuery, system.ShortName, ct);
+        int wIdx = 1;
+        foreach (var (u, src) in web)
+            AddCand(u, src, $"{primaryQuery} #{wIdx++}");
+
+        return results;
+    }
+
+    public async Task<string?> ApplyCoverFromUrlAsync(GameEntry game, string url, string sourceLabel, CancellationToken ct = default)
+    {
+        DeleteExistingCovers(game.Id);
+        var saved = await DownloadAndValidateImageAsync(game.Id, url, ct);
+        if (saved == null) return null;
+        game.CoverArtPath = saved;
+        game.CoverSource = sourceLabel;
+        game.CoverFetchAttempted = true;
+        return saved;
     }
 
     private static string? DetectImageExtension(byte[] b)

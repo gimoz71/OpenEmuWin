@@ -87,6 +87,34 @@ public class LibraryService
         var loc = locationOverride ?? StorageLocationService.Resolve();
         ApplyBaseDataDir(loc.ResolvedPath, loc);
         Load();
+        SyncBoxArtSettings();
+    }
+
+    public void SyncBoxArtSettings()
+    {
+        if (BoxArt == null) return;
+        BoxArt.RegionPriority = string.IsNullOrWhiteSpace(Settings.CoverRegionPriority)
+            ? "eu_us_jp"
+            : Settings.CoverRegionPriority;
+        BoxArt.SteamGridDbApiKey = Settings.SteamGridDbApiKey ?? "";
+    }
+
+    public async Task<bool> ApplyCoverFromUrlAsync(GameEntry game, string url, string sourceLabel, CancellationToken ct = default)
+    {
+        SyncBoxArtSettings();
+        var saved = await BoxArt.ApplyCoverFromUrlAsync(game, url, sourceLabel, ct);
+        if (saved == null) return false;
+        Application.Current?.Dispatcher.Invoke(() => GameArtUpdated?.Invoke(game));
+        Save();
+        return true;
+    }
+
+    public string SetCustomBoxArtAndNotify(GameEntry game, string localImagePath)
+    {
+        string saved = BoxArt.SetCustomBoxArt(game, localImagePath);
+        Application.Current?.Dispatcher.Invoke(() => GameArtUpdated?.Invoke(game));
+        Save();
+        return saved;
     }
 
     private void ApplyBaseDataDir(string baseDataDir, StorageLocationInfo locationInfo)
@@ -694,6 +722,7 @@ public class LibraryService
 
     public void RecordPlayedGame(GameEntry game)
     {
+        SyncBoxArtSettings();
         lock (_saveLock)
             _playedGameIds.Add(game.Id);
     }
@@ -701,6 +730,7 @@ public class LibraryService
     public void RecordPlayDuration(GameEntry game, int deltaSeconds)
     {
         if (deltaSeconds <= 0) return;
+        SyncBoxArtSettings();
         lock (_saveLock)
             _playedGameIds.Add(game.Id);
 
@@ -831,6 +861,7 @@ public class LibraryService
             return;
         }
 
+        SyncBoxArtSettings();
         lock (_saveLock)
         {
             ExecuteWithLibraryMutex(() =>
@@ -936,6 +967,7 @@ public class LibraryService
             return;
         }
 
+        SyncBoxArtSettings();
         lock (_saveLock)
         {
             _saveDebounceTimer?.Change(Timeout.Infinite, Timeout.Infinite);
@@ -1161,6 +1193,7 @@ public class LibraryService
 
     public void ScheduleSave()
     {
+        SyncBoxArtSettings();
         lock (_saveLock)
         {
             _saveDebounceTimer ??= new Timer(_ =>
@@ -1893,7 +1926,8 @@ public class LibraryService
 
         Application.Current.Dispatcher.Invoke(() =>
         {
-            lock (_saveLock)
+            SyncBoxArtSettings();
+        lock (_saveLock)
                 _createdSaveStateIds.Add(entry.Id);
             SaveStates.Insert(0, entry);
             Save();
@@ -1931,7 +1965,8 @@ public class LibraryService
 
         Application.Current.Dispatcher.Invoke(() =>
         {
-            lock (_saveLock)
+            SyncBoxArtSettings();
+        lock (_saveLock)
                 _createdScreenshotIds.Add(entry.Id);
             Screenshots.Insert(0, entry);
             Save();
@@ -1957,6 +1992,7 @@ public class LibraryService
 
     public void RemoveSaveState(SaveStateEntry state)
     {
+        SyncBoxArtSettings();
         lock (_saveLock)
             _deletedSaveStateIds.Add(state.Id);
         SaveStates.Remove(state);

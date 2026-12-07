@@ -108,6 +108,17 @@ public partial class PreferencesWindow : Window
 
         AutoBoxArtCheck.IsChecked = App.Library.Settings.AutoFetchBoxArt;
         ScanOnStartupCheck.IsChecked = App.Library.Settings.ScanOnStartup;
+        string regionPref = App.Library.Settings.CoverRegionPriority ?? "eu_us_jp";
+        foreach (ComboBoxItem item in CoverRegionCombo.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), regionPref, StringComparison.OrdinalIgnoreCase))
+            {
+                CoverRegionCombo.SelectedItem = item;
+                break;
+            }
+        }
+        if (CoverRegionCombo.SelectedIndex < 0) CoverRegionCombo.SelectedIndex = 0;
+        SteamGridDbKeyBox.Text = App.Library.Settings.SteamGridDbApiKey ?? "";
         UpdateToggleAllSystemsButton();
         RefreshRomFoldersList();
         RefreshLibraryLocationText();
@@ -477,6 +488,31 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.ScanOnStartup = ScanOnStartupCheck.IsChecked == true;
         App.Library.Save();
         SettingsUpdated?.Invoke();
+    }
+
+    private void CoverRegionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (CoverRegionCombo.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+        {
+            App.Library.Settings.CoverRegionPriority = tag;
+            App.Library.SyncBoxArtSettings();
+            App.Library.Save();
+            SettingsUpdated?.Invoke();
+        }
+    }
+
+    private void SteamGridDbKeyBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        string val = SteamGridDbKeyBox.Text.Trim();
+        if (!string.Equals(App.Library.Settings.SteamGridDbApiKey, val, StringComparison.Ordinal))
+        {
+            App.Library.Settings.SteamGridDbApiKey = val;
+            App.Library.SyncBoxArtSettings();
+            App.Library.Save();
+            SettingsUpdated?.Invoke();
+        }
     }
 
     // =========================================================================
