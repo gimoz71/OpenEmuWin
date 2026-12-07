@@ -72,6 +72,9 @@ public partial class GameCanvasView : UserControl
     private double _beamFlicker = AppSettings.DefaultVectorFlicker;
     private double _beamPersistence = AppSettings.DefaultVectorPersistence;
     private double _vectorFlickerPhase;
+    private string? _activeOverlayPath;
+    private bool _overlayFullViewport;
+    private bool _syncingOverlayUi;
 
     private readonly object _presentLock = new();
     private byte[] _pendingBgra = Array.Empty<byte>();
@@ -95,7 +98,8 @@ public partial class GameCanvasView : UserControl
         LoadPopup.Visibility == Visibility.Visible ||
         FilterPopup.Visibility == Visibility.Visible ||
         QuickControlsPopup.Visibility == Visibility.Visible ||
-        TrackballPopup.Visibility == Visibility.Visible;
+        TrackballPopup.Visibility == Visibility.Visible ||
+        OverlayPopup.Visibility == Visibility.Visible;
 
     public GameCanvasView()
     {
@@ -357,6 +361,8 @@ public partial class GameCanvasView : UserControl
         _psxDualShockActive = isPsx && App.Library.Settings.GamePsxAnalogOverrides.TryGetValue(game.Id, out bool psxOv) && psxOv;
         UpdateDualShockVisuals();
 
+        await LoadAndPrepareOverlayForCurrentGameAsync(game, system);
+
         bool loadedState = false;
         await Task.Run(() =>
         {
@@ -485,6 +491,10 @@ public partial class GameCanvasView : UserControl
         _bitmapAspect = 0;
         GameImage.Source = null;
         GameImage.Effect = null;
+        GameOverlayImage.Source = null;
+        GameOverlayImage.Visibility = Visibility.Collapsed;
+        _activeOverlayPath = null;
+        _overlayFullViewport = false;
         _activeShader = null;
         _currentGame = null;
         _currentSystem = null;
@@ -660,7 +670,11 @@ public partial class GameCanvasView : UserControl
         }
     }
 
-    private void GameImage_SizeChanged(object sender, SizeChangedEventArgs e) => SyncShaderSizes();
+    private void GameImage_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        SyncShaderSizes();
+        SyncOverlayImageBounds();
+    }
 
     private void SyncShaderSizes()
     {
@@ -671,6 +685,23 @@ public partial class GameCanvasView : UserControl
         double outH = GameImage.ActualHeight > 1 ? GameImage.ActualHeight : Math.Max(ActualHeight, 600);
         _activeShader.SourceSize = new Point(srcW, srcH);
         _activeShader.OutputSize = new Point(outW, outH);
+    }
+
+    private void SyncOverlayImageBounds()
+    {
+        if (GameOverlayImage.Visibility != Visibility.Visible || GameOverlayImage.Source == null) return;
+        if (_overlayFullViewport)
+        {
+            GameOverlayImage.Stretch = Stretch.Uniform;
+            GameOverlayImage.ClearValue(WidthProperty);
+            GameOverlayImage.ClearValue(HeightProperty);
+        }
+        else if (GameImage.ActualWidth > 1 && GameImage.ActualHeight > 1)
+        {
+            GameOverlayImage.Stretch = Stretch.Fill;
+            GameOverlayImage.Width = GameImage.ActualWidth;
+            GameOverlayImage.Height = GameImage.ActualHeight;
+        }
     }
 
     private void ShowToast(string message, bool isError = false)
@@ -716,6 +747,7 @@ public partial class GameCanvasView : UserControl
         FilterPopup.Visibility = Visibility.Collapsed;
         QuickControlsPopup.Visibility = Visibility.Collapsed;
         TrackballPopup.Visibility = Visibility.Collapsed;
+        OverlayPopup.Visibility = Visibility.Collapsed;
         PopupBackdrop.Visibility = Visibility.Collapsed;
         UpdateCursorCaptureState();
     }
@@ -2049,5 +2081,176 @@ public partial class GameCanvasView : UserControl
         DualShockLabel.Foreground = new SolidColorBrush(_psxDualShockActive
             ? Color.FromRgb(105, 195, 255)
             : Color.FromRgb(212, 216, 226));
+    }
+
+    private async Task LoadAndPrepareOverlayForCurrentGameAsync(GameEntry game, ConsoleSystem system)
+    {
+        _activeOverlayPath = App.Library.Overlays.FindCachedOverlay(game, App.Library.Settings);
+        if (_activeOverlayPath == null && App.Library.Settings.AutoFetchOverlays &&
+            (system.Id == "vectrex" || system.Id == "arcade" || system.Id == "odyssey2"))
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                var res = await App.Library.Overlays.EnsureOverlayForGameAsync(game, system, forceRefresh: false, cts.Token);
+                _activeOverlayPath = res.LocalImagePath;
+            }
+            catch { }
+        }
+        ApplyOverlayVisualState();
+    }
+
+    private void ApplyOverlayVisualState()
+    {
+        var game = _currentGame;
+        var sys = _currentSystem;
+        if (game == null || sys == null) return;
+
+        bool defaultOn = _activeOverlayPath != null && (sys.Id == "vectrex" || sys.Id == "odyssey2" || App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id));
+        bool enabled = App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovEn) ? ovEn : defaultOn;
+        double opacity = App.Library.Settings.GameOverlayOpacityOverrides.TryGetValue(game.Id, out double ovOp)
+            ? Math.Clamp(ovOp, 0.10, 1.0)
+            : 0.85;
+
+        if (enabled && !string.IsNullOrWhiteSpace(_activeOverlayPath) && File.Exists(_activeOverlayPath))
+        {
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.UriSource = new Uri(_activeOverlayPath, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+
+                double overlayAspect = bmp.PixelHeight > 0 ? bmp.PixelWidth / (double)bmp.PixelHeight : 1.0;
+                double gameAspect = _bitmapAspect > 0.1 ? _bitmapAspect : (sys.Id == "vectrex" ? 0.75 : 1.333);
+                _overlayFullViewport = Math.Abs(overlayAspect - gameAspect) > 0.25 && overlayAspect >= 1.5;
+
+                GameOverlayImage.Source = bmp;
+                GameOverlayImage.Opacity = opacity;
+                GameOverlayImage.Visibility = Visibility.Visible;
+                SyncOverlayImageBounds();
+            }
+            catch
+            {
+                GameOverlayImage.Source = null;
+                GameOverlayImage.Visibility = Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            GameOverlayImage.Source = null;
+            GameOverlayImage.Visibility = Visibility.Collapsed;
+        }
+
+        if (OverlayBtnLabel != null)
+        {
+            bool active = GameOverlayImage.Visibility == Visibility.Visible;
+            OverlayBtnLabel.Foreground = new SolidColorBrush(active
+                ? Color.FromRgb(105, 195, 255)
+                : Color.FromRgb(212, 216, 226));
+        }
+
+        _syncingOverlayUi = true;
+        try
+        {
+            if (OverlayEnabledCheck != null)
+                OverlayEnabledCheck.IsChecked = enabled;
+            if (OverlayOpacitySlider != null)
+                OverlayOpacitySlider.Value = Math.Round(opacity * 100.0);
+            if (OverlayOpacityText != null)
+                OverlayOpacityText.Text = $"{Math.Round(opacity * 100.0):0}%";
+            if (OverlayStatusText != null)
+            {
+                OverlayStatusText.Text = _activeOverlayPath != null && File.Exists(_activeOverlayPath)
+                    ? $"File: {Path.GetFileName(_activeOverlayPath)}"
+                    : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)";
+            }
+        }
+        finally
+        {
+            _syncingOverlayUi = false;
+        }
+    }
+
+    private void OverlayMenu_Click(object sender, RoutedEventArgs e)
+    {
+        bool wasOpen = OverlayPopup.Visibility == Visibility.Visible;
+        CloseAllPopups();
+        if (!wasOpen)
+        {
+            ApplyOverlayVisualState();
+            OverlayPopup.Visibility = Visibility.Visible;
+            PopupBackdrop.Visibility = Visibility.Visible;
+            UpdateCursorCaptureState();
+        }
+    }
+
+    private void OverlayEnabledCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingOverlayUi || _currentGame == null) return;
+        App.Library.Settings.GameOverlayOverrides[_currentGame.Id] = OverlayEnabledCheck.IsChecked == true;
+        App.Library.Save();
+        ApplyOverlayVisualState();
+    }
+
+    private void OverlayOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayOpacityText != null)
+            OverlayOpacityText.Text = $"{Math.Round(e.NewValue):0}%";
+        if (_syncingOverlayUi || _currentGame == null) return;
+        double op = Math.Clamp(e.NewValue / 100.0, 0.10, 1.0);
+        App.Library.Settings.GameOverlayOpacityOverrides[_currentGame.Id] = op;
+        GameOverlayImage.Opacity = op;
+        App.Library.ScheduleSave();
+    }
+
+    private async void OverlayFetchOnline_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentGame == null || _currentSystem == null) return;
+        ShowToast("Ricerca overlay online...");
+        try
+        {
+            var res = await App.Library.Overlays.EnsureOverlayForGameAsync(_currentGame, _currentSystem, forceRefresh: true);
+            _activeOverlayPath = res.LocalImagePath;
+            if (_activeOverlayPath != null)
+            {
+                App.Library.Settings.GameOverlayOverrides[_currentGame.Id] = true;
+                App.Library.Save();
+                ApplyOverlayVisualState();
+                ShowToast($"Overlay trovato ({res.SourceName})");
+            }
+            else if (res.InstalledMameArtwork)
+            {
+                ShowToast("MAME Artwork installato (attivo al prossimo riavvio)");
+            }
+            else
+            {
+                ApplyOverlayVisualState();
+                ShowToast("Nessun overlay online trovato per questo gioco", isError: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Errore ricerca overlay: {ex.Message}", isError: true);
+        }
+    }
+
+    private void OverlayPickFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentGame == null) return;
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Seleziona immagine Overlay (PNG trasparente)",
+            Filter = "Immagini PNG|*.png;*.webp;*.jpg"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            _activeOverlayPath = App.Library.Overlays.SetCustomOverlay(_currentGame, dlg.FileName, App.Library.Settings);
+            App.Library.Save();
+            ApplyOverlayVisualState();
+            ShowToast("Overlay personalizzato applicato");
+        }
     }
 }

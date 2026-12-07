@@ -16,6 +16,15 @@
                SizeChanged="GameImage_SizeChanged"
                RenderOptions.BitmapScalingMode="NearestNeighbor"/>
 
+        <!-- GPU Game Overlay / Screen Film Layer (Vectrex, Arcade, Odyssey2, custom PNG) -->
+        <Image x:Name="GameOverlayImage"
+               Stretch="Fill"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               IsHitTestVisible="False"
+               Visibility="Collapsed"
+               RenderOptions.BitmapScalingMode="HighQuality"/>
+
         <!-- Top-Left subtle game title bar (fades with HUD) -->
         <Border x:Name="TopOverlay"
                 VerticalAlignment="Top"
@@ -360,6 +369,52 @@
             </ScrollViewer>
         </Border>
 
+        <!-- Game Overlay / Screen Film Popup -->
+        <Border x:Name="OverlayPopup"
+                VerticalAlignment="Bottom"
+                HorizontalAlignment="Center"
+                Margin="115,0,0,88"
+                Width="296"
+                Background="#F21E2027"
+                BorderBrush="#424756"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,12"
+                Visibility="Collapsed">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.75" Color="Black"/>
+            </Border.Effect>
+            <StackPanel>
+                <TextBlock Text="Overlay / Pellicola Schermo" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <CheckBox x:Name="OverlayEnabledCheck" Content="Mostra overlay sopra lo schermo"
+                          Foreground="#ECEEF2" FontSize="12" Margin="0,0,0,8"
+                          Checked="OverlayEnabledCheck_Changed" Unchecked="OverlayEnabledCheck_Changed"/>
+                <Grid Margin="0,0,0,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Opacità overlay:" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="OverlayOpacityText" Grid.Column="1" Text="85%" FontSize="11" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                </Grid>
+                <Slider x:Name="OverlayOpacitySlider" Focusable="False" Minimum="10" Maximum="100" Value="85"
+                        TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,0,0,10"
+                        ValueChanged="OverlayOpacitySlider_ValueChanged"/>
+                <TextBlock x:Name="OverlayStatusText" Text="Nessun overlay associato" FontSize="10.5"
+                           Foreground="#8E939E" TextWrapping="Wrap" Margin="0,0,0,9"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Focusable="False" Content="Cerca online" Style="{StaticResource ToolbarButtonStyle}"
+                            Height="28" Margin="0,0,4,0" FontSize="11" Click="OverlayFetchOnline_Click"/>
+                    <Button Grid.Column="1" Focusable="False" Content="Scegli PNG..." Style="{StaticResource ToolbarButtonStyle}"
+                            Height="28" Margin="4,0,0,0" FontSize="11" Click="OverlayPickFile_Click"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
         <!-- Authentic OpenEmu Floating Translucent HUD Pill -->
         <Border x:Name="HudBar"
                 VerticalAlignment="Bottom"
@@ -463,6 +518,17 @@
                                   Stroke="#ECEEF2" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
                         </Viewbox>
                         <TextBlock x:Name="FilterLabel" Text="Pixel" FontSize="10" Foreground="#ECEEF2" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <!-- Game Overlay Toggle & Opacity -->
+                <Button x:Name="OverlayBtn" Focusable="False" Style="{StaticResource HudButtonStyle}" ToolTip="Overlay / pellicola schermo (Vectrex, Arcade, custom PNG)" Click="OverlayMenu_Click">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Viewbox Width="15" Height="15" Margin="0,1,0,3">
+                            <Path Data="M 2,3 H 14 V 13 H 2 Z M 4.5,5.5 H 11.5 V 10.5 H 4.5 Z"
+                                  Stroke="#ECEEF2" StrokeThickness="1.3" StrokeLineJoin="Round" Fill="Transparent"/>
+                        </Viewbox>
+                        <TextBlock x:Name="OverlayBtnLabel" Text="Overlay" FontSize="10" Foreground="#D4D8E2" HorizontalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 

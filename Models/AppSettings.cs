@@ -217,6 +217,12 @@ public class AppSettings
     public Dictionary<string, bool> GamePsxAnalogOverrides { get; set; } = new();
     public Dictionary<string, string> GameCoreOverrides { get; set; } = new();
 
+    // Per-game Overlays (Vectrex films, Arcade artwork/bezels, Odyssey2 / custom PNGs)
+    public bool AutoFetchOverlays { get; set; } = true;
+    public Dictionary<string, bool> GameOverlayOverrides { get; set; } = new();
+    public Dictionary<string, double> GameOverlayOpacityOverrides { get; set; } = new();
+    public Dictionary<string, string> GameCustomOverlays { get; set; } = new();
+
     // Optional RetroAchievements Web API integration
     public bool RetroAchievementsEnabled { get; set; } = false;
     public string RetroAchievementsUsername { get; set; } = "";

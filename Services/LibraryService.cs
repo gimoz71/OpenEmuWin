@@ -69,6 +69,7 @@ public class LibraryService
     public BoxArtService BoxArt { get; private set; } = null!;
     public GameInfoService GameInfo { get; private set; } = null!;
     public ConsoleInfoService ConsoleInfo { get; private set; } = null!;
+    public OverlayService Overlays { get; private set; } = null!;
     public bool IsPlayerSubprocess { get; set; }
     public event Action<GameEntry>? GameArtUpdated;
     public event Action<GameEntry>? GameMetadataUpdated;
@@ -111,6 +112,7 @@ public class LibraryService
         _settingsFile = Path.Combine(BaseDataDir, "settings.json");
         BoxArt = new BoxArtService(BaseDataDir);
         GameInfo = new GameInfoService(BaseDataDir, BoxArt, () => Screenshots.ToList());
+        Overlays = new OverlayService(BaseDataDir, SystemBiosDir);
         ConsoleInfo = new ConsoleInfoService(BaseDataDir, BoxArt);
     }
 
@@ -865,6 +867,10 @@ public class LibraryService
                             Settings.TrackballMouseClickFire = diskSettings.TrackballMouseClickFire;
                             Settings.GamePsxAnalogOverrides = diskSettings.GamePsxAnalogOverrides ?? new();
                             Settings.GameCoreOverrides = diskSettings.GameCoreOverrides ?? new();
+                            Settings.AutoFetchOverlays = diskSettings.AutoFetchOverlays;
+                            Settings.GameOverlayOverrides = diskSettings.GameOverlayOverrides ?? new();
+                            Settings.GameOverlayOpacityOverrides = diskSettings.GameOverlayOpacityOverrides ?? new();
+                            Settings.GameCustomOverlays = diskSettings.GameCustomOverlays ?? new();
                             Settings.VideoFilter = diskSettings.VideoFilter;
                             Settings.Volume = diskSettings.Volume;
                             Settings.MaintainAspectRatio = diskSettings.MaintainAspectRatio;
@@ -1139,6 +1145,10 @@ public class LibraryService
         foreach (var kv in Settings.GamePsxAnalogOverrides)
             diskSettings.GamePsxAnalogOverrides[kv.Key] = kv.Value;
         diskSettings.GameCoreOverrides = new Dictionary<string, string>(Settings.GameCoreOverrides);
+        diskSettings.AutoFetchOverlays = Settings.AutoFetchOverlays;
+        diskSettings.GameOverlayOverrides = new Dictionary<string, bool>(Settings.GameOverlayOverrides);
+        diskSettings.GameOverlayOpacityOverrides = new Dictionary<string, double>(Settings.GameOverlayOpacityOverrides);
+        diskSettings.GameCustomOverlays = new Dictionary<string, string>(Settings.GameCustomOverlays);
         diskSettings.Volume = Settings.Volume;
         diskSettings.SystemControls = Settings.SystemControls;
         diskSettings.MaintainAspectRatio = Settings.MaintainAspectRatio;
