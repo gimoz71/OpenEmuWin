@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using OpenEmuWin.Models;
 
@@ -14,6 +15,21 @@ namespace OpenEmuWin.Shaders;
 public class RetroShaderEffect : ShaderEffect
 {
     private static readonly ConcurrentDictionary<string, PixelShader> _shaderCache = new();
+
+    /// <summary>
+    /// Frozen 1x1 black ImageBrush used as a valid default for secondary ShaderEffect samplers (s1).
+    /// WPF rejects SolidColorBrush (e.g. Brushes.Black) on RegisterPixelShaderSamplerProperty with ArgumentException.
+    /// </summary>
+    public static readonly ImageBrush EmptyBackdropBrush = CreateEmptyBackdropBrush();
+
+    private static ImageBrush CreateEmptyBackdropBrush()
+    {
+        var bmp = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 0, 255 }, 4);
+        bmp.Freeze();
+        var brush = new ImageBrush(bmp) { Stretch = Stretch.Fill };
+        brush.Freeze();
+        return brush;
+    }
 
     public static readonly DependencyProperty InputProperty =
         RegisterPixelShaderSamplerProperty("Input", typeof(RetroShaderEffect), 0);
@@ -108,7 +124,7 @@ public class RetroShaderEffect : ShaderEffect
         UpdateShaderValue(InputProperty);
         if (string.Equals(shaderFileName, "VectorCrt", StringComparison.OrdinalIgnoreCase))
         {
-            Backdrop = Brushes.Black;
+            Backdrop = EmptyBackdropBrush;
             UpdateShaderValue(BackdropProperty);
             UpdateShaderValue(OverlayParamsProperty);
         }

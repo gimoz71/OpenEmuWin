@@ -2162,7 +2162,7 @@ public partial class GameCanvasView : UserControl
         }
         else
         {
-            _activeShader.Backdrop = Brushes.Black;
+            _activeShader.Backdrop = RetroShaderEffect.EmptyBackdropBrush;
             _activeShader.OverlayParams = new Point(0.0, 0.0);
         }
     }
