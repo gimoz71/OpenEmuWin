@@ -143,6 +143,13 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     }
     else
     {
+        // If an internal MAME colored overlay was detected and the user turned it OFF,
+        // strip the overlay's color tint from the vectors so the CRT returns to authentic B&W P4 phosphor.
+        if (hasBackdrop && isColor)
+        {
+            float l = max(vecCol.r, max(vecCol.g, vecCol.b));
+            vecCol = float3(0.86, 0.94, 1.0) * l;
+        }
         finalCol = vecCol * maskEdge * lerp(0.84, 1.0, vignette);
     }
 

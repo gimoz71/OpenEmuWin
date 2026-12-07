@@ -2244,10 +2244,17 @@ public partial class GameCanvasView : UserControl
         _syncingOverlayUi = true;
         try
         {
+            bool hasAnyOverlay = hasExternal || _hasInternalMameBackdrop;
             if (OverlayEnabledCheck != null)
-                OverlayEnabledCheck.IsChecked = enabled;
+            {
+                OverlayEnabledCheck.IsChecked = hasAnyOverlay && enabled;
+                OverlayEnabledCheck.IsEnabled = hasAnyOverlay;
+            }
             if (OverlayOpacitySlider != null)
+            {
                 OverlayOpacitySlider.Value = Math.Round(opacity * 100.0);
+                OverlayOpacitySlider.IsEnabled = hasAnyOverlay && enabled;
+            }
             if (OverlayOpacityText != null)
                 OverlayOpacityText.Text = $"{Math.Round(opacity * 100.0):0}%";
             if (OverlayStatusText != null)
