@@ -18,7 +18,8 @@ float4 SampleVec(float2 uv)
 {
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
         return float4(0.0, 0.0, 0.0, 0.0);
-    float3 c = tex2D(input, uv).rgb;
+    // Black-floor clamp: eliminate 8-bit core/backdrop residue (<= 4/255) before Glow/Bloom to prevent dark banding
+    float3 c = max(0.0, tex2D(input, uv).rgb - (4.0 / 255.0)) * (255.0 / 251.0);
     float l = max(c.r, max(c.g, c.b));
     return float4(c, l);
 }

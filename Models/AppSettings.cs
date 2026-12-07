@@ -23,7 +23,15 @@ public enum RetroButton : uint
     L2 = 12,
     R2 = 13,
     L3 = 14,
-    R3 = 15
+    R3 = 15,
+    LStickUp = 16,
+    LStickDown = 17,
+    LStickLeft = 18,
+    LStickRight = 19,
+    RStickUp = 20,
+    RStickDown = 21,
+    RStickLeft = 22,
+    RStickRight = 23
 }
 
 public class InputMappingProfile
@@ -47,6 +55,14 @@ public class InputMappingProfile
         [RetroButton.R2] = Key.D2,
         [RetroButton.Start] = Key.Enter,
         [RetroButton.Select] = Key.RightShift,
+        [RetroButton.LStickUp] = Key.T,
+        [RetroButton.LStickDown] = Key.G,
+        [RetroButton.LStickLeft] = Key.F,
+        [RetroButton.LStickRight] = Key.H,
+        [RetroButton.RStickUp] = Key.I,
+        [RetroButton.RStickDown] = Key.K,
+        [RetroButton.RStickLeft] = Key.J,
+        [RetroButton.RStickRight] = Key.L,
     };
 
     public static Dictionary<RetroButton, string> DefaultGamepadMap() => new()
@@ -65,6 +81,14 @@ public class InputMappingProfile
         [RetroButton.R2] = "Btn7",
         [RetroButton.Select] = "Btn8",
         [RetroButton.Start] = "Btn9",
+        [RetroButton.LStickUp] = "AxisY-",
+        [RetroButton.LStickDown] = "AxisY+",
+        [RetroButton.LStickLeft] = "AxisX-",
+        [RetroButton.LStickRight] = "AxisX+",
+        [RetroButton.RStickUp] = "AxisR-",
+        [RetroButton.RStickDown] = "AxisR+",
+        [RetroButton.RStickLeft] = "AxisZ-",
+        [RetroButton.RStickRight] = "AxisZ+",
     };
 }
 
@@ -150,6 +174,7 @@ public class AppSettings
     public bool TrackballExclusiveCapture { get; set; } = true;
     public bool TrackballMouseClickFire { get; set; } = true;
     public Dictionary<string, bool> GamePsxAnalogOverrides { get; set; } = new();
+    public Dictionary<string, string> GameCoreOverrides { get; set; } = new();
 
     // Optional RetroAchievements Web API integration
     public bool RetroAchievementsEnabled { get; set; } = false;
@@ -202,8 +227,20 @@ public class AppSettings
     {
         if (profile.KeyboardMap == null || profile.KeyboardMap.Count == 0)
             profile.KeyboardMap = InputMappingProfile.DefaultKeyboardMap();
+        else
+        {
+            foreach (var kv in InputMappingProfile.DefaultKeyboardMap())
+                if ((uint)kv.Key >= 16 && !profile.KeyboardMap.ContainsKey(kv.Key))
+                    profile.KeyboardMap[kv.Key] = kv.Value;
+        }
         if (profile.GamepadMap == null || profile.GamepadMap.Count == 0)
             profile.GamepadMap = InputMappingProfile.DefaultGamepadMap();
+        else
+        {
+            foreach (var kv in InputMappingProfile.DefaultGamepadMap())
+                if ((uint)kv.Key >= 16 && !profile.GamepadMap.ContainsKey(kv.Key))
+                    profile.GamepadMap[kv.Key] = kv.Value;
+        }
     }
 
     public string GetPortDevice(string systemId, int port)

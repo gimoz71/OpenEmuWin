@@ -180,16 +180,18 @@ public partial class ControllerDiagramControl : UserControl
             ControllerCanvas.Children.Add(img);
         }
 
-        double half = HotspotSize / 2.0;
+        double defaultHalf = HotspotSize / 2.0;
         foreach (var spot in _layout.Buttons)
         {
             if (!spot.HasHotspot) continue;
             var retro = spot.RetroButton;
+            double spotSz = (uint)retro >= 16 ? 20.0 : HotspotSize;
+            double half = spotSz / 2.0;
 
             var hotspot = new Border
             {
-                Width = HotspotSize,
-                Height = HotspotSize,
+                Width = spotSz,
+                Height = spotSz,
                 CornerRadius = new CornerRadius(half),
                 Cursor = Cursors.Hand,
                 ToolTip = $"{spot.Label}: {GetCurrentBindingLabel(retro)}"
@@ -350,7 +352,7 @@ public partial class ControllerDiagramControl : UserControl
             {
                 pressed = !string.IsNullOrEmpty(binding) && binding.StartsWith("XPad", StringComparison.Ordinal)
                     ? XInputReader.IsBindingActive(in xpad, binding)
-                    : XInputReader.IsButtonPressed(in xpad, kv.Key);
+                    : ((uint)kv.Key < 16 && XInputReader.IsButtonPressed(in xpad, kv.Key));
             }
 
             var state = pressed

@@ -863,6 +863,7 @@ public class LibraryService
                             Settings.AnalogZeroOffsetY = diskSettings.AnalogZeroOffsetY;
                             Settings.TrackballMouseClickFire = diskSettings.TrackballMouseClickFire;
                             Settings.GamePsxAnalogOverrides = diskSettings.GamePsxAnalogOverrides ?? new();
+                            Settings.GameCoreOverrides = diskSettings.GameCoreOverrides ?? new();
                             Settings.VideoFilter = diskSettings.VideoFilter;
                             Settings.Volume = diskSettings.Volume;
                             Settings.MaintainAspectRatio = diskSettings.MaintainAspectRatio;
@@ -1135,6 +1136,7 @@ public class LibraryService
         diskSettings.GamePsxAnalogOverrides ??= new();
         foreach (var kv in Settings.GamePsxAnalogOverrides)
             diskSettings.GamePsxAnalogOverrides[kv.Key] = kv.Value;
+        diskSettings.GameCoreOverrides = new Dictionary<string, string>(Settings.GameCoreOverrides);
         diskSettings.Volume = Settings.Volume;
         diskSettings.SystemControls = Settings.SystemControls;
         diskSettings.MaintainAspectRatio = Settings.MaintainAspectRatio;

@@ -687,6 +687,62 @@
                                     "X":  288,
                                     "Y":  247,
                                     "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickUp",
+                                    "Label":  "Stick Sx Su",
+                                    "X":  185,
+                                    "Y":  288,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickDown",
+                                    "Label":  "Stick Sx Giù",
+                                    "X":  185,
+                                    "Y":  328,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickLeft",
+                                    "Label":  "Stick Sx Sinistra",
+                                    "X":  165,
+                                    "Y":  308,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickRight",
+                                    "Label":  "Stick Sx Destra",
+                                    "X":  205,
+                                    "Y":  308,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickUp",
+                                    "Label":  "Stick Dx Su",
+                                    "X":  315,
+                                    "Y":  288,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickDown",
+                                    "Label":  "Stick Dx Giù",
+                                    "X":  315,
+                                    "Y":  328,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickLeft",
+                                    "Label":  "Stick Dx Sinistra",
+                                    "X":  295,
+                                    "Y":  308,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickRight",
+                                    "Label":  "Stick Dx Destra",
+                                    "X":  335,
+                                    "Y":  308,
+                                    "HasHotspot":  true
                                 }
                             ]
             },
@@ -1101,6 +1157,62 @@
                                     "X":  250,
                                     "Y":  229,
                                     "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickUp",
+                                    "Label":  "Stick Analogico Su",
+                                    "X":  250,
+                                    "Y":  286,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickDown",
+                                    "Label":  "Stick Analogico Giù",
+                                    "X":  250,
+                                    "Y":  322,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickLeft",
+                                    "Label":  "Stick Analogico Sinistra",
+                                    "X":  232,
+                                    "Y":  304,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickRight",
+                                    "Label":  "Stick Analogico Destra",
+                                    "X":  268,
+                                    "Y":  304,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickUp",
+                                    "Label":  "C-Su (Giallo)",
+                                    "X":  383,
+                                    "Y":  175,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickDown",
+                                    "Label":  "C-Giù (Giallo)",
+                                    "X":  383,
+                                    "Y":  223,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickLeft",
+                                    "Label":  "C-Sinistra (Giallo)",
+                                    "X":  359,
+                                    "Y":  199,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "RStickRight",
+                                    "Label":  "C-Destra (Giallo)",
+                                    "X":  407,
+                                    "Y":  199,
+                                    "HasHotspot":  true
                                 }
                             ]
             },
@@ -1190,6 +1302,34 @@
                                     "Label":  "Start",
                                     "X":  382,
                                     "Y":  360,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickUp",
+                                    "Label":  "Stick Analogico Su",
+                                    "X":  66,
+                                    "Y":  319,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickDown",
+                                    "Label":  "Stick Analogico Giù",
+                                    "X":  66,
+                                    "Y":  353,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickLeft",
+                                    "Label":  "Stick Analogico Sinistra",
+                                    "X":  49,
+                                    "Y":  336,
+                                    "HasHotspot":  true
+                                },
+                                {
+                                    "Button":  "LStickRight",
+                                    "Label":  "Stick Analogico Destra",
+                                    "X":  83,
+                                    "Y":  336,
                                     "HasHotspot":  true
                                 }
                             ]
@@ -1604,6 +1744,62 @@
                                    "Label":  "Start",
                                    "X":  250,
                                    "Y":  194,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "LStickUp",
+                                   "Label":  "Control Stick Su",
+                                   "X":  113,
+                                   "Y":  166,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "LStickDown",
+                                   "Label":  "Control Stick Giù",
+                                   "X":  113,
+                                   "Y":  210,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "LStickLeft",
+                                   "Label":  "Control Stick Sinistra",
+                                   "X":  91,
+                                   "Y":  188,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "LStickRight",
+                                   "Label":  "Control Stick Destra",
+                                   "X":  135,
+                                   "Y":  188,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "RStickUp",
+                                   "Label":  "C-Stick Su (Giallo)",
+                                   "X":  322,
+                                   "Y":  268,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "RStickDown",
+                                   "Label":  "C-Stick Giù (Giallo)",
+                                   "X":  322,
+                                   "Y":  308,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "RStickLeft",
+                                   "Label":  "C-Stick Sinistra (Giallo)",
+                                   "X":  302,
+                                   "Y":  288,
+                                   "HasHotspot":  true
+                               },
+                               {
+                                   "Button":  "RStickRight",
+                                   "Label":  "C-Stick Destra (Giallo)",
+                                   "X":  342,
+                                   "Y":  288,
                                    "HasHotspot":  true
                                }
                            ]

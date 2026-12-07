@@ -1202,6 +1202,46 @@ public partial class MainWindow : Window
         };
         cm.Items.Add(refetchArt);
 
+        var sys = ConsoleSystem.GetById(game.SystemId);
+        if (sys != null && sys.AvailableCores.Count > 1)
+        {
+            var sysDefaultCore = sys.GetEffectiveCore(App.Library.Settings);
+            App.Library.Settings.GameCoreOverrides.TryGetValue(game.Id, out string? currentOverride);
+            var coreMenu = new MenuItem { Header = "Core emulazione" };
+
+            var defItem = new MenuItem
+            {
+                Header = $"Predefinito di sistema ({sysDefaultCore.Name})",
+                IsCheckable = true,
+                IsChecked = string.IsNullOrEmpty(currentOverride)
+            };
+            defItem.Click += (_, _) =>
+            {
+                App.Library.Settings.GameCoreOverrides.Remove(game.Id);
+                App.Library.Save();
+            };
+            coreMenu.Items.Add(defItem);
+            coreMenu.Items.Add(new Separator());
+
+            foreach (var c in sys.AvailableCores)
+            {
+                var capturedCore = c;
+                var cItem = new MenuItem
+                {
+                    Header = capturedCore.Name,
+                    IsCheckable = true,
+                    IsChecked = string.Equals(currentOverride, capturedCore.Id, StringComparison.OrdinalIgnoreCase)
+                };
+                cItem.Click += (_, _) =>
+                {
+                    App.Library.Settings.GameCoreOverrides[game.Id] = capturedCore.Id;
+                    App.Library.Save();
+                };
+                coreMenu.Items.Add(cItem);
+            }
+            cm.Items.Add(coreMenu);
+        }
+
         if (App.Library.Collections.Count > 0)
         {
             var addToCol = new MenuItem { Header = "Collezioni" };
@@ -1443,7 +1483,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var activeCore = system.GetEffectiveCore(App.Library.Settings);
+        var activeCore = system.GetEffectiveCore(App.Library.Settings, game.Id);
 
         try
         {

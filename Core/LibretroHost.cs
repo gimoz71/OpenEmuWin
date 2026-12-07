@@ -863,13 +863,27 @@ public sealed class LibretroHost : IDisposable
 
             if (lx == 0)
             {
-                if ((buttonsMask & (1 << (int)RetroButton.Left)) != 0) lx = -32767;
+                if (IsRetroButtonDown(profile, RetroButton.LStickLeft, allowKeyboard, resolvedPad)) lx = -32767;
+                else if (IsRetroButtonDown(profile, RetroButton.LStickRight, allowKeyboard, resolvedPad)) lx = 32767;
+                else if ((buttonsMask & (1 << (int)RetroButton.Left)) != 0) lx = -32767;
                 else if ((buttonsMask & (1 << (int)RetroButton.Right)) != 0) lx = 32767;
             }
             if (ly == 0)
             {
-                if ((buttonsMask & (1 << (int)RetroButton.Up)) != 0) ly = -32767;
+                if (IsRetroButtonDown(profile, RetroButton.LStickUp, allowKeyboard, resolvedPad)) ly = -32767;
+                else if (IsRetroButtonDown(profile, RetroButton.LStickDown, allowKeyboard, resolvedPad)) ly = 32767;
+                else if ((buttonsMask & (1 << (int)RetroButton.Up)) != 0) ly = -32767;
                 else if ((buttonsMask & (1 << (int)RetroButton.Down)) != 0) ly = 32767;
+            }
+            if (rx == 0)
+            {
+                if (IsRetroButtonDown(profile, RetroButton.RStickLeft, allowKeyboard, resolvedPad)) rx = -32767;
+                else if (IsRetroButtonDown(profile, RetroButton.RStickRight, allowKeyboard, resolvedPad)) rx = 32767;
+            }
+            if (ry == 0)
+            {
+                if (IsRetroButtonDown(profile, RetroButton.RStickUp, allowKeyboard, resolvedPad)) ry = -32767;
+                else if (IsRetroButtonDown(profile, RetroButton.RStickDown, allowKeyboard, resolvedPad)) ry = 32767;
             }
 
             // Apply Port 0 analog gain + anti-deadzone
@@ -1018,9 +1032,13 @@ public sealed class LibretroHost : IDisposable
                             byte pb = (byte)((prev[i] * decay) >> 8);
                             byte pg = (byte)((prev[i + 1] * decay) >> 8);
                             byte pr = (byte)((prev[i + 2] * decay) >> 8);
-                            byte ob = dst[i] > pb ? dst[i] : pb;
-                            byte og = dst[i + 1] > pg ? dst[i + 1] : pg;
-                            byte or_ = dst[i + 2] > pr ? dst[i + 2] : pr;
+                            byte db = dst[i];
+                            byte dg = dst[i + 1];
+                            byte dr = dst[i + 2];
+                            if (db <= 3 && dg <= 3 && dr <= 3) { db = 0; dg = 0; dr = 0; }
+                            byte ob = db > pb ? db : pb;
+                            byte og = dg > pg ? dg : pg;
+                            byte or_ = dr > pr ? dr : pr;
                             dst[i] = prev[i] = ob;
                             dst[i + 1] = prev[i + 1] = og;
                             dst[i + 2] = prev[i + 2] = or_;
@@ -1278,7 +1296,7 @@ public sealed class LibretroHost : IDisposable
             ref var xs = ref _xinputStates[xSlot];
             if (!string.IsNullOrEmpty(padBinding) && padBinding.StartsWith("XPad", StringComparison.Ordinal))
                 return XInputReader.IsBindingActive(in xs, padBinding);
-            return XInputReader.IsButtonPressed(in xs, btn);
+            return (uint)btn < 16 && XInputReader.IsButtonPressed(in xs, btn);
         }
 
         return false;

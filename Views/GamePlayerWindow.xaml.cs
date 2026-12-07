@@ -127,7 +127,7 @@ public partial class GamePlayerWindow : Window
             return;
         }
 
-        var activeCore = system.GetEffectiveCore(App.Library.Settings);
+        var activeCore = system.GetEffectiveCore(App.Library.Settings, game.Id);
         string coreDll;
         try
         {

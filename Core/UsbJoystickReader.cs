@@ -408,6 +408,10 @@ public static class UsbJoystickReader
             "XPadRT" => "Xbox RT",
             "XPadStart" => "Xbox Start",
             "XPadBack" => "Xbox Back",
+            "XPadRY-" => "Stick Dx Su",
+            "XPadRY+" => "Stick Dx Giù",
+            "XPadRX-" => "Stick Dx Sinistra",
+            "XPadRX+" => "Stick Dx Destra",
             _ when binding.StartsWith("Btn", StringComparison.Ordinal) && int.TryParse(binding.Substring(3), out int n)
                 => $"Tasto {n + 1}",
             _ => binding

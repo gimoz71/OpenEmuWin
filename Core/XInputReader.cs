@@ -164,6 +164,10 @@ public static class XInputReader
             "XPadRT" => g.bRightTrigger > 80,
             "XPadStart" => (g.wButtons & START) != 0,
             "XPadBack" => (g.wButtons & BACK) != 0,
+            "XPadRY-" => g.sThumbRY > deadzone,
+            "XPadRY+" => g.sThumbRY < -deadzone,
+            "XPadRX-" => g.sThumbRX < -deadzone,
+            "XPadRX+" => g.sThumbRX > deadzone,
             _ => false
         };
     }
@@ -171,7 +175,7 @@ public static class XInputReader
     public static System.Collections.Generic.HashSet<string> GetActiveBindingsSnapshot(in XInputState state)
     {
         var set = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
-        string[] all = { "XPadUp", "XPadDown", "XPadLeft", "XPadRight", "XPadA", "XPadB", "XPadX", "XPadY", "XPadLB", "XPadRB", "XPadLT", "XPadRT", "XPadStart", "XPadBack" };
+        string[] all = { "XPadUp", "XPadDown", "XPadLeft", "XPadRight", "XPadA", "XPadB", "XPadX", "XPadY", "XPadLB", "XPadRB", "XPadLT", "XPadRT", "XPadStart", "XPadBack", "XPadRY-", "XPadRY+", "XPadRX-", "XPadRX+" };
         foreach (var tok in all)
             if (IsBindingActive(in state, tok)) set.Add(tok);
         return set;
@@ -179,7 +183,7 @@ public static class XInputReader
 
     public static string? DetectFirstNewBinding(in XInputState state, System.Collections.Generic.HashSet<string>? baselineHeld = null)
     {
-        string[] all = { "XPadA", "XPadB", "XPadX", "XPadY", "XPadLB", "XPadRB", "XPadLT", "XPadRT", "XPadStart", "XPadBack", "XPadUp", "XPadDown", "XPadLeft", "XPadRight" };
+        string[] all = { "XPadA", "XPadB", "XPadX", "XPadY", "XPadLB", "XPadRB", "XPadLT", "XPadRT", "XPadStart", "XPadBack", "XPadUp", "XPadDown", "XPadLeft", "XPadRight", "XPadRY-", "XPadRY+", "XPadRX-", "XPadRX+" };
         foreach (var tok in all)
             if (IsBindingActive(in state, tok) && (baselineHeld == null || !baselineHeld.Contains(tok)))
                 return tok;

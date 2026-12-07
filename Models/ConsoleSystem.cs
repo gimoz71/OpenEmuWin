@@ -95,7 +95,7 @@ public class ConsoleSystem
     public string? CoreAssetsUrl { get; init; }
     public string? CoreAssetsCheckPath { get; init; }
 
-    public EmulatorCoreInfo GetEffectiveCore(AppSettings? settings)
+    public EmulatorCoreInfo GetEffectiveCore(AppSettings? settings, string? gameId = null)
     {
         if (AvailableCores.Count == 0)
         {
@@ -107,6 +107,15 @@ public class ConsoleSystem
                 DownloadFile = CoreDownloadFile,
                 CoreOptions = CoreOptions
             };
+        }
+
+        if (!string.IsNullOrEmpty(gameId) &&
+            settings?.GameCoreOverrides != null &&
+            settings.GameCoreOverrides.TryGetValue(gameId, out var gameCoreId))
+        {
+            var gameMatch = AvailableCores.FirstOrDefault(c =>
+                string.Equals(c.Id, gameCoreId, System.StringComparison.OrdinalIgnoreCase));
+            if (gameMatch != null) return gameMatch;
         }
 
         if (settings?.SelectedCores != null &&
@@ -638,7 +647,7 @@ public class ConsoleSystem
                         ["mame2003-plus_vector_resolution"] = "1024x768",
                         ["mame2003-plus_vector_antialias"] = "enabled",
                         ["mame2003-plus_vector_beam_width"] = "1",
-                        ["mame2003-plus_vector_translucency"] = "enabled",
+                        ["mame2003-plus_vector_translucency"] = "disabled",
                         ["mame2003-plus_vector_flicker"] = "0"
                     }
                 },
