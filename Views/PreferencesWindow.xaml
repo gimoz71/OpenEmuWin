@@ -256,7 +256,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="Priorità regione copertine:" FontSize="12"
                                            Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                <ComboBox x:Name="CoverRegionCombo" Grid.Column="1" Height="28" MaxWidth="280" HorizontalAlignment="Left"
+                                <ComboBox x:Name="CoverRegionCombo" Grid.Column="1" Height="28" HorizontalAlignment="Stretch"
                                           SelectionChanged="CoverRegionCombo_SelectionChanged">
                                     <ComboBoxItem Content="Europa → USA → Giappone (Predefinita)" Tag="eu_us_jp"/>
                                     <ComboBoxItem Content="USA → Europa → Giappone" Tag="us_eu_jp"/>
@@ -272,7 +272,7 @@
                                 <TextBlock Grid.Column="0" Text="SteamGridDB API Key (opzionale):" FontSize="12"
                                            Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                 <TextBox x:Name="SteamGridDbKeyBox" Grid.Column="1" Style="{StaticResource SearchBoxStyle}"
-                                         Height="28" MaxWidth="280" HorizontalAlignment="Left" Padding="8,4"
+                                         Height="28" HorizontalAlignment="Stretch" Padding="8,4"
                                          ToolTip="Chiave API gratuita da steamgriddb.com per copertine verticali HD extra"
                                          LostFocus="SteamGridDbKeyBox_LostFocus"/>
                             </Grid>
