@@ -292,6 +292,10 @@ public partial class GameCanvasView : UserControl
 
         TrackballBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
         DualShockBtn.Visibility = isPsx ? Visibility.Visible : Visibility.Collapsed;
+        bool supportsOverlay = system.Id is "vectrex" or "odyssey2" ||
+                               (isArcade && _detectedArcadeVectorKind != ArcadeVectorKind.None) ||
+                               App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id);
+        OverlayBtn.Visibility = supportsOverlay ? Visibility.Visible : Visibility.Collapsed;
 
         var ownerWin = Window.GetWindow(this);
         SyncWindowFocusState(ownerWin, ownerWin?.IsActive ?? true);
@@ -518,6 +522,7 @@ public partial class GameCanvasView : UserControl
         ArcadeMenuBtn.Visibility = Visibility.Collapsed;
         TrackballBtn.Visibility = Visibility.Collapsed;
         DualShockBtn.Visibility = Visibility.Collapsed;
+        OverlayBtn.Visibility = Visibility.Collapsed;
         Interlocked.Exchange(ref _framePending, 0);
         _bitmapRing = new WriteableBitmap?[3];
         _bitmapRingIndex = 0;
