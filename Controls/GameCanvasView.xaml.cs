@@ -267,6 +267,11 @@ public partial class GameCanvasView : UserControl
                 options["mame2003-plus_vector_resolution"] = AppSettings.ResolveArcadeVectorResolution(resSetting, screenPhysH, isMame2003Plus: true);
             }
         }
+        else if (isArcade && coreFileName.Contains("mame2003", StringComparison.OrdinalIgnoreCase))
+        {
+            // Keep raster Arcade games at pure native resolution (240p/288p) without baked MAME cabinet bezels
+            options["mame2003-plus_display_artwork"] = "disabled";
+        }
         _host.EnableArcadeKeyboardNavigation = isArcade && !isFbneo;
         ArcadeMenuBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
         ArcadeMenuLabel.Text = isFbneo ? "Service" : "MAME";
@@ -2109,7 +2114,7 @@ public partial class GameCanvasView : UserControl
     {
         _activeOverlayPath = App.Library.Overlays.FindCachedOverlay(game, App.Library.Settings);
         if (_activeOverlayPath == null && App.Library.Settings.AutoFetchOverlays &&
-            (system.Id == "vectrex" || system.Id == "arcade" || system.Id == "odyssey2"))
+            (system.Id == "vectrex" || system.Id == "odyssey2"))
         {
             try
             {

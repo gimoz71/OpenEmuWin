@@ -102,10 +102,9 @@ public class OverlayService
         }
         else if (system.Id == "arcade")
         {
-            bool artOk = await TryInstallMameArtworkAsync(romBase, ct);
-            string? bezelPath = await TryFetchTheBezelProjectMameAsync(romBase, targetPng, ct);
-            if (bezelPath != null || artOk)
-                return new OverlayFetchResult(bezelPath, artOk ? "MAME Artwork" : "BezelProject", artOk);
+            // MAME realistic cabinet bezels (BIOS\mame\artwork) are deferred to the v1.7 Bezel Engine
+            // so MAME never bakes 1080p cabinet frames into native 240p/288p raster CRT framebuffers.
+            return new OverlayFetchResult(null, null);
         }
 
         return new OverlayFetchResult(null, null);
