@@ -1041,23 +1041,36 @@ public sealed class LibretroHost : IDisposable
                     fixed (byte* dst = _frameBgra)
                     fixed (byte* prev = _prevFrameBgra)
                     {
+                        uint* d32 = (uint*)dst;
+                        uint* p32 = (uint*)prev;
+                        int count32 = frameBytes >> 2;
                         int decay = _vectorDecay256;
-                        for (int i = 0; i < frameBytes; i += 4)
+                        for (int p = 0; p < count32; p++)
                         {
-                            byte pb = (byte)((prev[i] * decay) >> 8);
-                            byte pg = (byte)((prev[i + 1] * decay) >> 8);
-                            byte pr = (byte)((prev[i + 2] * decay) >> 8);
-                            byte db = dst[i];
-                            byte dg = dst[i + 1];
-                            byte dr = dst[i + 2];
+                            uint dpx = d32[p] & 0x00FFFFFFu;
+                            uint ppx = p32[p] & 0x00FFFFFFu;
+                            if ((dpx | ppx) == 0)
+                            {
+                                d32[p] = 0xFF000000u;
+                                continue;
+                            }
+
+                            // Suppress <= 3/255 dark core residue
+                            uint db = dpx & 0xFFu;
+                            uint dg = (dpx >> 8) & 0xFFu;
+                            uint dr = (dpx >> 16) & 0xFFu;
                             if (db <= 3 && dg <= 3 && dr <= 3) { db = 0; dg = 0; dr = 0; }
-                            byte ob = db > pb ? db : pb;
-                            byte og = dg > pg ? dg : pg;
-                            byte or_ = dr > pr ? dr : pr;
-                            dst[i] = prev[i] = ob;
-                            dst[i + 1] = prev[i + 1] = og;
-                            dst[i + 2] = prev[i + 2] = or_;
-                            dst[i + 3] = prev[i + 3] = 255;
+
+                            uint pb = ((ppx & 0xFFu) * (uint)decay) >> 8;
+                            uint pg = (((ppx >> 8) & 0xFFu) * (uint)decay) >> 8;
+                            uint pr = (((ppx >> 16) & 0xFFu) * (uint)decay) >> 8;
+
+                            uint ob = db > pb ? db : pb;
+                            uint og = dg > pg ? dg : pg;
+                            uint or_ = dr > pr ? dr : pr;
+                            uint outPx = 0xFF000000u | ob | (og << 8) | (or_ << 16);
+                            d32[p] = outPx;
+                            p32[p] = outPx;
                         }
                     }
                 }

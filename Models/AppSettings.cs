@@ -160,8 +160,7 @@ public class AppSettings
         string raw = string.IsNullOrWhiteSpace(setting) ? DefaultArcadeVectorResolution : setting.Trim().ToLowerInvariant();
         string res = raw switch
         {
-            "auto" => screenPhysicalHeight >= 2100 ? "2880x2160"
-                    : screenPhysicalHeight >= 1400 ? "1920x1440"
+            "auto" => screenPhysicalHeight >= 1400 ? "1920x1440"
                     : screenPhysicalHeight >= 1050 ? "1440x1080"
                     : "1280x960",
             "1024x768" or "1280x960" or "1440x1080" or "1600x1200" or "1920x1440" or "2880x2160" => raw,
