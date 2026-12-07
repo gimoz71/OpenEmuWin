@@ -49,7 +49,25 @@ public partial class MainWindow : Window
     private List<GameInfoScreenshot> _lightboxShots = new();
     private int _lightboxIndex;
     private GamepadUiNavigator? _gamepadNav;
-    private readonly Dictionary<string, (Border artBox, Grid artGrid, UIElement innerGlow, Border playOverlay, Button infoBtn, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
+    private readonly Dictionary<string, (Border card, Border artBox, ScaleTransform artScale, Grid artGrid, UIElement innerGlow, Border playOverlay, Button infoBtn, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
+
+    private static readonly SolidColorBrush CardTitleDefaultBrush = CreateFrozenBrush(Color.FromRgb(232, 235, 242));
+    private static readonly SolidColorBrush CardTitleActiveBrush = CreateFrozenBrush(Color.FromRgb(120, 200, 255));
+    private static readonly System.Windows.Media.Effects.DropShadowEffect CardDefaultShadowEffect = CreateFrozenShadow(Colors.Black, 14, 4, 0.55);
+    private static readonly System.Windows.Media.Effects.DropShadowEffect CardActiveGlowEffect = CreateFrozenShadow(Color.FromRgb(64, 172, 255), 26, 0, 0.98);
+
+    private static System.Windows.Media.Effects.DropShadowEffect CreateFrozenShadow(Color color, double blur, double depth, double opacity)
+    {
+        var fx = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            Color = color,
+            BlurRadius = blur,
+            ShadowDepth = depth,
+            Opacity = opacity
+        };
+        fx.Freeze();
+        return fx;
+    }
 
     private static readonly IEasingFunction HoverEaseOut = CreateFrozenCubicEase(EasingMode.EaseOut);
     private static readonly IEasingFunction HoverEaseIn = CreateFrozenCubicEase(EasingMode.EaseIn);
@@ -59,7 +77,7 @@ public partial class MainWindow : Window
     private static readonly LinearGradientBrush InnerGlowRightBrush = CreateEdgeGlowBrush(new Point(1, 0.5), new Point(0, 0.5));
     private static readonly SolidColorBrush CardDefaultBorderBrush = CreateFrozenBrush(Color.FromRgb(48, 52, 62));
     private static readonly SolidColorBrush CardHoverBorderBrush = CreateFrozenBrush(Color.FromArgb(170, 51, 145, 255));
-    private static readonly SolidColorBrush CardActiveBorderBrush = CreateFrozenBrush(Color.FromArgb(153, 51, 145, 255));
+    private static readonly SolidColorBrush CardActiveBorderBrush = CreateFrozenBrush(Color.FromRgb(115, 202, 255));
 
     private static IEasingFunction CreateFrozenCubicEase(EasingMode mode)
     {
@@ -978,6 +996,7 @@ public partial class MainWindow : Window
             var (boxW, boxH) = FitCoverAspect(aspect, slotWidth, slotHeight);
 
             // Box art container sized to the image's true aspect ratio, anchored to shelf bottom
+            var artScale = new ScaleTransform(isInspected ? 1.06 : 1.0, isInspected ? 1.06 : 1.0);
             var artBox = new Border
             {
                 Width = boxW,
@@ -987,16 +1006,13 @@ public partial class MainWindow : Window
                 CornerRadius = new CornerRadius(6),
                 Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
                 BorderBrush = isInspected ? CardActiveBorderBrush : CardDefaultBorderBrush,
-                BorderThickness = new Thickness(1),
-                ClipToBounds = true
+                BorderThickness = new Thickness(isInspected ? 2.5 : 1.0),
+                RenderTransformOrigin = new Point(0.5, 0.55),
+                RenderTransform = artScale,
+                ClipToBounds = true,
+                Effect = isInspected ? CardActiveGlowEffect : CardDefaultShadowEffect
             };
-            artBox.Effect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                BlurRadius = 14,
-                ShadowDepth = 4,
-                Opacity = 0.55,
-                Color = Colors.Black
-            };
+            Panel.SetZIndex(card, isInspected ? 10 : 0);
 
             var artGrid = new Grid();
 
@@ -1120,14 +1136,14 @@ public partial class MainWindow : Window
             {
                 Text = game.Title,
                 FontSize = 12,
-                FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush(Color.FromRgb(232, 235, 242)),
+                FontWeight = isInspected ? FontWeights.SemiBold : FontWeights.Medium,
+                Foreground = isInspected ? CardTitleActiveBrush : CardTitleDefaultBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Margin = new Thickness(2, 8, 2, 1)
             };
             stack.Children.Add(titleBlock);
-            _cardArtMap[game.Id] = (artBox, artGrid, innerGlow, playOverlay, infoBtn, titleBlock, slotWidth, slotHeight);
+            _cardArtMap[game.Id] = (card, artBox, artScale, artGrid, innerGlow, playOverlay, infoBtn, titleBlock, slotWidth, slotHeight);
 
             stack.Children.Add(new TextBlock
             {
@@ -1142,8 +1158,9 @@ public partial class MainWindow : Window
             card.MouseEnter += (_, _) =>
             {
                 playOverlay.IsHitTestVisible = true;
-                artBox.BorderBrush = CardHoverBorderBrush;
-                artBox.BorderThickness = new Thickness(1);
+                bool active = _inspectedGame?.Id == game.Id;
+                artBox.BorderBrush = active ? CardActiveBorderBrush : CardHoverBorderBrush;
+                artBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
 
                 playOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(170))
                 {
@@ -1165,7 +1182,7 @@ public partial class MainWindow : Window
                 playOverlay.IsHitTestVisible = false;
                 bool active = _inspectedGame?.Id == game.Id;
                 artBox.BorderBrush = active ? CardActiveBorderBrush : CardDefaultBorderBrush;
-                artBox.BorderThickness = new Thickness(1);
+                artBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
 
                 playOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150))
                 {
@@ -2521,14 +2538,26 @@ public partial class MainWindow : Window
         foreach (var (gameId, entry) in _cardArtMap)
         {
             bool active = _inspectedGame?.Id == gameId;
+            Panel.SetZIndex(entry.card, active ? 10 : 0);
             entry.artBox.BorderBrush = active ? CardActiveBorderBrush : CardDefaultBorderBrush;
-            entry.artBox.BorderThickness = new Thickness(1);
+            entry.artBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
+            entry.artBox.Effect = active ? CardActiveGlowEffect : CardDefaultShadowEffect;
             entry.infoBtn.BorderBrush = active ? activeInfoBrush : defaultInfoBorder;
             entry.infoBtn.BorderThickness = new Thickness(active ? 1.5 : 1.0);
+            entry.titleBlock.Foreground = active ? CardTitleActiveBrush : CardTitleDefaultBrush;
+            entry.titleBlock.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
+
+            double targetScale = active ? 1.06 : 1.0;
+            var anim = new DoubleAnimation(targetScale, TimeSpan.FromMilliseconds(active ? 180 : 150))
+            {
+                EasingFunction = HoverEaseOut
+            };
+            entry.artScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim, HandoffBehavior.SnapshotAndReplace);
+            entry.artScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim, HandoffBehavior.SnapshotAndReplace);
 
             if (!entry.artBox.IsMouseOver)
             {
-                entry.innerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 0.55 : 0.0, TimeSpan.FromMilliseconds(160))
+                entry.innerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 0.85 : 0.0, TimeSpan.FromMilliseconds(160))
                 {
                     EasingFunction = HoverEaseOut
                 }, HandoffBehavior.SnapshotAndReplace);
