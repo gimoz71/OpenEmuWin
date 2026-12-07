@@ -24,13 +24,6 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        base.OnStartup(e);
-
-        EventManager.RegisterClassHandler(
-            typeof(Window),
-            FrameworkElement.LoadedEvent,
-            new RoutedEventHandler((s, _) => { if (s is Window w) ApplyDarkTitleBar(w); }));
-
         bool playMode = false;
         string? gameId = null;
         string? statePath = null;
@@ -44,15 +37,52 @@ public partial class App : Application
                 statePath = e.Args[++i];
         }
 
-        Library = new LibraryService();
-        Library.IsPlayerSubprocess = playMode;
-        Cores = new CoreManager(Library.BaseDataDir);
+        // Show native Win32 layered SplashScreen immediately before Library.Load() & MainWindow XAML init
+        SplashScreen? splash = null;
+        if (!playMode)
+        {
+            try
+            {
+                splash = new SplashScreen("Assets/Splash.png");
+                splash.Show(autoClose: false, topMost: true);
+            }
+            catch { splash = null; }
+        }
 
-        Window startWindow = playMode && !string.IsNullOrEmpty(gameId)
-            ? new GamePlayerWindow(gameId, statePath)
-            : new MainWindow();
-        MainWindow = startWindow;
-        startWindow.Show();
+        base.OnStartup(e);
+
+        EventManager.RegisterClassHandler(
+            typeof(Window),
+            FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((s, _) => { if (s is Window w) ApplyDarkTitleBar(w); }));
+
+        try
+        {
+            Library = new LibraryService();
+            Library.IsPlayerSubprocess = playMode;
+            Cores = new CoreManager(Library.BaseDataDir);
+
+            Window startWindow = playMode && !string.IsNullOrEmpty(gameId)
+                ? new GamePlayerWindow(gameId, statePath)
+                : new MainWindow();
+            MainWindow = startWindow;
+
+            if (splash != null)
+            {
+                var capturedSplash = splash;
+                startWindow.ContentRendered += (_, _) =>
+                {
+                    try { capturedSplash.Close(TimeSpan.FromMilliseconds(220)); } catch { }
+                };
+            }
+
+            startWindow.Show();
+        }
+        catch
+        {
+            try { splash?.Close(TimeSpan.Zero); } catch { }
+            throw;
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

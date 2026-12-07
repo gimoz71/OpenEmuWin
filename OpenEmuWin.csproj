@@ -22,6 +22,7 @@
   <ItemGroup>
     <Resource Include="Shaders\*.ps" />
     <Resource Include="Assets\AppIcon.ico" />
+    <Resource Include="Assets\Splash.png" />
     <Resource Include="Assets\ConsoleIcons\*.png" />
     <Resource Include="Assets\ConsoleControllers\*.png" />
     <Resource Include="Assets\ConsoleControllers\layouts.json" />
