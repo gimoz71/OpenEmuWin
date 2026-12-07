@@ -19,7 +19,7 @@ public class RetroShaderEffect : ShaderEffect
         RegisterPixelShaderSamplerProperty("Input", typeof(RetroShaderEffect), 0);
 
     public static readonly DependencyProperty BackdropProperty =
-        RegisterPixelShaderSamplerProperty("Backdrop", typeof(RetroShaderEffect), 1);
+        RegisterPixelShaderSamplerProperty("Backdrop", typeof(RetroShaderEffect), 1, SamplingMode.Bilinear);
 
     public static readonly DependencyProperty SourceSizeProperty =
         DependencyProperty.Register(nameof(SourceSize), typeof(Point), typeof(RetroShaderEffect),

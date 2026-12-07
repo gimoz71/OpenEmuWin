@@ -75,7 +75,6 @@ public partial class GameCanvasView : UserControl
     private string? _activeOverlayPath;
     private bool _overlayFullViewport;
     private bool _syncingOverlayUi;
-    private WriteableBitmap? _backdropBitmap;
     private ImageBrush? _backdropBrush;
     private bool _hasInternalMameBackdrop;
 
@@ -473,7 +472,6 @@ public partial class GameCanvasView : UserControl
 
         _host.SetSeparateStaticBackdrop(false);
         _hasInternalMameBackdrop = false;
-        _backdropBitmap = null;
         _backdropBrush = null;
         _host.Stop();
         _rawMouse.IsActive = false;
@@ -2119,27 +2117,27 @@ public partial class GameCanvasView : UserControl
             if (bgra == null || width <= 0 || height <= 0)
             {
                 _hasInternalMameBackdrop = false;
-                _backdropBitmap = null;
                 _backdropBrush = null;
                 SyncShaderBackdrop();
                 ApplyOverlayVisualState();
                 return;
             }
 
-            if (_backdropBitmap == null || _backdropBitmap.PixelWidth != width || _backdropBitmap.PixelHeight != height)
+            // WPF ShaderEffect secondary samplers (register s1) require an immutable frozen BitmapSource
+            // and a new frozen ImageBrush reference so D3D9 reliably uploads and binds the texture.
+            var bmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
+            bmp.Freeze();
+            var brush = new ImageBrush(bmp)
             {
-                _backdropBitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgra32, null);
-                _backdropBrush = new ImageBrush(_backdropBitmap)
-                {
-                    Stretch = Stretch.Fill,
-                    TileMode = TileMode.None,
-                    ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
-                    Viewport = new Rect(0, 0, 1, 1)
-                };
-                RenderOptions.SetBitmapScalingMode(_backdropBrush, BitmapScalingMode.Linear);
-            }
+                Stretch = Stretch.Fill,
+                TileMode = TileMode.None,
+                ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewport = new Rect(0, 0, 1, 1)
+            };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.Linear);
+            brush.Freeze();
+            _backdropBrush = brush;
 
-            _backdropBitmap.WritePixels(new Int32Rect(0, 0, width, height), bgra, width * 4, 0);
             bool firstDetect = !_hasInternalMameBackdrop;
             _hasInternalMameBackdrop = true;
             SyncShaderBackdrop();
@@ -2242,6 +2240,9 @@ public partial class GameCanvasView : UserControl
                     : (_hasInternalMameBackdrop
                         ? "Overlay MAME integrato (separato dagli effetti Vector CRT)"
                         : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)");
+                OverlayStatusText.Foreground = new SolidColorBrush((hasExternal || _hasInternalMameBackdrop)
+                    ? Color.FromRgb(120, 184, 255)
+                    : Color.FromRgb(142, 147, 158));
             }
         }
         finally
