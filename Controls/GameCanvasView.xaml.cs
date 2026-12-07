@@ -257,14 +257,25 @@ public partial class GameCanvasView : UserControl
                 dpiY = ps.CompositionTarget.TransformToDevice.M22;
             int screenPhysH = (int)Math.Round(SystemParameters.PrimaryScreenHeight * dpiY);
             string resSetting = App.Library.Settings.GetArcadeVectorResolutionSetting(game.Id);
+            bool mameOverlayOff = App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovEn) && !ovEn;
             if (isMameCurrent)
             {
                 options["mame_alternate_renderer"] = "enabled";
                 options["mame_altres"] = AppSettings.ResolveArcadeVectorResolution(resSetting, screenPhysH, isMame2003Plus: false);
+                if (mameOverlayOff)
+                {
+                    EnsureMameCurrentScreenOnlyConfig(biosDir);
+                    options["mame_read_config"] = "enabled";
+                }
+                else
+                {
+                    options["mame_read_config"] = "disabled";
+                }
             }
             else if (coreFileName.Contains("mame2003", StringComparison.OrdinalIgnoreCase))
             {
                 options["mame2003-plus_vector_resolution"] = AppSettings.ResolveArcadeVectorResolution(resSetting, screenPhysH, isMame2003Plus: true);
+                options["mame2003-plus_display_artwork"] = mameOverlayOff ? "disabled" : "enabled";
             }
         }
         else if (isArcade && coreFileName.Contains("mame2003", StringComparison.OrdinalIgnoreCase))
@@ -1482,7 +1493,35 @@ public partial class GameCanvasView : UserControl
         App.Library.ScheduleSave();
     }
 
-    private async Task ReloadWithUpdatedVectorResolutionAsync(string label)
+    private static void EnsureMameCurrentScreenOnlyConfig(string biosDir)
+    {
+        try
+        {
+            string layDir = Path.Combine(biosDir, "mame", "artwork", "screen_only");
+            Directory.CreateDirectory(layDir);
+            string layPath = Path.Combine(layDir, "default.lay");
+            if (!File.Exists(layPath))
+            {
+                File.WriteAllText(layPath,
+                    "<?xml version=\"1.0\"?>\n" +
+                    "<mamelayout version=\"2\">\n" +
+                    "  <view name=\"Screen Only\">\n" +
+                    "    <screen index=\"0\"><bounds left=\"0\" top=\"0\" right=\"4\" bottom=\"3\"/></screen>\n" +
+                    "  </view>\n" +
+                    "</mamelayout>\n");
+            }
+
+            string iniDir = Path.Combine(biosDir, "mame", "ini");
+            Directory.CreateDirectory(iniDir);
+            File.WriteAllText(Path.Combine(iniDir, "mame.ini"), "override_artwork screen_only\n");
+        }
+        catch { }
+    }
+
+    private Task ReloadWithUpdatedVectorResolutionAsync(string label) =>
+        ReloadInPlaceWithMessageAsync($"Ricarico risoluzione: {label}...", $"Risoluzione attiva: {label}");
+
+    private async Task ReloadInPlaceWithMessageAsync(string startMessage, string doneMessage)
     {
         if (_isReloadingInPlace || _currentGame == null || _currentSystem == null || string.IsNullOrEmpty(_currentCoreDllPath))
             return;
@@ -1498,19 +1537,19 @@ public partial class GameCanvasView : UserControl
         try
         {
             CloseAllPopups();
-            ShowToast($"Ricarico risoluzione: {label}...");
+            ShowToast(startMessage);
             try { hasState = _host.SaveState(tempState) && File.Exists(tempState); }
             catch { hasState = false; }
 
             StopGame();
             await StartGameAsync(game, system, coreDll, hasState ? tempState : null, coreOpts);
             ShowToast(hasState
-                ? $"Risoluzione attiva: {label} (stato ripristinato)"
-                : $"Risoluzione attiva: {label}");
+                ? $"{doneMessage} (stato ripristinato)"
+                : doneMessage);
         }
         catch (Exception ex)
         {
-            ShowToast($"Errore cambio risoluzione: {ex.Message}");
+            ShowToast($"Errore ricarica core: {ex.Message}");
         }
         finally
         {
@@ -2244,11 +2283,17 @@ public partial class GameCanvasView : UserControl
         _syncingOverlayUi = true;
         try
         {
+            bool isMameOverlayDisabledByOverride = sys.Id == "arcade" &&
+                _detectedArcadeVectorKind != ArcadeVectorKind.None &&
+                !hasExternal &&
+                App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovFlag) && !ovFlag;
             bool hasAnyOverlay = hasExternal || _hasInternalMameBackdrop;
+            bool canToggleOverlay = hasAnyOverlay || isMameOverlayDisabledByOverride;
+
             if (OverlayEnabledCheck != null)
             {
                 OverlayEnabledCheck.IsChecked = hasAnyOverlay && enabled;
-                OverlayEnabledCheck.IsEnabled = hasAnyOverlay;
+                OverlayEnabledCheck.IsEnabled = canToggleOverlay;
             }
             if (OverlayOpacitySlider != null)
             {
@@ -2263,7 +2308,9 @@ public partial class GameCanvasView : UserControl
                     ? $"File: {Path.GetFileName(_activeOverlayPath)}"
                     : (_hasInternalMameBackdrop
                         ? "Overlay MAME integrato (separato dagli effetti Vector CRT)"
-                        : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)");
+                        : (isMameOverlayDisabledByOverride
+                            ? "Overlay MAME disattivato (vettori puri — riattiva qui sopra)"
+                            : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)"));
                 OverlayStatusText.Foreground = new SolidColorBrush((hasExternal || _hasInternalMameBackdrop)
                     ? Color.FromRgb(120, 184, 255)
                     : Color.FromRgb(142, 147, 158));
@@ -2288,11 +2335,22 @@ public partial class GameCanvasView : UserControl
         }
     }
 
-    private void OverlayEnabledCheck_Changed(object sender, RoutedEventArgs e)
+    private async void OverlayEnabledCheck_Changed(object sender, RoutedEventArgs e)
     {
-        if (_syncingOverlayUi || _currentGame == null) return;
-        App.Library.Settings.GameOverlayOverrides[_currentGame.Id] = OverlayEnabledCheck.IsChecked == true;
+        if (_syncingOverlayUi || _currentGame == null || _currentSystem == null) return;
+        bool isOn = OverlayEnabledCheck.IsChecked == true;
+        App.Library.Settings.GameOverlayOverrides[_currentGame.Id] = isOn;
         App.Library.Save();
+
+        bool hasExternal = !string.IsNullOrWhiteSpace(_activeOverlayPath) && File.Exists(_activeOverlayPath);
+        if (!hasExternal && _currentSystem.Id == "arcade" && _detectedArcadeVectorKind != ArcadeVectorKind.None)
+        {
+            await ReloadInPlaceWithMessageAsync(
+                isOn ? "Attivo overlay MAME..." : "Disattivo overlay MAME (vettori puri B/N)...",
+                isOn ? "Overlay MAME attivo" : "Overlay MAME disattivato (vettori puri)");
+            return;
+        }
+
         ApplyOverlayVisualState();
     }
 
