@@ -65,6 +65,37 @@ public class InputMappingProfile
         [RetroButton.RStickRight] = Key.L,
     };
 
+    public static Dictionary<RetroButton, string> DefaultGamepadMapFor(string? systemId)
+    {
+        var map = DefaultGamepadMap();
+        if (string.Equals(systemId, "n64", System.StringComparison.OrdinalIgnoreCase))
+        {
+            map[RetroButton.Up] = "PovUp";
+            map[RetroButton.Down] = "PovDown";
+            map[RetroButton.Left] = "PovLeft";
+            map[RetroButton.Right] = "PovRight";
+            map[RetroButton.B] = "Btn2";
+            map[RetroButton.A] = "Btn1";
+            map[RetroButton.Y] = "Btn1";
+            map[RetroButton.X] = "Btn3";
+            map[RetroButton.L] = "Btn4";
+            map[RetroButton.R] = "Btn5";
+            map[RetroButton.L2] = "Btn6";
+            map[RetroButton.R2] = "Btn7";
+            map[RetroButton.Select] = "Btn8";
+            map[RetroButton.Start] = "Btn9";
+            map[RetroButton.LStickUp] = "AxisY-";
+            map[RetroButton.LStickDown] = "AxisY+";
+            map[RetroButton.LStickLeft] = "AxisX-";
+            map[RetroButton.LStickRight] = "AxisX+";
+            map[RetroButton.RStickUp] = "Btn8";
+            map[RetroButton.RStickDown] = "Btn3";
+            map[RetroButton.RStickLeft] = "Btn0";
+            map[RetroButton.RStickRight] = "Btn8";
+        }
+        return map;
+    }
+
     public static Dictionary<RetroButton, string> DefaultGamepadMap() => new()
     {
         [RetroButton.Up] = "AxisY-",
@@ -204,7 +235,7 @@ public class AppSettings
                 profile = new InputMappingProfile();
                 SystemControls[systemId] = profile;
             }
-            EnsureProfileMaps(profile);
+            EnsureProfileMaps(profile, systemId);
             return profile;
         }
 
@@ -219,11 +250,11 @@ public class AppSettings
             extra = new InputMappingProfile();
             portDict[port] = extra;
         }
-        EnsureProfileMaps(extra);
+        EnsureProfileMaps(extra, systemId);
         return extra;
     }
 
-    private static void EnsureProfileMaps(InputMappingProfile profile)
+    private static void EnsureProfileMaps(InputMappingProfile profile, string? systemId = null)
     {
         if (profile.KeyboardMap == null || profile.KeyboardMap.Count == 0)
             profile.KeyboardMap = InputMappingProfile.DefaultKeyboardMap();
@@ -234,10 +265,10 @@ public class AppSettings
                     profile.KeyboardMap[kv.Key] = kv.Value;
         }
         if (profile.GamepadMap == null || profile.GamepadMap.Count == 0)
-            profile.GamepadMap = InputMappingProfile.DefaultGamepadMap();
+            profile.GamepadMap = InputMappingProfile.DefaultGamepadMapFor(systemId);
         else
         {
-            foreach (var kv in InputMappingProfile.DefaultGamepadMap())
+            foreach (var kv in InputMappingProfile.DefaultGamepadMapFor(systemId))
                 if ((uint)kv.Key >= 16 && !profile.GamepadMap.ContainsKey(kv.Key))
                     profile.GamepadMap[kv.Key] = kv.Value;
         }

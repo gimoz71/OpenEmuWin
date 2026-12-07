@@ -444,7 +444,7 @@ public partial class ControllerDiagramControl : UserControl
     private void ResetDefaults_Click(object sender, RoutedEventArgs e)
     {
         if (_isGamepadMode)
-            _profile.GamepadMap = InputMappingProfile.DefaultGamepadMap();
+            _profile.GamepadMap = InputMappingProfile.DefaultGamepadMapFor(_system.Id);
         else
             _profile.KeyboardMap = InputMappingProfile.DefaultKeyboardMap();
 
