@@ -83,12 +83,12 @@ public class InputMappingProfile
             map[RetroButton.L2] = "Btn6";
             map[RetroButton.R2] = "Btn7";
             map[RetroButton.Select] = "Btn8";
-            map[RetroButton.Start] = "Btn9";
+            map[RetroButton.Start] = "Btn12";
             map[RetroButton.LStickUp] = "AxisY-";
             map[RetroButton.LStickDown] = "AxisY+";
             map[RetroButton.LStickLeft] = "AxisX-";
             map[RetroButton.LStickRight] = "AxisX+";
-            map[RetroButton.RStickUp] = "Btn8";
+            map[RetroButton.RStickUp] = "Btn9";
             map[RetroButton.RStickDown] = "Btn3";
             map[RetroButton.RStickLeft] = "Btn0";
             map[RetroButton.RStickRight] = "Btn8";

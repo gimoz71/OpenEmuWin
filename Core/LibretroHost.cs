@@ -861,6 +861,21 @@ public sealed class LibretroHost : IDisposable
                 }
             }
 
+            // If user remapped right-stick / C-buttons away from hardware AxisZ/AxisR (e.g. N64 13-button DInput pad),
+            // ignore any idle/floating Z/R axis noise so button bindings always take effect.
+            if (!flightMode)
+            {
+                bool rStickXUsesAxis =
+                    profile.GamepadMap.TryGetValue(RetroButton.RStickLeft, out var rsl) && (rsl == "AxisZ-" || rsl == "XPadRX-") &&
+                    profile.GamepadMap.TryGetValue(RetroButton.RStickRight, out var rsr) && (rsr == "AxisZ+" || rsr == "XPadRX+");
+                if (!rStickXUsesAxis) rx = 0;
+
+                bool rStickYUsesAxis =
+                    profile.GamepadMap.TryGetValue(RetroButton.RStickUp, out var rsu) && (rsu == "AxisR-" || rsu == "XPadRY-") &&
+                    profile.GamepadMap.TryGetValue(RetroButton.RStickDown, out var rsd) && (rsd == "AxisR+" || rsd == "XPadRY+");
+                if (!rStickYUsesAxis) ry = 0;
+            }
+
             if (lx == 0)
             {
                 if (IsRetroButtonDown(profile, RetroButton.LStickLeft, allowKeyboard, resolvedPad)) lx = -32767;

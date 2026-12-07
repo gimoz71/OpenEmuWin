@@ -23,7 +23,7 @@
                 </StackPanel>
 
                 <!-- Console Controller Artwork & Interactive Hotspots -->
-                <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="310" Margin="4">
+                <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="270" Margin="4">
                     <Canvas x:Name="ControllerCanvas" Width="500" Height="500"/>
                 </Viewbox>
 
@@ -45,7 +45,7 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="370">
                     <StackPanel x:Name="MappingListPanel"/>
                 </ScrollViewer>
 
