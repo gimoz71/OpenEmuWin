@@ -77,6 +77,8 @@ public partial class GameCanvasView : UserControl
     private bool _syncingOverlayUi;
     private ImageBrush? _backdropBrush;
     private bool _hasInternalMameBackdrop;
+    private GamepadUiNavigator? _gamepadMenuNav;
+    private int _gpMenuIndex;
 
     private readonly object _presentLock = new();
     private byte[] _pendingBgra = Array.Empty<byte>();
@@ -101,7 +103,8 @@ public partial class GameCanvasView : UserControl
         FilterPopup.Visibility == Visibility.Visible ||
         QuickControlsPopup.Visibility == Visibility.Visible ||
         TrackballPopup.Visibility == Visibility.Visible ||
-        OverlayPopup.Visibility == Visibility.Visible;
+        OverlayPopup.Visibility == Visibility.Visible ||
+        GamepadMenuOverlay.Visibility == Visibility.Visible;
 
     public GameCanvasView()
     {
@@ -277,7 +280,13 @@ public partial class GameCanvasView : UserControl
         var ownerWin = Window.GetWindow(this);
         SyncWindowFocusState(ownerWin, ownerWin?.IsActive ?? true);
         if (ownerWin != null)
+        {
             _rawMouse.Attach(ownerWin);
+            _gamepadMenuNav?.Dispose();
+            _gamepadMenuNav = new GamepadUiNavigator(ownerWin, () => _host.IsRunning);
+            _gamepadMenuNav.ActionTriggered += OnInGameGamepadUiAction;
+            _gamepadMenuNav.Start();
+        }
         _host.RawMouse = _rawMouse;
 
         ApplyMultiPortInputProfile();
@@ -470,6 +479,9 @@ public partial class GameCanvasView : UserControl
             _host.SaveSram();
         }
 
+        _gamepadMenuNav?.Dispose();
+        _gamepadMenuNav = null;
+        GamepadMenuOverlay.Visibility = Visibility.Collapsed;
         _host.SetSeparateStaticBackdrop(false);
         _hasInternalMameBackdrop = false;
         _backdropBrush = null;
@@ -2331,4 +2343,116 @@ public partial class GameCanvasView : UserControl
             ShowToast("Overlay personalizzato applicato");
         }
     }
+
+    // -------------------------------------------------------------------------
+    // In-Game Controller Quick Menu (Select + Start / L3 + R3)
+    // -------------------------------------------------------------------------
+
+    private Button[] GetGamepadMenuButtons() => new[]
+    {
+        GpMenuResumeBtn, GpMenuSaveBtn, GpMenuLoadBtn, GpMenuResetBtn, GpMenuExitBtn
+    };
+
+    private void OnInGameGamepadUiAction(GamepadUiAction action)
+    {
+        if (GamepadMenuOverlay.Visibility != Visibility.Visible)
+        {
+            if (action == GamepadUiAction.MenuCombo)
+                OpenGamepadQuickMenu();
+            return;
+        }
+
+        switch (action)
+        {
+            case GamepadUiAction.Up:
+                UpdateGamepadMenuSelection((_gpMenuIndex - 1 + 5) % 5);
+                break;
+            case GamepadUiAction.Down:
+                UpdateGamepadMenuSelection((_gpMenuIndex + 1) % 5);
+                break;
+            case GamepadUiAction.Confirm:
+            case GamepadUiAction.Start:
+                ExecuteGamepadMenuOption(_gpMenuIndex);
+                break;
+            case GamepadUiAction.Cancel:
+            case GamepadUiAction.MenuCombo:
+                CloseGamepadQuickMenu(resumeGame: true);
+                break;
+        }
+    }
+
+    private void OpenGamepadQuickMenu()
+    {
+        CloseAllPopups();
+        _host.SetPaused(true);
+        _host.SetInputEnabled(false);
+        UpdatePauseVisuals(true);
+        PauseOverlay.Visibility = Visibility.Collapsed;
+        GamepadMenuOverlay.Visibility = Visibility.Visible;
+        UpdateGamepadMenuSelection(0);
+        UpdateCursorCaptureState();
+    }
+
+    private void CloseGamepadQuickMenu(bool resumeGame)
+    {
+        GamepadMenuOverlay.Visibility = Visibility.Collapsed;
+        _host.SetInputEnabled(_windowActive);
+        if (resumeGame)
+        {
+            _host.SetPaused(false);
+            UpdatePauseVisuals(false);
+        }
+        UpdateCursorCaptureState();
+        Focus();
+    }
+
+    private void UpdateGamepadMenuSelection(int index)
+    {
+        _gpMenuIndex = Math.Clamp(index, 0, 4);
+        var btns = GetGamepadMenuButtons();
+        for (int i = 0; i < btns.Length; i++)
+        {
+            bool sel = i == _gpMenuIndex;
+            btns[i].Background = new SolidColorBrush(sel
+                ? Color.FromRgb(30, 120, 240)
+                : Color.FromRgb(36, 40, 50));
+            btns[i].BorderBrush = new SolidColorBrush(sel
+                ? Color.FromRgb(115, 185, 255)
+                : Color.FromRgb(58, 63, 76));
+        }
+    }
+
+    private void ExecuteGamepadMenuOption(int index)
+    {
+        switch (index)
+        {
+            case 0:
+                CloseGamepadQuickMenu(resumeGame: true);
+                break;
+            case 1:
+                CloseGamepadQuickMenu(resumeGame: true);
+                PerformQuickSave();
+                break;
+            case 2:
+                CloseGamepadQuickMenu(resumeGame: true);
+                PerformQuickLoadLatest();
+                break;
+            case 3:
+                CloseGamepadQuickMenu(resumeGame: true);
+                _host.Reset();
+                ShowToast("Console riavviata");
+                break;
+            case 4:
+                CloseGamepadQuickMenu(resumeGame: false);
+                StopGame();
+                StopRequested?.Invoke();
+                break;
+        }
+    }
+
+    private void GpMenuResume_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(0);
+    private void GpMenuSave_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(1);
+    private void GpMenuLoad_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(2);
+    private void GpMenuReset_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(3);
+    private void GpMenuExit_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(4);
 }

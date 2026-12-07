@@ -14,6 +14,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using OpenEmuWin.Core;
 using OpenEmuWin.Models;
 using OpenEmuWin.Services;
 
@@ -47,6 +48,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _infoCts;
     private List<GameInfoScreenshot> _lightboxShots = new();
     private int _lightboxIndex;
+    private GamepadUiNavigator? _gamepadNav;
     private readonly Dictionary<string, (Border artBox, Grid artGrid, UIElement innerGlow, Border playOverlay, Button infoBtn, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
 
     private static readonly IEasingFunction HoverEaseOut = CreateFrozenCubicEase(EasingMode.EaseOut);
@@ -105,7 +107,153 @@ public partial class MainWindow : Window
         RebuildSidebar();
         RefreshCurrentView();
 
-        Loaded += async (_, _) => await RunStartupScanAsync();
+        Loaded += async (_, _) =>
+        {
+            _gamepadNav = new GamepadUiNavigator(this, () => !IsGameRunning);
+            _gamepadNav.ActionTriggered += OnMainWindowGamepadAction;
+            _gamepadNav.Start();
+            await RunStartupScanAsync();
+        };
+        Closed += (_, _) => _gamepadNav?.Dispose();
+    }
+
+    private async void OnMainWindowGamepadAction(GamepadUiAction action)
+    {
+        if (IsGameRunning) return;
+
+        // If screenshot Lightbox is open, route D-Pad/bumpers/B directly to Lightbox
+        if (ScreenshotLightboxOverlay.Visibility == Visibility.Visible)
+        {
+            if (action is GamepadUiAction.Left or GamepadUiAction.PrevSection)
+            {
+                if (_lightboxShots.Count > 1) OpenLightbox((_lightboxIndex - 1 + _lightboxShots.Count) % _lightboxShots.Count);
+            }
+            else if (action is GamepadUiAction.Right or GamepadUiAction.NextSection)
+            {
+                if (_lightboxShots.Count > 1) OpenLightbox((_lightboxIndex + 1) % _lightboxShots.Count);
+            }
+            else if (action is GamepadUiAction.Cancel or GamepadUiAction.Confirm)
+            {
+                ScreenshotLightboxOverlay.Visibility = Visibility.Collapsed;
+            }
+            return;
+        }
+
+        // LB / RB: cycle through all Sidebar sections (Consoles, All Games, Favorites, Recent, SaveStates, Screenshots, Collections)
+        if (action is GamepadUiAction.PrevSection or GamepadUiAction.NextSection)
+        {
+            CycleSidebarSection(action == GamepadUiAction.NextSection ? 1 : -1);
+            return;
+        }
+
+        if (action == GamepadUiAction.Cancel)
+        {
+            if (GameInfoPanel.Visibility == Visibility.Visible)
+                CloseGameInfoPanel();
+            else if (NavAllGames.IsChecked != true)
+                NavAllGames.IsChecked = true;
+            return;
+        }
+
+        if (_currentDisplayedGames.Count == 0) return;
+
+        int curIdx = _inspectedGame != null
+            ? _currentDisplayedGames.FindIndex(g => g.Id == _inspectedGame.Id)
+            : -1;
+
+        if (action is GamepadUiAction.Up or GamepadUiAction.Down or GamepadUiAction.Left or GamepadUiAction.Right)
+        {
+            int nextIdx;
+            if (curIdx < 0)
+            {
+                nextIdx = 0;
+            }
+            else if (GamesListView.Visibility == Visibility.Visible)
+            {
+                int delta = action == GamepadUiAction.Down ? 1 : (action == GamepadUiAction.Up ? -1 : 0);
+                nextIdx = Math.Clamp(curIdx + delta, 0, _currentDisplayedGames.Count - 1);
+            }
+            else
+            {
+                double itemW = GamesWrapPanel.ItemWidth > 10 ? GamesWrapPanel.ItemWidth : 180;
+                double panelW = GamesWrapPanel.ActualWidth > 10 ? GamesWrapPanel.ActualWidth : GamesGridScroll.ViewportWidth;
+                int cols = Math.Max(1, (int)Math.Floor(panelW / itemW));
+                int delta = action switch
+                {
+                    GamepadUiAction.Left => -1,
+                    GamepadUiAction.Right => 1,
+                    GamepadUiAction.Up => -cols,
+                    GamepadUiAction.Down => cols,
+                    _ => 0
+                };
+                nextIdx = Math.Clamp(curIdx + delta, 0, _currentDisplayedGames.Count - 1);
+            }
+
+            SelectGameByGamepadIndex(nextIdx);
+            return;
+        }
+
+        if (curIdx < 0)
+        {
+            SelectGameByGamepadIndex(0);
+            curIdx = 0;
+        }
+
+        var selected = _currentDisplayedGames[curIdx];
+        if (action is GamepadUiAction.Confirm or GamepadUiAction.Start)
+        {
+            await LaunchGameAsync(selected);
+        }
+        else if (action == GamepadUiAction.Info)
+        {
+            _inspectedGame = selected;
+            ExpandGameInfo_Click(this, new RoutedEventArgs());
+        }
+        else if (action == GamepadUiAction.Favorite)
+        {
+            ToggleFavorite(selected);
+            SelectGameByGamepadIndex(Math.Min(curIdx, Math.Max(0, _currentDisplayedGames.Count - 1)));
+        }
+    }
+
+    private void SelectGameByGamepadIndex(int index)
+    {
+        if (index < 0 || index >= _currentDisplayedGames.Count) return;
+        var game = _currentDisplayedGames[index];
+        _inspectedGame = game;
+        UpdateInspectedCardHighlights();
+
+        if (GamesListView.Visibility == Visibility.Visible)
+        {
+            GamesListView.SelectedIndex = index;
+            GamesListView.ScrollIntoView(game);
+        }
+        else if (index < GamesWrapPanel.Children.Count && GamesWrapPanel.Children[index] is FrameworkElement cardEl)
+        {
+            cardEl.BringIntoView();
+        }
+    }
+
+    private void CycleSidebarSection(int step)
+    {
+        var radios = new List<RadioButton>();
+        foreach (var ch in ConsolesSidebarPanel.Children)
+            if (ch is RadioButton rb && rb.Visibility == Visibility.Visible) radios.Add(rb);
+        if (NavAllGames.Visibility == Visibility.Visible) radios.Add(NavAllGames);
+        if (NavFavorites.Visibility == Visibility.Visible) radios.Add(NavFavorites);
+        if (NavRecent.Visibility == Visibility.Visible) radios.Add(NavRecent);
+        if (NavSaveStates.Visibility == Visibility.Visible) radios.Add(NavSaveStates);
+        if (NavScreenshots.Visibility == Visibility.Visible) radios.Add(NavScreenshots);
+        foreach (var ch in CollectionsSidebarPanel.Children)
+            if (ch is RadioButton rb && rb.Visibility == Visibility.Visible) radios.Add(rb);
+
+        if (radios.Count == 0) return;
+        int cur = radios.FindIndex(r => r.IsChecked == true);
+        int next = cur < 0 ? 0 : (cur + step + radios.Count) % radios.Count;
+        radios[next].IsChecked = true;
+        radios[next].BringIntoView();
+        if (_currentDisplayedGames.Count > 0)
+            SelectGameByGamepadIndex(0);
     }
 
     private void OnGameMetadataUpdated(GameEntry game)

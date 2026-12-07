@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using OpenEmuWin.Core;
 using OpenEmuWin.Models;
 using OpenEmuWin.Services;
 
@@ -24,6 +25,7 @@ public partial class GameInfoWindow : Window
     private CancellationTokenSource? _fetchCts;
     private List<GameInfoScreenshot> _lightboxShots = new();
     private int _lightboxIndex;
+    private GamepadUiNavigator? _gamepadNav;
 
     public event Action<GameEntry>? PlayRequested;
     public event Action<GameEntry, GameInfoData>? InfoUpdated;
@@ -41,6 +43,57 @@ public partial class GameInfoWindow : Window
         }
 
         LoadCurrentGame(initialData);
+
+        Loaded += (_, _) =>
+        {
+            _gamepadNav = new GamepadUiNavigator(this);
+            _gamepadNav.ActionTriggered += OnGamepadAction;
+            _gamepadNav.Start();
+        };
+        Closed += (_, _) => _gamepadNav?.Dispose();
+    }
+
+    private void OnGamepadAction(GamepadUiAction action)
+    {
+        if (LightboxOverlay.Visibility == Visibility.Visible)
+        {
+            if (action is GamepadUiAction.Left or GamepadUiAction.PrevSection) LightboxPrev_Click(this, new RoutedEventArgs());
+            else if (action is GamepadUiAction.Right or GamepadUiAction.NextSection) LightboxNext_Click(this, new RoutedEventArgs());
+            else if (action == GamepadUiAction.Confirm) LightboxSetCover_Click(this, new RoutedEventArgs());
+            else if (action == GamepadUiAction.Cancel) LightboxOverlay.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        switch (action)
+        {
+            case GamepadUiAction.Up:
+                MainScrollViewer.ScrollToVerticalOffset(Math.Max(0, MainScrollViewer.VerticalOffset - 90));
+                break;
+            case GamepadUiAction.Down:
+                MainScrollViewer.ScrollToVerticalOffset(Math.Min(MainScrollViewer.ScrollableHeight, MainScrollViewer.VerticalOffset + 90));
+                break;
+            case GamepadUiAction.PrevSection:
+            case GamepadUiAction.Left:
+                PrevGame_Click(this, new RoutedEventArgs());
+                break;
+            case GamepadUiAction.NextSection:
+            case GamepadUiAction.Right:
+                NextGame_Click(this, new RoutedEventArgs());
+                break;
+            case GamepadUiAction.Confirm:
+            case GamepadUiAction.Start:
+                Play_Click(this, new RoutedEventArgs());
+                break;
+            case GamepadUiAction.Favorite:
+                Fav_Click(this, new RoutedEventArgs());
+                break;
+            case GamepadUiAction.Info:
+                if (_lightboxShots.Count > 0) OpenLightbox(0);
+                break;
+            case GamepadUiAction.Cancel:
+                Close();
+                break;
+        }
     }
 
     private GameEntry CurrentGame => _games[_currentIndex];

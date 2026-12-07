@@ -10,6 +10,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using OpenEmuWin.Core;
 using OpenEmuWin.Models;
 using OpenEmuWin.Services;
 
@@ -20,6 +21,9 @@ public partial class CoverPickerWindow : Window
     private readonly GameEntry _game;
     private CancellationTokenSource? _searchCts;
     private bool _applying;
+    private GamepadUiNavigator? _gamepadNav;
+    private readonly List<(Border Card, CoverCandidate Candidate)> _renderedCards = new();
+    private int _selectedIndex = -1;
 
     public bool CoverChanged { get; private set; }
 
@@ -33,8 +37,64 @@ public partial class CoverPickerWindow : Window
         SubtitleText.Text = $"{sys?.Name ?? game.SystemId} • Clicca su un'anteprima per applicarla subito";
         QueryBox.Text = game.Title;
 
-        Loaded += async (_, _) => await RunSearchAsync(customQuery: null);
-        Closed += (_, _) => _searchCts?.Cancel();
+        Loaded += async (_, _) =>
+        {
+            _gamepadNav = new GamepadUiNavigator(this);
+            _gamepadNav.ActionTriggered += OnGamepadAction;
+            _gamepadNav.Start();
+            await RunSearchAsync(customQuery: null);
+        };
+        Closed += (_, _) =>
+        {
+            _gamepadNav?.Dispose();
+            _searchCts?.Cancel();
+        };
+    }
+
+    private async void OnGamepadAction(GamepadUiAction action)
+    {
+        if (action == GamepadUiAction.Cancel)
+        {
+            Close();
+            return;
+        }
+        if (_renderedCards.Count == 0) return;
+
+        if (action is GamepadUiAction.Left or GamepadUiAction.Right or GamepadUiAction.Up or GamepadUiAction.Down)
+        {
+            int cols = Math.Max(1, (int)Math.Floor(Math.Max(190, ResultsPanel.ActualWidth) / 190.0));
+            int delta = action switch
+            {
+                GamepadUiAction.Left => -1,
+                GamepadUiAction.Right => 1,
+                GamepadUiAction.Up => -cols,
+                GamepadUiAction.Down => cols,
+                _ => 0
+            };
+            int next = _selectedIndex < 0 ? 0 : Math.Clamp(_selectedIndex + delta, 0, _renderedCards.Count - 1);
+            SelectCardIndex(next);
+        }
+        else if (action is GamepadUiAction.Confirm or GamepadUiAction.Start)
+        {
+            if (_selectedIndex < 0) SelectCardIndex(0);
+            if (_selectedIndex >= 0 && _selectedIndex < _renderedCards.Count)
+                await ApplyCandidateAsync(_renderedCards[_selectedIndex].Candidate);
+        }
+    }
+
+    private void SelectCardIndex(int index)
+    {
+        _selectedIndex = index;
+        for (int i = 0; i < _renderedCards.Count; i++)
+        {
+            bool sel = i == index;
+            _renderedCards[i].Card.BorderBrush = new SolidColorBrush(sel
+                ? Color.FromRgb(58, 138, 255)
+                : Color.FromRgb(50, 54, 68));
+            _renderedCards[i].Card.BorderThickness = new Thickness(sel ? 2 : 1);
+        }
+        if (index >= 0 && index < _renderedCards.Count)
+            _renderedCards[index].Card.BringIntoView();
     }
 
     private async void Search_Click(object sender, RoutedEventArgs e)
@@ -60,6 +120,8 @@ public partial class CoverPickerWindow : Window
         var ct = _searchCts.Token;
 
         ResultsPanel.Children.Clear();
+        _renderedCards.Clear();
+        _selectedIndex = -1;
         EmptyStateText.Text = "Ricerca copertine su database e Web in corso...";
         EmptyStateText.Visibility = Visibility.Visible;
         LoadingBar.Visibility = Visibility.Visible;
@@ -99,7 +161,10 @@ public partial class CoverPickerWindow : Window
                         {
                             if (ct.IsCancellationRequested) return;
                             EmptyStateText.Visibility = Visibility.Collapsed;
-                            ResultsPanel.Children.Add(BuildCandidateCard(cand, bmp));
+                            var card = BuildCandidateCard(cand, bmp);
+                            _renderedCards.Add((card, cand));
+                            ResultsPanel.Children.Add(card);
+                            if (_selectedIndex < 0) SelectCardIndex(0);
                             StatusText.Text = $"{cur} copertine pronte — clicca per applicare";
                         });
                     }

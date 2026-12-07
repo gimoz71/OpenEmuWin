@@ -66,6 +66,52 @@
             </StackPanel>
         </Border>
 
+        <!-- In-Game Controller Quick Menu (Select + Start / L3 + R3) -->
+        <Border x:Name="GamepadMenuOverlay"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                Background="#B80A0C10"
+                Visibility="Collapsed">
+            <Border Width="330"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="#F21A1D24"
+                    BorderBrush="#4A5268"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="20,18">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.8" Color="Black"/>
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="MENU RAPIDO CONTROLLER" FontSize="13.5" FontWeight="Bold"
+                               Foreground="#78B8FF" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <Button x:Name="GpMenuResumeBtn" Content="▶   Riprendi gioco" Focusable="False"
+                            Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
+                            HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
+                            Click="GpMenuResume_Click"/>
+                    <Button x:Name="GpMenuSaveBtn" Content="💾   Salva stato rapido" Focusable="False"
+                            Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
+                            HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
+                            Click="GpMenuSave_Click"/>
+                    <Button x:Name="GpMenuLoadBtn" Content="📂   Carica ultimo stato" Focusable="False"
+                            Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
+                            HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
+                            Click="GpMenuLoad_Click"/>
+                    <Button x:Name="GpMenuResetBtn" Content="↻   Riavvia console" Focusable="False"
+                            Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
+                            HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
+                            Click="GpMenuReset_Click"/>
+                    <Button x:Name="GpMenuExitBtn" Content="⏹   Esci alla libreria" Focusable="False"
+                            Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,12"
+                            HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
+                            Click="GpMenuExit_Click"/>
+                    <TextBlock Text="D-Pad: scegli  •  A: conferma  •  B / Select+Start: riprendi"
+                               FontSize="10.5" Foreground="#98A0B2" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </Border>
+
         <!-- Backdrop to dismiss HUD popups when clicking outside -->
         <Border x:Name="PopupBackdrop"
                 Background="#01000000"
