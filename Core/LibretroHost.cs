@@ -50,10 +50,17 @@ public sealed class LibretroHost : IDisposable
     private byte[] _frameBgra = Array.Empty<byte>();
     private byte[] _prevFrameBgra = Array.Empty<byte>();
     private byte[] _rotatedFrameBgra = Array.Empty<byte>();
+    private byte[] _staticBackdropBgra = Array.Empty<byte>();
+    private byte[] _rotatedBackdropBgra = Array.Empty<byte>();
     private readonly byte[] _audioDrainBuf = new byte[131072];
     private readonly byte[] _messageBuf = new byte[512];
     private volatile bool _vectorPersistence;
     private volatile int _vectorDecay256 = 174;
+    private volatile bool _separateStaticBackdrop;
+    private bool _backdropInitialized;
+    private volatile bool _hasStaticBackdrop;
+    private int _backdropLearnFrames;
+    private int _backdropLastEmittedFrame = -100;
     private int _frameWidth;
     private int _frameHeight;
     private int _outputWidth;
@@ -162,7 +169,30 @@ public sealed class LibretroHost : IDisposable
     public double CurrentFps { get; private set; }
 
     public event Action<byte[], int, int>? FrameReady;
+    public event Action<byte[]?, int, int>? StaticBackdropUpdated;
     public event Action<string>? CoreMessage;
+
+    public bool HasStaticBackdrop => _hasStaticBackdrop;
+
+    public void SetSeparateStaticBackdrop(bool enabled)
+    {
+        bool wasActive = _hasStaticBackdrop;
+        _separateStaticBackdrop = enabled;
+        if (!enabled)
+        {
+            lock (_frameLock)
+            {
+                _backdropInitialized = false;
+                _hasStaticBackdrop = false;
+                _backdropLearnFrames = 0;
+                _backdropLastEmittedFrame = -100;
+                _staticBackdropBgra = Array.Empty<byte>();
+                _rotatedBackdropBgra = Array.Empty<byte>();
+            }
+            if (wasActive)
+                StaticBackdropUpdated?.Invoke(null, 0, 0);
+        }
+    }
 
     public void SetInputProfile(InputMappingProfile profile) => _portProfiles[0] = profile;
 
@@ -1024,10 +1054,158 @@ public sealed class LibretroHost : IDisposable
         }
 
         int frameBytes = w * h * 4;
+        int rot = LibretroShimLoader.GetRotation() & 3;
+        byte[]? backdropToEmit = null;
+        int backdropEmitW = 0;
+        int backdropEmitH = 0;
+
         lock (_frameLock)
         {
             _frameWidth = w;
             _frameHeight = h;
+
+            if (_separateStaticBackdrop)
+            {
+                if (_staticBackdropBgra.Length != frameBytes)
+                {
+                    _backdropInitialized = false;
+                    _hasStaticBackdrop = false;
+                    _backdropLearnFrames = 0;
+                    _backdropLastEmittedFrame = -100;
+                }
+
+                fixed (byte* dst = _frameBgra)
+                {
+                    uint* d32 = (uint*)dst;
+                    int count32 = frameBytes >> 2;
+                    int probeStep = Math.Max(1, count32 / 256);
+                    int litCount = 0;
+                    for (int p = 0; p < count32; p += probeStep)
+                    {
+                        uint px = d32[p];
+                        uint pb = px & 0xFFu;
+                        uint pg = (px >> 8) & 0xFFu;
+                        uint pr = (px >> 16) & 0xFFu;
+                        if (pr > 14 || pg > 14 || pb > 14) litCount++;
+                    }
+
+                    if (!_backdropInitialized)
+                    {
+                        // Only activate static backdrop separation if >= ~8% of the screen is lit (baked MAME overlay/artwork).
+                        // Pure-black vector games (Vectrex, Asteroids, Star Wars, Tempest) stay untouched with zero overhead.
+                        if (litCount >= 20)
+                        {
+                            _staticBackdropBgra = new byte[frameBytes];
+                            Buffer.BlockCopy(_frameBgra, 0, _staticBackdropBgra, 0, frameBytes);
+                            _backdropInitialized = true;
+                            _hasStaticBackdrop = true;
+                            _backdropLearnFrames = 1;
+                            _backdropLastEmittedFrame = 1;
+                            backdropToEmit = new byte[frameBytes];
+                            Buffer.BlockCopy(_staticBackdropBgra, 0, backdropToEmit, 0, frameBytes);
+                        }
+                    }
+
+                    if (_hasStaticBackdrop && _staticBackdropBgra.Length == frameBytes)
+                    {
+                        fixed (byte* bgPtr = _staticBackdropBgra)
+                        {
+                            uint* b32 = (uint*)bgPtr;
+                            bool canLearn = _backdropLearnFrames < 900 && litCount >= 20;
+                            if (canLearn)
+                            {
+                                // Guard against MAME OSD menu boxes or sudden screen fades darkening the learned backdrop
+                                int darkened = 0;
+                                for (int p = 0; p < count32; p += probeStep)
+                                {
+                                    uint dpx = d32[p];
+                                    uint bpx = b32[p];
+                                    int db = (int)(dpx & 0xFFu), dg = (int)((dpx >> 8) & 0xFFu), dr = (int)((dpx >> 16) & 0xFFu);
+                                    int bb = (int)(bpx & 0xFFu), bg = (int)((bpx >> 8) & 0xFFu), br = (int)((bpx >> 16) & 0xFFu);
+                                    if ((br - dr) > 28 || (bg - dg) > 28 || (bb - db) > 28) darkened++;
+                                }
+                                if (darkened > 20)
+                                    canLearn = false;
+                            }
+
+                            for (int p = 0; p < count32; p++)
+                            {
+                                uint dpx = d32[p];
+                                uint bpx = b32[p];
+                                uint db = dpx & 0xFFu;
+                                uint dg = (dpx >> 8) & 0xFFu;
+                                uint dr = (dpx >> 16) & 0xFFu;
+                                uint bb = bpx & 0xFFu;
+                                uint bg = (bpx >> 8) & 0xFFu;
+                                uint br = (bpx >> 16) & 0xFFu;
+
+                                if (canLearn)
+                                {
+                                    if (db < bb) bb = db;
+                                    if (dg < bg) bg = dg;
+                                    if (dr < br) br = dr;
+                                    b32[p] = 0xFF000000u | bb | (bg << 8) | (br << 16);
+                                }
+
+                                int vr = (int)dr - (int)br;
+                                int vg = (int)dg - (int)bg;
+                                int vb = (int)db - (int)bb;
+                                if (vr <= 5 && vg <= 5 && vb <= 5)
+                                {
+                                    d32[p] = 0xFF000000u;
+                                }
+                                else
+                                {
+                                    if (vr < 0) vr = 0;
+                                    if (vg < 0) vg = 0;
+                                    if (vb < 0) vb = 0;
+                                    // Inverse-screen headroom normalization so vectors over bright colored overlays keep full brightness
+                                    int hr = 255 - (int)br; if (hr < 64) hr = 64;
+                                    int hg = 255 - (int)bg; if (hg < 64) hg = 64;
+                                    int hb = 255 - (int)bb; if (hb < 64) hb = 64;
+                                    vr = (vr * 255) / hr; if (vr > 255) vr = 255;
+                                    vg = (vg * 255) / hg; if (vg > 255) vg = 255;
+                                    vb = (vb * 255) / hb; if (vb > 255) vb = 255;
+                                    d32[p] = 0xFF000000u | (uint)vb | ((uint)vg << 8) | ((uint)vr << 16);
+                                }
+                            }
+
+                            if (canLearn)
+                            {
+                                _backdropLearnFrames++;
+                                int lf = _backdropLearnFrames;
+                                bool shouldEmit = lf == 2 || lf == 5 || lf == 10 || lf == 20 || lf == 40 || lf == 60 ||
+                                                  (lf - _backdropLastEmittedFrame >= 30);
+                                if (shouldEmit)
+                                {
+                                    _backdropLastEmittedFrame = lf;
+                                    backdropToEmit = new byte[frameBytes];
+                                    Buffer.BlockCopy(_staticBackdropBgra, 0, backdropToEmit, 0, frameBytes);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (backdropToEmit != null)
+            {
+                if (rot == 0)
+                {
+                    backdropEmitW = w;
+                    backdropEmitH = h;
+                }
+                else
+                {
+                    if (_rotatedBackdropBgra.Length != frameBytes)
+                        _rotatedBackdropBgra = new byte[frameBytes];
+                    var (bw, bh) = RotateBgra(backdropToEmit, w, h, rot, _rotatedBackdropBgra);
+                    backdropToEmit = new byte[frameBytes];
+                    Buffer.BlockCopy(_rotatedBackdropBgra, 0, backdropToEmit, 0, frameBytes);
+                    backdropEmitW = bw;
+                    backdropEmitH = bh;
+                }
+            }
 
             if (_vectorPersistence)
             {
@@ -1076,7 +1254,6 @@ public sealed class LibretroHost : IDisposable
                 }
             }
 
-            int rot = LibretroShimLoader.GetRotation() & 3;
             _rotation = rot;
             if (rot == 0)
             {
@@ -1095,6 +1272,9 @@ public sealed class LibretroHost : IDisposable
                 FrameReady?.Invoke(_rotatedFrameBgra, outW, outH);
             }
         }
+
+        if (backdropToEmit != null)
+            StaticBackdropUpdated?.Invoke(backdropToEmit, backdropEmitW, backdropEmitH);
     }
 
     public void Reset()
@@ -1105,6 +1285,12 @@ public sealed class LibretroHost : IDisposable
             lock (_frameLock)
             {
                 _prevFrameBgra = Array.Empty<byte>();
+                _backdropInitialized = false;
+                _hasStaticBackdrop = false;
+                _backdropLearnFrames = 0;
+                _backdropLastEmittedFrame = -100;
+                _staticBackdropBgra = Array.Empty<byte>();
+                _rotatedBackdropBgra = Array.Empty<byte>();
             }
         });
     }
@@ -1205,6 +1391,20 @@ public sealed class LibretroHost : IDisposable
             int bytes = w * h * 4;
             byte[] copy = new byte[bytes];
             Buffer.BlockCopy(src, 0, copy, 0, bytes);
+            if (_hasStaticBackdrop)
+            {
+                byte[] bgSrc = rot != 0 && _rotatedBackdropBgra.Length >= bytes ? _rotatedBackdropBgra : _staticBackdropBgra;
+                if (bgSrc.Length >= bytes)
+                {
+                    for (int i = 0; i < bytes; i += 4)
+                    {
+                        copy[i]     = (byte)(255 - ((255 - bgSrc[i])     * (255 - copy[i]))     / 255);
+                        copy[i + 1] = (byte)(255 - ((255 - bgSrc[i + 1]) * (255 - copy[i + 1])) / 255);
+                        copy[i + 2] = (byte)(255 - ((255 - bgSrc[i + 2]) * (255 - copy[i + 2])) / 255);
+                        copy[i + 3] = 255;
+                    }
+                }
+            }
             return (copy, w, h);
         }
     }

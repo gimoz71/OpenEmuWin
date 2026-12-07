@@ -75,6 +75,9 @@ public partial class GameCanvasView : UserControl
     private string? _activeOverlayPath;
     private bool _overlayFullViewport;
     private bool _syncingOverlayUi;
+    private WriteableBitmap? _backdropBitmap;
+    private ImageBrush? _backdropBrush;
+    private bool _hasInternalMameBackdrop;
 
     private readonly object _presentLock = new();
     private byte[] _pendingBgra = Array.Empty<byte>();
@@ -106,6 +109,7 @@ public partial class GameCanvasView : UserControl
         InitializeComponent();
 
         _host.FrameReady += OnHostFrameReady;
+        _host.StaticBackdropUpdated += OnStaticBackdropUpdated;
         _host.CoreMessage += msg => Dispatcher.BeginInvoke(() => ShowToast(msg));
 
         _hudHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
@@ -467,6 +471,10 @@ public partial class GameCanvasView : UserControl
             _host.SaveSram();
         }
 
+        _host.SetSeparateStaticBackdrop(false);
+        _hasInternalMameBackdrop = false;
+        _backdropBitmap = null;
+        _backdropBrush = null;
         _host.Stop();
         _rawMouse.IsActive = false;
         _rawMouse.Detach();
@@ -1560,7 +1568,9 @@ public partial class GameCanvasView : UserControl
 
         if (_isVectorActive)
         {
-            _host.SetVectorPersistence(_currentVectorStyle != VectorDisplayStyle.VectorClean, _beamPersistence);
+            bool useVectorCrt = _currentVectorStyle != VectorDisplayStyle.VectorClean;
+            _host.SetSeparateStaticBackdrop(useVectorCrt);
+            _host.SetVectorPersistence(useVectorCrt, _beamPersistence);
             FilterLabel.Text = _currentVectorStyle switch
             {
                 VectorDisplayStyle.VectorCrtColor => "Vec RGB",
@@ -1582,6 +1592,7 @@ public partial class GameCanvasView : UserControl
                     _vectorFlickerPhase);
                 GameImage.Effect = _activeShader;
                 SyncShaderSizes();
+                SyncShaderBackdrop();
             }
             catch
             {
@@ -1591,6 +1602,7 @@ public partial class GameCanvasView : UserControl
             return;
         }
 
+        _host.SetSeparateStaticBackdrop(false);
         _host.SetVectorPersistence(false);
 
         FilterLabel.Text = _currentFilter switch
@@ -2100,26 +2112,86 @@ public partial class GameCanvasView : UserControl
         ApplyOverlayVisualState();
     }
 
+    private void OnStaticBackdropUpdated(byte[]? bgra, int width, int height)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        {
+            if (bgra == null || width <= 0 || height <= 0)
+            {
+                _hasInternalMameBackdrop = false;
+                _backdropBitmap = null;
+                _backdropBrush = null;
+                SyncShaderBackdrop();
+                ApplyOverlayVisualState();
+                return;
+            }
+
+            if (_backdropBitmap == null || _backdropBitmap.PixelWidth != width || _backdropBitmap.PixelHeight != height)
+            {
+                _backdropBitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgra32, null);
+                _backdropBrush = new ImageBrush(_backdropBitmap)
+                {
+                    Stretch = Stretch.Fill,
+                    TileMode = TileMode.None,
+                    ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+                    Viewport = new Rect(0, 0, 1, 1)
+                };
+                RenderOptions.SetBitmapScalingMode(_backdropBrush, BitmapScalingMode.Linear);
+            }
+
+            _backdropBitmap.WritePixels(new Int32Rect(0, 0, width, height), bgra, width * 4, 0);
+            bool firstDetect = !_hasInternalMameBackdrop;
+            _hasInternalMameBackdrop = true;
+            SyncShaderBackdrop();
+            if (firstDetect || OverlayPopup.Visibility == Visibility.Visible)
+                ApplyOverlayVisualState();
+        });
+    }
+
+    private void SyncShaderBackdrop()
+    {
+        if (_activeShader == null || !_isVectorActive || _currentVectorStyle == VectorDisplayStyle.VectorClean)
+            return;
+
+        if (_hasInternalMameBackdrop && _backdropBrush != null && _currentGame != null)
+        {
+            bool enabled = App.Library.Settings.GameOverlayOverrides.TryGetValue(_currentGame.Id, out bool ovEn) ? ovEn : true;
+            double opacity = App.Library.Settings.GameOverlayOpacityOverrides.TryGetValue(_currentGame.Id, out double ovOp)
+                ? Math.Clamp(ovOp, 0.10, 1.0)
+                : 1.0;
+            _activeShader.Backdrop = _backdropBrush;
+            _activeShader.OverlayParams = new Point(1.0, enabled ? opacity : 0.0);
+        }
+        else
+        {
+            _activeShader.Backdrop = Brushes.Black;
+            _activeShader.OverlayParams = new Point(0.0, 0.0);
+        }
+    }
+
     private void ApplyOverlayVisualState()
     {
         var game = _currentGame;
         var sys = _currentSystem;
         if (game == null || sys == null) return;
 
-        bool defaultOn = _activeOverlayPath != null && (sys.Id == "vectrex" || sys.Id == "odyssey2" || App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id));
+        bool hasExternal = !string.IsNullOrWhiteSpace(_activeOverlayPath) && File.Exists(_activeOverlayPath);
+        bool defaultOn = (hasExternal && (sys.Id == "vectrex" || sys.Id == "odyssey2" || App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id)))
+                         || _hasInternalMameBackdrop;
         bool enabled = App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovEn) ? ovEn : defaultOn;
+        double defaultOp = (_hasInternalMameBackdrop && !hasExternal) ? 1.0 : 0.85;
         double opacity = App.Library.Settings.GameOverlayOpacityOverrides.TryGetValue(game.Id, out double ovOp)
             ? Math.Clamp(ovOp, 0.10, 1.0)
-            : 0.85;
+            : defaultOp;
 
-        if (enabled && !string.IsNullOrWhiteSpace(_activeOverlayPath) && File.Exists(_activeOverlayPath))
+        if (enabled && hasExternal)
         {
             try
             {
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.UriSource = new Uri(_activeOverlayPath, UriKind.Absolute);
+                bmp.UriSource = new Uri(_activeOverlayPath!, UriKind.Absolute);
                 bmp.EndInit();
                 bmp.Freeze();
 
@@ -2144,9 +2216,11 @@ public partial class GameCanvasView : UserControl
             GameOverlayImage.Visibility = Visibility.Collapsed;
         }
 
+        SyncShaderBackdrop();
+
         if (OverlayBtnLabel != null)
         {
-            bool active = GameOverlayImage.Visibility == Visibility.Visible;
+            bool active = GameOverlayImage.Visibility == Visibility.Visible || (_hasInternalMameBackdrop && enabled);
             OverlayBtnLabel.Foreground = new SolidColorBrush(active
                 ? Color.FromRgb(105, 195, 255)
                 : Color.FromRgb(212, 216, 226));
@@ -2163,9 +2237,11 @@ public partial class GameCanvasView : UserControl
                 OverlayOpacityText.Text = $"{Math.Round(opacity * 100.0):0}%";
             if (OverlayStatusText != null)
             {
-                OverlayStatusText.Text = _activeOverlayPath != null && File.Exists(_activeOverlayPath)
+                OverlayStatusText.Text = hasExternal
                     ? $"File: {Path.GetFileName(_activeOverlayPath)}"
-                    : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)";
+                    : (_hasInternalMameBackdrop
+                        ? "Overlay MAME integrato (separato dagli effetti Vector CRT)"
+                        : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)");
             }
         }
         finally
@@ -2203,6 +2279,7 @@ public partial class GameCanvasView : UserControl
         double op = Math.Clamp(e.NewValue / 100.0, 0.10, 1.0);
         App.Library.Settings.GameOverlayOpacityOverrides[_currentGame.Id] = op;
         GameOverlayImage.Opacity = op;
+        SyncShaderBackdrop();
         App.Library.ScheduleSave();
     }
 

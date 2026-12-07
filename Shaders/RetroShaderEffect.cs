@@ -18,6 +18,9 @@ public class RetroShaderEffect : ShaderEffect
     public static readonly DependencyProperty InputProperty =
         RegisterPixelShaderSamplerProperty("Input", typeof(RetroShaderEffect), 0);
 
+    public static readonly DependencyProperty BackdropProperty =
+        RegisterPixelShaderSamplerProperty("Backdrop", typeof(RetroShaderEffect), 1);
+
     public static readonly DependencyProperty SourceSizeProperty =
         DependencyProperty.Register(nameof(SourceSize), typeof(Point), typeof(RetroShaderEffect),
             new UIPropertyMetadata(new Point(256, 224), PixelShaderConstantCallback(0)));
@@ -38,10 +41,20 @@ public class RetroShaderEffect : ShaderEffect
         DependencyProperty.Register(nameof(FlickerPhase), typeof(double), typeof(RetroShaderEffect),
             new UIPropertyMetadata(0.0, PixelShaderConstantCallback(4)));
 
+    public static readonly DependencyProperty OverlayParamsProperty =
+        DependencyProperty.Register(nameof(OverlayParams), typeof(Point), typeof(RetroShaderEffect),
+            new UIPropertyMetadata(new Point(0, 0), PixelShaderConstantCallback(5)));
+
     public Brush Input
     {
         get => (Brush)GetValue(InputProperty);
         set => SetValue(InputProperty, value);
+    }
+
+    public Brush? Backdrop
+    {
+        get => (Brush?)GetValue(BackdropProperty);
+        set => SetValue(BackdropProperty, value);
     }
 
     public Point SourceSize
@@ -74,6 +87,12 @@ public class RetroShaderEffect : ShaderEffect
         set => SetValue(FlickerPhaseProperty, value);
     }
 
+    public Point OverlayParams
+    {
+        get => (Point)GetValue(OverlayParamsProperty);
+        set => SetValue(OverlayParamsProperty, value);
+    }
+
     public RetroShaderEffect(string shaderFileName)
     {
         PixelShader = _shaderCache.GetOrAdd(shaderFileName, name =>
@@ -87,6 +106,12 @@ public class RetroShaderEffect : ShaderEffect
         });
 
         UpdateShaderValue(InputProperty);
+        if (string.Equals(shaderFileName, "VectorCrt", StringComparison.OrdinalIgnoreCase))
+        {
+            Backdrop = Brushes.Black;
+            UpdateShaderValue(BackdropProperty);
+            UpdateShaderValue(OverlayParamsProperty);
+        }
         UpdateShaderValue(SourceSizeProperty);
         UpdateShaderValue(OutputSizeProperty);
         UpdateShaderValue(TintColorProperty);
