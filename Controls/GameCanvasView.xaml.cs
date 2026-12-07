@@ -57,6 +57,9 @@ public partial class GameCanvasView : UserControl
     private RetroShaderEffect? _activeShader;
     private GameEntry? _currentGame;
     private ConsoleSystem? _currentSystem;
+    private string? _currentCoreDllPath;
+    private IReadOnlyDictionary<string, string>? _currentCoreOptions;
+    private bool _isReloadingInPlace;
     private bool _muted;
     private bool _hudHovered;
     private bool _hudVisible = true;
@@ -207,6 +210,8 @@ public partial class GameCanvasView : UserControl
     {
         _currentGame = game;
         _currentSystem = system;
+        _currentCoreDllPath = coreDllPath;
+        _currentCoreOptions = coreOptions;
         _lastPlayCheckUtc = DateTime.UtcNow;
         _playAccumulatedSeconds = 0;
         _currentFilter = App.Library.Settings.GetVideoFilterFor(system);
@@ -241,7 +246,7 @@ public partial class GameCanvasView : UserControl
             if (ps?.CompositionTarget != null)
                 dpiY = ps.CompositionTarget.TransformToDevice.M22;
             int screenPhysH = (int)Math.Round(SystemParameters.PrimaryScreenHeight * dpiY);
-            string resSetting = App.Library.Settings.ArcadeVectorResolution;
+            string resSetting = App.Library.Settings.GetArcadeVectorResolutionSetting(game.Id);
             if (isMameCurrent)
             {
                 options["mame_alternate_renderer"] = "enabled";
@@ -1248,8 +1253,8 @@ public partial class GameCanvasView : UserControl
         headerGrid.Children.Add(resetBtn);
         FilterOptionsPanel.Children.Add(headerGrid);
 
-        var (beamSlider, _) = AddPopupBeamRow("Larghezza Beam", 0.35, 2.50, 0.05, _beamWidth,
-            v => $"{v:0.00}×",
+        var (beamSlider, _) = AddPopupBeamRow("Larghezza Beam (px)", 0.35, 2.50, 0.05, _beamWidth,
+            v => $"{v:0.00} px",
             v =>
             {
                 _beamWidth = v;
@@ -1286,12 +1291,12 @@ public partial class GameCanvasView : UserControl
             });
 
         ComboBox? vecResCombo = null;
-        if (_currentSystem?.Id == "arcade")
+        if (_currentSystem?.Id == "arcade" && _currentGame != null)
         {
             var resPanel = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
             resPanel.Children.Add(new TextBlock
             {
-                Text = "Risoluzione Vettori MAME (al prossimo avvio)",
+                Text = "Risoluzione Vettori (Questo gioco)",
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromRgb(185, 194, 210)),
                 Margin = new Thickness(0, 0, 0, 4)
@@ -1301,26 +1306,37 @@ public partial class GameCanvasView : UserControl
                 Focusable = false,
                 FontSize = 11.5
             };
-            string curRes = string.IsNullOrWhiteSpace(App.Library.Settings.ArcadeVectorResolution)
+            string globalRes = string.IsNullOrWhiteSpace(App.Library.Settings.ArcadeVectorResolution)
                 ? AppSettings.DefaultArcadeVectorResolution
                 : App.Library.Settings.ArcadeVectorResolution;
-            ComboBoxItem? selRes = null;
+            string globalLabel = AppSettings.ArcadeVectorResolutionChoices
+                .FirstOrDefault(x => string.Equals(x.Value, globalRes, StringComparison.OrdinalIgnoreCase)).Label ?? globalRes;
+
+            App.Library.Settings.GameVectorResolutionOverrides.TryGetValue(_currentGame.Id, out string? gameResOv);
+            string activeTag = string.IsNullOrWhiteSpace(gameResOv) ? "" : gameResOv;
+
+            var defItem = new ComboBoxItem { Content = $"Usa predefinita ({globalLabel})", Tag = "" };
+            vecResCombo.Items.Add(defItem);
+            ComboBoxItem? selRes = string.IsNullOrEmpty(activeTag) ? defItem : null;
             foreach (var (val, lbl) in AppSettings.ArcadeVectorResolutionChoices)
             {
                 var item = new ComboBoxItem { Content = lbl, Tag = val };
                 vecResCombo.Items.Add(item);
-                if (string.Equals(val, curRes, StringComparison.OrdinalIgnoreCase)) selRes = item;
+                if (!string.IsNullOrEmpty(activeTag) && string.Equals(val, activeTag, StringComparison.OrdinalIgnoreCase))
+                    selRes = item;
             }
-            vecResCombo.SelectedItem = selRes ?? vecResCombo.Items[0];
-            bool initRes = false;
-            vecResCombo.SelectionChanged += (_, _) =>
+            vecResCombo.SelectedItem = selRes ?? defItem;
+            vecResCombo.SelectionChanged += async (_, _) =>
             {
-                if (initRes) return;
+                if (_currentGame == null || _isReloadingInPlace) return;
                 if (vecResCombo.SelectedItem is ComboBoxItem ci && ci.Tag is string rVal)
                 {
-                    App.Library.Settings.ArcadeVectorResolution = rVal;
+                    if (string.IsNullOrEmpty(rVal))
+                        App.Library.Settings.GameVectorResolutionOverrides.Remove(_currentGame.Id);
+                    else
+                        App.Library.Settings.GameVectorResolutionOverrides[_currentGame.Id] = rVal;
                     App.Library.Save();
-                    ShowToast($"Risoluzione vettori: {ci.Content} (attiva al prossimo avvio)");
+                    await ReloadWithUpdatedVectorResolutionAsync(ci.Content?.ToString() ?? rVal);
                 }
             };
             resPanel.Children.Add(vecResCombo);
@@ -1341,12 +1357,10 @@ public partial class GameCanvasView : UserControl
             glowSlider.Value = _beamGlow;
             flickerSlider.Value = _beamFlicker;
             persistSlider.Value = _beamPersistence;
-            if (vecResCombo != null)
+            if (vecResCombo != null && _currentGame != null)
             {
-                App.Library.Settings.ArcadeVectorResolution = AppSettings.DefaultArcadeVectorResolution;
-                foreach (ComboBoxItem ci in vecResCombo.Items)
-                    if (string.Equals(ci.Tag as string, AppSettings.DefaultArcadeVectorResolution, StringComparison.OrdinalIgnoreCase))
-                    { vecResCombo.SelectedItem = ci; break; }
+                App.Library.Settings.GameVectorResolutionOverrides.Remove(_currentGame.Id);
+                vecResCombo.SelectedIndex = 0;
             }
             _host.SetVectorPersistence(_isVectorActive && _currentVectorStyle != VectorDisplayStyle.VectorClean, _beamPersistence);
             ApplyLiveBeamParameters();
@@ -1411,6 +1425,43 @@ public partial class GameCanvasView : UserControl
             _activeShader.FlickerPhase = _vectorFlickerPhase;
         }
         App.Library.ScheduleSave();
+    }
+
+    private async Task ReloadWithUpdatedVectorResolutionAsync(string label)
+    {
+        if (_isReloadingInPlace || _currentGame == null || _currentSystem == null || string.IsNullOrEmpty(_currentCoreDllPath))
+            return;
+
+        _isReloadingInPlace = true;
+        var game = _currentGame;
+        var system = _currentSystem;
+        var coreDll = _currentCoreDllPath;
+        var coreOpts = _currentCoreOptions;
+        string tempState = Path.Combine(Path.GetTempPath(), $"openemuwin_res_{Guid.NewGuid():N}.state");
+        bool hasState = false;
+
+        try
+        {
+            CloseAllPopups();
+            ShowToast($"Ricarico risoluzione: {label}...");
+            try { hasState = _host.SaveState(tempState) && File.Exists(tempState); }
+            catch { hasState = false; }
+
+            StopGame();
+            await StartGameAsync(game, system, coreDll, hasState ? tempState : null, coreOpts);
+            ShowToast(hasState
+                ? $"Risoluzione attiva: {label} (stato ripristinato)"
+                : $"Risoluzione attiva: {label}");
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Errore cambio risoluzione: {ex.Message}");
+        }
+        finally
+        {
+            _isReloadingInPlace = false;
+            try { if (File.Exists(tempState)) File.Delete(tempState); } catch { }
+        }
     }
 
     private static Button CreateFilterOptionButton(bool active, string title, string subtitle)

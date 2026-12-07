@@ -686,7 +686,7 @@ public partial class PreferencesWindow : Window
     private void UpdatePrefBeamValueLabels()
     {
         if (PrefBeamWidthText == null) return;
-        PrefBeamWidthText.Text = $"{PrefBeamWidthSlider.Value:0.00}×";
+        PrefBeamWidthText.Text = $"{PrefBeamWidthSlider.Value:0.00} px";
         PrefBeamGlowText.Text = $"{Math.Round(PrefBeamGlowSlider.Value * 100):0}%";
         PrefBeamFlickerText.Text = $"{Math.Round(PrefBeamFlickerSlider.Value * 100):0}%";
         PrefBeamPersistenceText.Text = $"{Math.Round(PrefBeamPersistenceSlider.Value * 100):0}%";

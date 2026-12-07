@@ -455,7 +455,7 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="56"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Larghezza Beam (Subpixel):" VerticalAlignment="Center" FontSize="12"/>
+                                    <TextBlock Text="Larghezza Beam (px):" VerticalAlignment="Center" FontSize="12"/>
                                     <Slider x:Name="PrefBeamWidthSlider" Grid.Column="1" Minimum="0.35" Maximum="2.50" TickFrequency="0.05" IsSnapToTickEnabled="True"
                                             VerticalAlignment="Center" ValueChanged="VectorBeamSlider_ValueChanged"/>
                                     <TextBlock x:Name="PrefBeamWidthText" Grid.Column="2" Text="0.50×" HorizontalAlignment="Right" VerticalAlignment="Center"

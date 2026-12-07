@@ -851,6 +851,7 @@ public class LibraryService
                             Settings.VectorFlicker = diskSettings.VectorFlicker;
                             Settings.VectorPersistence = diskSettings.VectorPersistence;
                             Settings.GameVectorOverrides = diskSettings.GameVectorOverrides ?? new();
+                            Settings.GameVectorResolutionOverrides = diskSettings.GameVectorResolutionOverrides ?? new();
                             Settings.GameTrackballOverrides = diskSettings.GameTrackballOverrides ?? new();
                             Settings.GameTrackballSensitivity = diskSettings.GameTrackballSensitivity ?? new();
                             Settings.GameInvertYOverrides = diskSettings.GameInvertYOverrides ?? new();
@@ -1106,6 +1107,7 @@ public class LibraryService
         diskSettings.GameVectorOverrides ??= new();
         foreach (var kv in Settings.GameVectorOverrides)
             diskSettings.GameVectorOverrides[kv.Key] = kv.Value;
+        diskSettings.GameVectorResolutionOverrides = new Dictionary<string, string>(Settings.GameVectorResolutionOverrides);
         diskSettings.GameTrackballOverrides ??= new();
         foreach (var kv in Settings.GameTrackballOverrides)
             diskSettings.GameTrackballOverrides[kv.Key] = kv.Value;

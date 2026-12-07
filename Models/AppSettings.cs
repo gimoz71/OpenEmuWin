@@ -180,6 +180,17 @@ public class AppSettings
     public double VectorFlicker { get; set; } = DefaultVectorFlicker;
     public double VectorPersistence { get; set; } = DefaultVectorPersistence;
     public Dictionary<string, bool> GameVectorOverrides { get; set; } = new();
+    public Dictionary<string, string> GameVectorResolutionOverrides { get; set; } = new();
+
+    public string GetArcadeVectorResolutionSetting(string? gameId)
+    {
+        if (!string.IsNullOrEmpty(gameId) &&
+            GameVectorResolutionOverrides != null &&
+            GameVectorResolutionOverrides.TryGetValue(gameId, out var ov) &&
+            !string.IsNullOrWhiteSpace(ov))
+            return ov;
+        return ArcadeVectorResolution;
+    }
     public bool MaintainAspectRatio { get; set; } = true;
     public bool IntegerScaling { get; set; } = false;
     public bool AutoSaveOnExit { get; set; } = true;

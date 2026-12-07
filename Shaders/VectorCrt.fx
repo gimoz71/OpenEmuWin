@@ -44,7 +44,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float2 beamPos = pos + jitter;
 
     float4 center = SampleVec(beamPos);
-    float2 step1 = (1.15 + max(0.0, beamW - 1.0) * 1.15) / outSz;
+    float2 srcSz = max(SourceSize, float2(1.0, 1.0));
+    float2 step1 = max((1.15 + max(0.0, beamW - 1.0) * 1.15) / outSz, 0.70 / srcSz);
     float4 nT = SampleVec(beamPos + float2(0.0, -step1.y));
     float4 nB = SampleVec(beamPos + float2(0.0,  step1.y));
     float4 nL = SampleVec(beamPos + float2(-step1.x, 0.0));
