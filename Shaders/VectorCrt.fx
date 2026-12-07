@@ -97,9 +97,11 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                      + cos(phase * 4.11 - pos.x * 11.3 + pos.y * 15.1) * 0.5;
     float beamEnergy = 1.0 + beamFlicker * ((0.18 - 0.36 * age) + 0.12 * segShimmer);
 
-    // Detect solid MAME artwork/backdrop areas (even mid-grey/olive >= 0.18 when outer neighborhood is also lit)
-    // so CRT bloom & flicker only affect vector beams on dark regions, leaving backdrops 100% stable.
-    float backdropMask = smoothstep(0.12, 0.28, min(center.w, og.w));
+    // Detect flat MAME artwork/backdrop pixels (surroundings lit AND no local vector luminance spike):
+    // Vector beams spike sharply above their surroundings even on grey/olive roads, keeping full glow & flicker!
+    float flatLit = smoothstep(0.12, 0.28, min(center.w, og.w));
+    float vectorSpike = smoothstep(0.05, 0.16, center.w - og.w);
+    float backdropMask = flatLit * (1.0 - vectorSpike);
     float effEnergy = lerp(beamEnergy, 1.0, backdropMask);
 
     float2 vig = pos * (1.0 - pos);
