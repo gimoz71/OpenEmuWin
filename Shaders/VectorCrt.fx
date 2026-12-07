@@ -90,14 +90,17 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                  SampleVec(beamPos + float2( rOuterD.x, -rOuterD.y)) +
                  SampleVec(beamPos + float2(-rOuterD.x, -rOuterD.y))) * 0.125;
 
-    // Asynchronous X-Y electron-beam redraw flicker:
-    // Segment phosphor decay + per-segment redraw shimmer (no global screen dimming)
+    // Asynchronous X-Y electron-beam redraw flicker (smooth continuous waves, no block grid):
     float tourOrder = frac(pos.x * 1.37 + pos.y * 2.19 + 0.25 * sin(pos.x * 8.0 - pos.y * 6.0));
     float age = frac(tourOrder - phase * 0.618034);
-    float2 cell = floor(pos * 24.0);
-    float segHash = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
-    float segShimmer = sin(phase * 5.73 + segHash * 6.28318);
-    float beamEnergy = 1.0 + beamFlicker * ((0.22 - 0.50 * age) + 0.16 * segShimmer);
+    float segShimmer = sin(phase * 5.73 + pos.x * 13.7 + pos.y * 19.3) * 0.5
+                     + cos(phase * 4.11 - pos.x * 11.3 + pos.y * 15.1) * 0.5;
+    float beamEnergy = 1.0 + beamFlicker * ((0.22 - 0.50 * age) + 0.14 * segShimmer);
+
+    // Detect solid bright MAME artwork/backdrop areas (both center and outer neighborhood bright)
+    // so CRT bloom & flicker only affect vector beams on dark regions, leaving backdrops crisp & stable.
+    float backdropMask = smoothstep(0.24, 0.52, min(center.w, og.w));
+    float effEnergy = lerp(beamEnergy, 1.0, backdropMask);
 
     float2 vig = pos * (1.0 - pos);
     float vignette = pow(saturate(vig.x * vig.y * 16.0), 0.14);
@@ -109,7 +112,9 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float3 hotCoreColor = lerp(normCoreTint, float3(1.0, 1.0, 1.0), 0.56 * saturate(coreLuma));
         float3 scaledCore = hotCoreColor * (coreLuma * lerp(1.12, 1.32, saturate(beamW - 0.5)));
         float3 halo = (innerAvg.rgb * 0.85 + og.rgb * 0.72) * beamGlow;
-        col = (scaledCore + halo) * beamEnergy + float3(0.010, 0.012, 0.016) * vignette;
+        col = (scaledCore + halo) * effEnergy + float3(0.010, 0.012, 0.016) * vignette;
+        float3 rawBackdrop = SampleVec(pos).rgb;
+        col = lerp(col, rawBackdrop, backdropMask * 0.94);
     }
     else
     {
@@ -117,9 +122,12 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float3 hotCoreColor = lerp(tint, float3(1.0, 1.0, 1.0), 0.68);
         float3 scaledCore = hotCoreColor * (coreLuma * lerp(1.12, 1.30, saturate(beamW - 0.5)));
         float3 halo = tint * ((innerAvg.w * 0.80 + og.w * 0.68) * beamGlow);
-        col = (scaledCore + halo) * beamEnergy + tint * (0.014 * vignette);
+        col = (scaledCore + halo) * effEnergy + tint * (0.014 * vignette);
+        float3 rawBackdrop = SampleVec(pos).rgb;
+        col = lerp(col, rawBackdrop, backdropMask * 0.94);
     }
 
-    col *= maskEdge * lerp(0.84, 1.0, vignette);
-    return float4(saturate(pow(max(col, 0.0001), 0.92)), 1.0);
+    col *= maskEdge * lerp(lerp(0.84, 1.0, vignette), 1.0, backdropMask * 0.6);
+    float outGamma = lerp(0.92, 1.0, backdropMask);
+    return float4(saturate(pow(max(col, 0.0001), outGamma)), 1.0);
 }
