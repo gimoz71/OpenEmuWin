@@ -90,16 +90,16 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                  SampleVec(beamPos + float2( rOuterD.x, -rOuterD.y)) +
                  SampleVec(beamPos + float2(-rOuterD.x, -rOuterD.y))) * 0.125;
 
-    // Asynchronous X-Y electron-beam redraw flicker (smooth continuous waves, no block grid):
-    float tourOrder = frac(pos.x * 1.37 + pos.y * 2.19 + 0.25 * sin(pos.x * 8.0 - pos.y * 6.0));
-    float age = frac(tourOrder - phase * 0.618034);
+    // Asynchronous X-Y electron-beam redraw flicker (smooth continuous waves, no sawtooth edges or block grid):
+    float tourOrder = pos.x * 1.37 + pos.y * 2.19 + 0.25 * sin(pos.x * 8.0 - pos.y * 6.0);
+    float age = 0.5 - 0.5 * cos(6.28318 * (tourOrder - phase * 0.618034));
     float segShimmer = sin(phase * 5.73 + pos.x * 13.7 + pos.y * 19.3) * 0.5
                      + cos(phase * 4.11 - pos.x * 11.3 + pos.y * 15.1) * 0.5;
-    float beamEnergy = 1.0 + beamFlicker * ((0.22 - 0.50 * age) + 0.14 * segShimmer);
+    float beamEnergy = 1.0 + beamFlicker * ((0.18 - 0.36 * age) + 0.12 * segShimmer);
 
-    // Detect solid bright MAME artwork/backdrop areas (both center and outer neighborhood bright)
-    // so CRT bloom & flicker only affect vector beams on dark regions, leaving backdrops crisp & stable.
-    float backdropMask = smoothstep(0.24, 0.52, min(center.w, og.w));
+    // Detect solid MAME artwork/backdrop areas (even mid-grey/olive >= 0.18 when outer neighborhood is also lit)
+    // so CRT bloom & flicker only affect vector beams on dark regions, leaving backdrops 100% stable.
+    float backdropMask = smoothstep(0.12, 0.28, min(center.w, og.w));
     float effEnergy = lerp(beamEnergy, 1.0, backdropMask);
 
     float2 vig = pos * (1.0 - pos);
