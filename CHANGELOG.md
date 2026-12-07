@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.5.0] - 2026-12-07
+
+### Aggiunto
+- **Core emulazione selezionabile per singolo gioco**: nuovo sottomenu contestuale *Core emulazione* in libreria (es. MAME 2003-Plus vs MAME Current vs FBNeo su Arcade) con fallback automatico sul core predefinito di sistema.
+- **Rimappatura completa Analog Stick & C-Buttons (N64, GameCube, PSP, PSX)**: supporto rimappatura `LStick` e `RStick` su tastiera/gamepad USB/XInput nei diagrammi controller, con profilo predefinito calibrato per controller USB N64 a 13 tasti.
+- **Risoluzione Vettori per singolo gioco + ricarica in-place**: selettore risoluzione vettoriale (da `1024×768` fino a `4K 2880×2160` + `Auto` capped a `1920×1440`) direttamente nel popup `Vec RGB` in-game con salvataggio/ripristino stato temporaneo nella stessa finestra/Fullscreen.
+- **Overlay / Pellicole Schermo automatiche & separazione 2-layer dagli effetti Vector CRT**:
+  - Ricerca e cache automatica overlay Vectrex (`Duimon` / `raphkoster`), Arcade e PNG personalizzati, con layer GPU dedicato sopra lo schermo, toggle istantaneo e slider Opacità nell'HUD.
+  - **Separazione automatica a 2 livelli per gli overlay interni di MAME** (es. *Armor Attack*, *Asteroids* con artwork): i vettori puri su fondo nero ricevono **Beam Width**, **Glow/Bloom**, **Flickering**, **Persistenza Fosfori** e tinta fosforo, mentre l'overlay statico viene compositato in GPU **dopo** tutti gli effetti CRT (totalmente immune a distorsioni/flickering e regolabile in tempo reale con toggle e Opacità).
+- **Motore Copertine potenziato, Selettore Online & Scheda Gioco arricchita**:
+  - Indice e download diretti dalla CDN ufficiale `thumbnails.libretro.com` (eliminato il rate-limit GitHub API da 60 req/ora).
+  - **Priorità regione copertine** configurabile in Preferenze (`Europa → USA → Giappone`, `USA → Europa → Giappone`, `Giappone → USA → Europa`).
+  - Nuove fonti copertine: **GameTDB GameCube** (lettura automatica GameID 6 caratteri da header ISO/GCM), **SteamGridDB** (API key opzionale in Preferenze) e **Livello 6 Ricerca Web** (Wikimedia Commons + Bing Images).
+  - Nuova finestra **Scegli copertina online…** (dal menu contestuale e dalla Scheda Gioco) con anteprime multi-sorgente, barra di ricerca libera e scelta file locale.
+  - Pulsante **🖼 Copertine** nella toolbar libreria per l'aggiornamento batch di tutte le copertine mancanti con barra di avanzamento e annullamento.
+  - **Scheda Gioco**: aggiunti **Cabinato** e **Marquee** Arcade nella galleria, pulsante **🖼 Imposta come copertina** nel Lightbox e accesso diretto al selettore copertina.
+
+### Migliorato e Corretto
+- **Vector CRT & MAME 2003-Plus**: disabilitato `mame2003-plus_vector_translucency` (eliminate le scie permanenti su *Asteroids Deluxe*), aggiunto clamp black-floor (`4/255`), eliminati i blocchi `24×24` e le bande a dente di sega nel flickering, ottimizzata la persistenza fosfori a 32-bit con skip dei pixel neri.
+- **Controller N64**: ignorato il rumore degli assi hardware `Z/R` flottanti quando i C-Buttons sono mappati su pulsanti fisici; risolto il ritaglio del testo di stato nel diagramma controller.
+- **Preferenze**: resi responsive a tutta larghezza i campi *Priorità regione copertine* e *SteamGridDB API Key*.
+
 ## [1.0.0] - 2026-12-01
 
 ### Aggiunto
