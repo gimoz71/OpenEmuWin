@@ -35,6 +35,7 @@ public partial class GameCanvasView : UserControl
     private bool _windowActive = true;
     private bool _isCursorClipped;
     private bool _psxDualShockActive;
+    private bool _pcKeyboardActive;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
@@ -243,6 +244,7 @@ public partial class GameCanvasView : UserControl
 
         bool isArcade = system.Id == "arcade";
         bool isPsx = system.Id == "psx";
+        bool isComputer = system.IsHomeComputer;
         string coreFileName = Path.GetFileName(coreDllPath);
         bool isFbneo = coreFileName.Contains("fbneo", StringComparison.OrdinalIgnoreCase);
         bool isMameCurrent = string.Equals(coreFileName, "mame_libretro.dll", StringComparison.OrdinalIgnoreCase);
@@ -290,8 +292,12 @@ public partial class GameCanvasView : UserControl
             ? "Apri menu diagnostico / Soft DIPs (F2)"
             : "Apri menu configurazione MAME (F2) • Service/Test (F3)";
 
-        TrackballBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
+        TrackballBtn.Visibility = (isArcade || isComputer) ? Visibility.Visible : Visibility.Collapsed;
         DualShockBtn.Visibility = isPsx ? Visibility.Visible : Visibility.Collapsed;
+        PcKeyboardBtn.Visibility = isComputer ? Visibility.Visible : Visibility.Collapsed;
+        _pcKeyboardActive = isComputer;
+        _host.PcKeyboardMode = _pcKeyboardActive;
+        UpdatePcKeyboardVisuals();
         bool supportsOverlay = system.Id is "vectrex" or "odyssey2" ||
                                (isArcade && _detectedArcadeVectorKind != ArcadeVectorKind.None) ||
                                App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id);
@@ -311,12 +317,13 @@ public partial class GameCanvasView : UserControl
 
         ApplyMultiPortInputProfile();
 
-        // Trackball / Analog Flight Yoke (HOTAS) / Mouse state for Arcade
+        // Trackball / Analog Flight Yoke (HOTAS) / Mouse state for Arcade & Home Computers
         _analogFlightActive = isArcade && ConsoleSystem.IsLikelyAnalogFlightGame(game.RomPath, game.Title);
         bool hasPhysicalStick = UsbJoystickReader.IsConnected() || XInputReader.IsConnected(0);
-        bool tbDefault = isArcade && (ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title) ||
-                                      (_analogFlightActive && !hasPhysicalStick));
-        _trackballActive = isArcade && (App.Library.Settings.GameTrackballOverrides.TryGetValue(game.Id, out bool tbOv) ? tbOv : tbDefault);
+        bool tbDefault = (isComputer && system.SupportsDesktopMouse) ||
+                         (isArcade && (ConsoleSystem.IsLikelyTrackballGame(game.RomPath, game.Title) ||
+                                       (_analogFlightActive && !hasPhysicalStick)));
+        _trackballActive = (isArcade || isComputer) && (App.Library.Settings.GameTrackballOverrides.TryGetValue(game.Id, out bool tbOv) ? tbOv : tbDefault);
         // Only enable MAME Current mouse when mouse/trackball mode is active (prevents relative mouse fighting HOTAS absolute axes)
         if (isArcade && isMameCurrent)
             options["mame_mouse_enable"] = _trackballActive ? "enabled" : "disabled";
@@ -522,6 +529,9 @@ public partial class GameCanvasView : UserControl
         ArcadeMenuBtn.Visibility = Visibility.Collapsed;
         TrackballBtn.Visibility = Visibility.Collapsed;
         DualShockBtn.Visibility = Visibility.Collapsed;
+        PcKeyboardBtn.Visibility = Visibility.Collapsed;
+        _pcKeyboardActive = false;
+        _host.PcKeyboardMode = false;
         OverlayBtn.Visibility = Visibility.Collapsed;
         Interlocked.Exchange(ref _framePending, 0);
         _bitmapRing = new WriteableBitmap?[3];
@@ -813,9 +823,23 @@ public partial class GameCanvasView : UserControl
             return;
         }
 
-        if (key == Key.F1)
+        // ScrollLock toggles direct PC Keyboard passthrough on Home Computers / Retro PC
+        if (key == Key.Scroll && _currentSystem?.IsHomeComputer == true)
         {
-            ToggleQuickControlsPopup();
+            PcKeyboard_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+
+        if (key == Key.F11 || (key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Alt) != 0))
+        {
+            FullscreenToggleRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.F12)
+        {
+            Screenshot_Click(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
@@ -823,7 +847,28 @@ public partial class GameCanvasView : UserControl
         {
             _cursorLocked = !_cursorLocked;
             UpdateCursorCaptureState();
-            ShowToast(_cursorLocked ? "Cursore bloccato per Trackball (F8 per sbloccare)" : "Cursore sbloccato");
+            ShowToast(_cursorLocked ? "Cursore bloccato per Mouse / Trackball (F8 per sbloccare)" : "Cursore sbloccato");
+            e.Handled = true;
+            return;
+        }
+
+        if (_pcKeyboardActive)
+        {
+            if (key == Key.Escape && IsAnyPopupOpen)
+            {
+                CloseAllPopups();
+                Focus();
+                e.Handled = true;
+                return;
+            }
+            _host.SetKeyState(key, true, Keyboard.Modifiers);
+            e.Handled = true;
+            return;
+        }
+
+        if (key == Key.F1)
+        {
+            ToggleQuickControlsPopup();
             e.Handled = true;
             return;
         }
@@ -848,18 +893,6 @@ public partial class GameCanvasView : UserControl
         if (key == Key.F7)
         {
             PerformQuickLoadLatest();
-            e.Handled = true;
-            return;
-        }
-        if (key == Key.F11 || (key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Alt) != 0))
-        {
-            FullscreenToggleRequested?.Invoke();
-            e.Handled = true;
-            return;
-        }
-        if (key == Key.F12)
-        {
-            Screenshot_Click(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
@@ -896,7 +929,7 @@ public partial class GameCanvasView : UserControl
             return;
         }
 
-        _host.SetKeyState(key, true);
+        _host.SetKeyState(key, true, Keyboard.Modifiers);
         if (ShouldSwallowGameKey(key))
             e.Handled = true;
     }
@@ -906,13 +939,19 @@ public partial class GameCanvasView : UserControl
         if (NamedSaveBox.IsKeyboardFocusWithin) return;
 
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (_pcKeyboardActive)
+        {
+            _host.SetKeyState(key, false, Keyboard.Modifiers);
+            e.Handled = true;
+            return;
+        }
         if (key == Key.Tab)
         {
             _host.SetFastForward(false);
             e.Handled = true;
             return;
         }
-        _host.SetKeyState(key, false);
+        _host.SetKeyState(key, false, Keyboard.Modifiers);
         if (ShouldSwallowGameKey(key))
             e.Handled = true;
     }
@@ -2523,6 +2562,26 @@ public partial class GameCanvasView : UserControl
                 StopRequested?.Invoke();
                 break;
         }
+    }
+
+    private void PcKeyboard_Click(object sender, RoutedEventArgs e)
+    {
+        _pcKeyboardActive = !_pcKeyboardActive;
+        _host.PcKeyboardMode = _pcKeyboardActive;
+        UpdatePcKeyboardVisuals();
+        ShowToast(_pcKeyboardActive
+            ? "Tastiera PC diretta ATTIVA (Bloc Scorr per scorciatoie OpenEmuWin)"
+            : "Tastiera PC disattivata (scorciatoie OpenEmuWin attive)");
+        Focus();
+    }
+
+    private void UpdatePcKeyboardVisuals()
+    {
+        if (PcKeyboardLabel == null) return;
+        PcKeyboardLabel.Text = _pcKeyboardActive ? "Tastiera ON" : "Tastiera";
+        PcKeyboardLabel.Foreground = new SolidColorBrush(_pcKeyboardActive
+            ? Color.FromRgb(105, 195, 255)
+            : Color.FromRgb(212, 216, 226));
     }
 
     private void GpMenuResume_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(0);

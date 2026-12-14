@@ -164,6 +164,11 @@
                                            Margin="16,4,0,6"/>
                                 <StackPanel x:Name="ConsolesSidebarPanel"/>
 
+                                <!-- HOME COMPUTERS & RETRO PC Header -->
+                                <TextBlock x:Name="ComputersSidebarHeader" Text="HOME COMPUTER &amp; PC" FontSize="10.5" FontWeight="Bold"
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="16,16,0,6" Visibility="Collapsed"/>
+                                <StackPanel x:Name="ComputersSidebarPanel"/>
+
                                 <!-- LIBRARY Header -->
                                 <TextBlock Text="LIBRERIA" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}"
                                            Margin="16,16,0,6"/>

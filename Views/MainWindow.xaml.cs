@@ -257,6 +257,8 @@ public partial class MainWindow : Window
         var radios = new List<RadioButton>();
         foreach (var ch in ConsolesSidebarPanel.Children)
             if (ch is RadioButton rb && rb.Visibility == Visibility.Visible) radios.Add(rb);
+        foreach (var ch in ComputersSidebarPanel.Children)
+            if (ch is RadioButton rb && rb.Visibility == Visibility.Visible) radios.Add(rb);
         if (NavAllGames.Visibility == Visibility.Visible) radios.Add(NavAllGames);
         if (NavFavorites.Visibility == Visibility.Visible) radios.Add(NavFavorites);
         if (NavRecent.Visibility == Visibility.Visible) radios.Add(NavRecent);
@@ -540,6 +542,7 @@ public partial class MainWindow : Window
     private void RebuildSidebar()
     {
         ConsolesSidebarPanel.Children.Clear();
+        ComputersSidebarPanel.Children.Clear();
 
         foreach (var sys in ConsoleSystem.AllSystems.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -683,8 +686,15 @@ public partial class MainWindow : Window
 
             rb.Content = row;
             rb.Checked += NavLibraryItem_Checked;
-            ConsolesSidebarPanel.Children.Add(rb);
+            if (sys.IsHomeComputer)
+                ComputersSidebarPanel.Children.Add(rb);
+            else
+                ConsolesSidebarPanel.Children.Add(rb);
         }
+
+        ComputersSidebarHeader.Visibility = ComputersSidebarPanel.Children.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         CollectionsSidebarPanel.Children.Clear();
         foreach (var col in App.Library.Collections)
@@ -2038,7 +2048,8 @@ public partial class MainWindow : Window
         var win = new ConsoleInfoWindow(sys, enabledOrdered) { Owner = this };
         win.SelectConsoleRequested += sysId =>
         {
-            foreach (var rb in ConsolesSidebarPanel.Children.OfType<RadioButton>())
+            foreach (var rb in ConsolesSidebarPanel.Children.OfType<RadioButton>()
+                .Concat(ComputersSidebarPanel.Children.OfType<RadioButton>()))
             {
                 if (rb.Tag as string == $"system:{sysId}")
                 {

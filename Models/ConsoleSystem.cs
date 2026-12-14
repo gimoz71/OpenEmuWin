@@ -72,6 +72,10 @@ public class ConsoleSystem
     public Dictionary<string, string> CoreOptions { get; init; } = new();
     /// <summary>True for vector-monitor consoles like Vectrex (uses isotropic vector CRT shader instead of raster scanlines).</summary>
     public bool IsVectorDisplay { get; init; }
+    /// <summary>True for Home Computers / Retro PCs (grouped separately in sidebar, enables PC Keyboard & Mouse HUD controls).</summary>
+    public bool IsHomeComputer { get; init; }
+    /// <summary>True if desktop mouse capture should be enabled by default (MS-DOS, Amiga, ScummVM).</summary>
+    public bool SupportsDesktopMouse { get; init; }
     /// <summary>Hardware-authentic default video filter for this console (home CRT TV by default, LCD for handhelds, Arcade PVM for arcade).</summary>
     public VideoFilterMode DefaultVideoFilter { get; init; } = VideoFilterMode.CrtScanlines;
     /// <summary>Human-readable description of the native display and default filter for UI hints.</summary>
@@ -1202,6 +1206,117 @@ public class ConsoleSystem
             AspectRatio = 4.0 / 3.0,
             BoxAspectRatio = 0.72,
             ControllerStyle = "atari"
+        },
+        new ConsoleSystem
+        {
+            Id = "dos",
+            Name = "MS-DOS (Retro PC)",
+            ShortName = "MS-DOS",
+            Manufacturer = "IBM / Microsoft",
+            CoreName = "DOSBox Pure",
+            CoreDllName = "dosbox_pure_libretro.dll",
+            CoreDownloadFile = "dosbox_pure_libretro.dll.zip",
+            ThumbnailSystemName = "DOS",
+            ThumbnailRepos = new[] { "DOS" },
+            OpenVgdbSystemNames = new[] { "DOS", "MS-DOS", "PC" },
+            AccentColor = "#3949AB",
+            IconGlyph = "DOS",
+            Extensions = new[] { ".zip", ".dosz", ".exe", ".com", ".bat", ".conf" },
+            Hints = new[] { "dos", "msdos", "ms dos", "dosbox", "retropc", "ibm pc" },
+            KeepArchive = true,
+            IsHomeComputer = true,
+            SupportsDesktopMouse = true,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.78,
+            ControllerStyle = "snes",
+            DefaultVideoFilter = VideoFilterMode.CrtArcade,
+            CoreOptions = new()
+            {
+                ["dosbox_pure_auto_mapping"] = "true",
+                ["dosbox_pure_aspect_correction"] = "true",
+                ["dosbox_pure_cputype"] = "auto",
+                ["dosbox_pure_cycles"] = "auto"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "amiga",
+            Name = "Commodore Amiga",
+            ShortName = "Amiga",
+            Manufacturer = "Commodore",
+            CoreName = "PUAE",
+            CoreDllName = "puae_libretro.dll",
+            CoreDownloadFile = "puae_libretro.dll.zip",
+            ThumbnailSystemName = "Commodore - Amiga",
+            ThumbnailRepos = new[] { "Commodore_-_Amiga" },
+            OpenVgdbSystemNames = new[] { "Amiga", "Commodore Amiga" },
+            AccentColor = "#E53935",
+            IconGlyph = "AMI",
+            Extensions = new[] { ".lha", ".adf", ".hdf", ".ipf", ".dms", ".m3u" },
+            Hints = new[] { "amiga", "commodore amiga", "amiga 500", "amiga 1200", "puae", "whdload" },
+            KeepArchive = true,
+            IsHomeComputer = true,
+            SupportsDesktopMouse = true,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.78,
+            ControllerStyle = "snes",
+            CoreOptions = new()
+            {
+                ["puae_model"] = "auto",
+                ["puae_video_standard"] = "PAL",
+                ["puae_mapper_vkbd"] = "none"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "c64",
+            Name = "Commodore 64",
+            ShortName = "C64",
+            Manufacturer = "Commodore",
+            CoreName = "VICE x64",
+            CoreDllName = "vice_x64_libretro.dll",
+            CoreDownloadFile = "vice_x64_libretro.dll.zip",
+            ThumbnailSystemName = "Commodore - 64",
+            ThumbnailRepos = new[] { "Commodore_-_64" },
+            OpenVgdbSystemNames = new[] { "Commodore 64", "C64" },
+            AccentColor = "#6D4C41",
+            IconGlyph = "C64",
+            Extensions = new[] { ".d64", ".t64", ".prg", ".crt", ".tap", ".g64", ".m3u" },
+            Hints = new[] { "c64", "commodore 64", "commodore64", "vice" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.78,
+            ControllerStyle = "atari",
+            CoreOptions = new()
+            {
+                ["vice_Controller"] = "joystick",
+                ["vice_joyport"] = "2",
+                ["vice_autoloadwarp"] = "enabled"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "scummvm",
+            Name = "ScummVM",
+            ShortName = "ScummVM",
+            Manufacturer = "LucasArts / Sierra",
+            CoreName = "ScummVM",
+            CoreDllName = "scummvm_libretro.dll",
+            CoreDownloadFile = "scummvm_libretro.dll.zip",
+            ThumbnailSystemName = "ScummVM",
+            ThumbnailRepos = new[] { "ScummVM" },
+            OpenVgdbSystemNames = new[] { "ScummVM" },
+            AccentColor = "#43A047",
+            IconGlyph = "SCUMM",
+            Extensions = new[] { ".scummvm" },
+            Hints = new[] { "scummvm", "scumm" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = true,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.78,
+            ControllerStyle = "snes",
+            DefaultVideoFilter = VideoFilterMode.SmoothBilinear
         }
     };
 

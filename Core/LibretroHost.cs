@@ -82,7 +82,7 @@ public sealed class LibretroHost : IDisposable
     public const uint RetroKeyF2 = 283;
 
     private readonly ConcurrentDictionary<Key, bool> _pressedKeys = new();
-    private readonly ConcurrentQueue<(uint KeyCode, bool IsDown, int HoldFrames)> _pendingKbEvents = new();
+    private readonly ConcurrentQueue<(uint KeyCode, bool IsDown, int HoldFrames, ushort Modifiers)> _pendingKbEvents = new();
     private readonly Dictionary<uint, int> _activeRetroKeyPulses = new();
     private readonly int[] _activeButtonPulseFrames = new int[16];
     private readonly object _pulseLock = new();
@@ -150,6 +150,7 @@ public sealed class LibretroHost : IDisposable
 
     public string ActiveCoreDllName { get; private set; } = "";
     public bool EnableArcadeKeyboardNavigation { get; set; }
+    public bool PcKeyboardMode { get; set; }
 
     // Emulation loop & single-thread core ownership state
     private Thread? _emuThread;
@@ -253,20 +254,30 @@ public sealed class LibretroHost : IDisposable
         return true;
     }
 
-    public void SetKeyState(Key key, bool isDown)
+    public void SetKeyState(Key key, bool isDown, ModifierKeys modifiers = ModifierKeys.None)
     {
         if (!_inputEnabled && isDown)
             return;
         _pressedKeys[key] = isDown;
 
-        if (EnableArcadeKeyboardNavigation && MapArcadeNavKey(key) is uint retroKey)
-            _pendingKbEvents.Enqueue((retroKey, isDown, 0));
+        if (PcKeyboardMode && MapPcKeyToRetroKey(key) is uint pcRetroKey)
+        {
+            ushort mods = 0;
+            if ((modifiers & ModifierKeys.Shift) != 0) mods |= 0x01;
+            if ((modifiers & ModifierKeys.Control) != 0) mods |= 0x02;
+            if ((modifiers & ModifierKeys.Alt) != 0) mods |= 0x04;
+            _pendingKbEvents.Enqueue((pcRetroKey, isDown, 0, mods));
+        }
+        else if (EnableArcadeKeyboardNavigation && MapArcadeNavKey(key) is uint retroKey)
+        {
+            _pendingKbEvents.Enqueue((retroKey, isDown, 0, 0));
+        }
     }
 
     public void PulseRetroKey(uint retroKeyCode, int holdFrames = 6)
     {
         if (!_running) return;
-        _pendingKbEvents.Enqueue((retroKeyCode, true, Math.Max(1, holdFrames)));
+        _pendingKbEvents.Enqueue((retroKeyCode, true, Math.Max(1, holdFrames), 0));
     }
 
     public void PulseRetroButton(RetroButton button, int holdFrames = 8)
@@ -285,6 +296,53 @@ public sealed class LibretroHost : IDisposable
         Key.Enter or Key.Return => 13,
         Key.Back => 8,
         Key.Delete => 127,
+        _ => null
+    };
+
+    private static uint? MapPcKeyToRetroKey(Key key) => key switch
+    {
+        >= Key.A and <= Key.Z => (uint)('a' + (key - Key.A)),
+        >= Key.D0 and <= Key.D9 => (uint)('0' + (key - Key.D0)),
+        >= Key.NumPad0 and <= Key.NumPad9 => (uint)(256 + (key - Key.NumPad0)),
+        >= Key.F1 and <= Key.F12 => (uint)(282 + (key - Key.F1)),
+        Key.Space => 32,
+        Key.Enter or Key.Return => 13,
+        Key.Escape => 27,
+        Key.Back => 8,
+        Key.Tab => 9,
+        Key.Delete => 127,
+        Key.Insert => 277,
+        Key.Home => 278,
+        Key.End => 279,
+        Key.PageUp => 280,
+        Key.PageDown => 281,
+        Key.Up => 273,
+        Key.Down => 274,
+        Key.Right => 275,
+        Key.Left => 276,
+        Key.LeftShift => 304,
+        Key.RightShift => 303,
+        Key.LeftCtrl => 306,
+        Key.RightCtrl => 305,
+        Key.LeftAlt => 308,
+        Key.RightAlt => 307,
+        Key.CapsLock => 301,
+        Key.OemMinus => 45,
+        Key.OemPlus => 61,
+        Key.OemOpenBrackets => 91,
+        Key.OemCloseBrackets => 93,
+        Key.OemPipe => 92,
+        Key.OemSemicolon => 59,
+        Key.OemQuotes => 39,
+        Key.OemComma => 44,
+        Key.OemPeriod => 46,
+        Key.OemQuestion => 47,
+        Key.OemTilde => 96,
+        Key.Multiply => 268,
+        Key.Divide => 267,
+        Key.Subtract => 269,
+        Key.Add => 270,
+        Key.Decimal => 266,
         _ => null
     };
 
@@ -718,12 +776,12 @@ public sealed class LibretroHost : IDisposable
         {
             if (ev.HoldFrames > 0)
             {
-                LibretroShimLoader.SendKey(ev.KeyCode, 1, 0, 0);
+                LibretroShimLoader.SendKey(ev.KeyCode, 1, 0, ev.Modifiers);
                 _activeRetroKeyPulses[ev.KeyCode] = ev.HoldFrames;
             }
             else
             {
-                LibretroShimLoader.SendKey(ev.KeyCode, ev.IsDown ? 1 : 0, 0, 0);
+                LibretroShimLoader.SendKey(ev.KeyCode, ev.IsDown ? 1 : 0, 0, ev.Modifiers);
             }
         }
 
@@ -803,7 +861,7 @@ public sealed class LibretroHost : IDisposable
                 "auto" => autoIdx < autoPool.Count ? autoPool[autoIdx++] : null,
                 _ => cfg
             };
-            bool allowKeyboard = cfg == "keyboard" || (cfg == "auto" && port == 0);
+            bool allowKeyboard = !PcKeyboardMode && (cfg == "keyboard" || (cfg == "auto" && port == 0));
 
             ushort buttonsMask = 0;
             var profile = _portProfiles[port];

@@ -127,7 +127,7 @@ public class AppSettings
 {
     public List<string> EnabledSystems { get; set; } = new()
     {
-        "nes", "snes", "gba", "gb", "genesis", "sms", "nds", "psx", "arcade"
+        "nes", "snes", "gba", "gb", "genesis", "sms", "nds", "psx", "arcade", "dos", "amiga", "c64", "scummvm"
     };
 
     public List<string> RomFolders { get; set; } = new();
