@@ -74,6 +74,10 @@ public partial class GameCanvasView : UserControl
     private double _beamFlicker = AppSettings.DefaultVectorFlicker;
     private double _beamPersistence = AppSettings.DefaultVectorPersistence;
     private double _vectorFlickerPhase;
+    private double _rfTuning = AppSettings.DefaultRfTuning;
+    private double _rfNoise = AppSettings.DefaultRfNoise;
+    private double _rfChromaGhost = AppSettings.DefaultRfChromaGhost;
+    private double _rfPhase;
     private string? _activeOverlayPath;
     private bool _overlayFullViewport;
     private bool _syncingOverlayUi;
@@ -613,6 +617,9 @@ public partial class GameCanvasView : UserControl
         _beamGlow = Math.Clamp(s.VectorGlow, 0.0, 2.0);
         _beamFlicker = Math.Clamp(s.VectorFlicker, 0.0, 1.0);
         _beamPersistence = Math.Clamp(s.VectorPersistence, 0.0, 0.90);
+        _rfTuning = Math.Clamp(s.RfTuning, 0.0, 1.0);
+        _rfNoise = Math.Clamp(s.RfNoise, 0.0, 1.0);
+        _rfChromaGhost = Math.Clamp(s.RfChromaGhost, 0.0, 1.0);
 
         _detectedArcadeVectorKind = _currentSystem?.Id == "arcade" && _currentGame != null
             ? ConsoleSystem.DetectArcadeVectorKind(_currentGame.RomPath, _currentGame.Title)
@@ -732,6 +739,11 @@ public partial class GameCanvasView : UserControl
             {
                 _vectorFlickerPhase = (_vectorFlickerPhase + 1.13) % 6283.185;
                 _activeShader.FlickerPhase = _vectorFlickerPhase;
+            }
+            else if (!_isVectorActive && _currentFilter == VideoFilterMode.CrtRfAntenna && _activeShader != null)
+            {
+                _rfPhase = (_rfPhase + 0.09) % 6283.185;
+                _activeShader.FlickerPhase = _rfPhase;
             }
         }
         finally
@@ -1316,6 +1328,7 @@ public partial class GameCanvasView : UserControl
             (VideoFilterMode.SmoothBilinear, "Sharp Bilinear",     "Pixel nitidi anti-sfarfallio (GPU)"),
             (VideoFilterMode.CrtScanlines,   "CRT Trinitron",      "Scanlines Gaussiane + Aperture Grille"),
             (VideoFilterMode.CrtArcade,      "CRT Arcade PVM",     "Slot Mask + Curvatura + Bloom"),
+            (VideoFilterMode.CrtRfAntenna,   "CRT Antenna RF",     "Cavo coassiale + Neve + Ghosting"),
             (VideoFilterMode.LcdGrid,        "LCD Portatile",      "Griglia pixel + subpixel RGB")
         };
 
@@ -1331,6 +1344,9 @@ public partial class GameCanvasView : UserControl
             };
             FilterOptionsPanel.Children.Add(btn);
         }
+
+        if (_currentFilter == VideoFilterMode.CrtRfAntenna)
+            AppendRfEditorToFilterPopup();
 
         if (_currentSystem?.Id == "arcade" && _currentGame != null)
         {
@@ -1498,6 +1514,86 @@ public partial class GameCanvasView : UserControl
             ApplyLiveBeamParameters();
             App.Library.Save();
         };
+    }
+
+    private void AppendRfEditorToFilterPopup()
+    {
+        FilterOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Height = 1,
+            Fill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            Margin = new Thickness(6, 8, 6, 6)
+        });
+
+        var headerGrid = new Grid { Margin = new Thickness(8, 0, 8, 6) };
+        headerGrid.Children.Add(new TextBlock
+        {
+            Text = "Calibrazione Segnale Antenna RF",
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 238)),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var resetBtn = new Button
+        {
+            Content = "Reset",
+            Focusable = false,
+            Style = (Style)FindResource("ToolbarButtonStyle"),
+            Padding = new Thickness(8, 2, 8, 2),
+            FontSize = 10.5,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        headerGrid.Children.Add(resetBtn);
+        FilterOptionsPanel.Children.Add(headerGrid);
+
+        var (tuningSlider, _) = AddPopupBeamRow("Sintonia Fine (Deriva)", 0.00, 1.00, 0.02, _rfTuning,
+            v => $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _rfTuning = v;
+                App.Library.Settings.RfTuning = v;
+                ApplyLiveRfParameters();
+            });
+
+        var (noiseSlider, _) = AddPopupBeamRow("Neve / Rumore RF", 0.00, 1.00, 0.02, _rfNoise,
+            v => $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _rfNoise = v;
+                App.Library.Settings.RfNoise = v;
+                ApplyLiveRfParameters();
+            });
+
+        var (chromaSlider, _) = AddPopupBeamRow("Sbavatura & Ghost", 0.00, 1.00, 0.02, _rfChromaGhost,
+            v => $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _rfChromaGhost = v;
+                App.Library.Settings.RfChromaGhost = v;
+                ApplyLiveRfParameters();
+            });
+
+        resetBtn.Click += (_, _) =>
+        {
+            _rfTuning = AppSettings.DefaultRfTuning;
+            _rfNoise = AppSettings.DefaultRfNoise;
+            _rfChromaGhost = AppSettings.DefaultRfChromaGhost;
+            App.Library.Settings.RfTuning = _rfTuning;
+            App.Library.Settings.RfNoise = _rfNoise;
+            App.Library.Settings.RfChromaGhost = _rfChromaGhost;
+            tuningSlider.Value = _rfTuning;
+            noiseSlider.Value = _rfNoise;
+            chromaSlider.Value = _rfChromaGhost;
+            ApplyLiveRfParameters();
+            App.Library.Save();
+        };
+    }
+
+    private void ApplyLiveRfParameters()
+    {
+        if (_activeShader != null && !_isVectorActive && _currentFilter == VideoFilterMode.CrtRfAntenna)
+            _activeShader.BeamSettings = new Point3D(_rfTuning, _rfNoise, _rfChromaGhost);
+        App.Library.ScheduleSave();
     }
 
     private (Slider slider, TextBlock valueText) AddPopupBeamRow(
@@ -1731,6 +1827,7 @@ public partial class GameCanvasView : UserControl
             VideoFilterMode.SmoothBilinear => "Sharp",
             VideoFilterMode.CrtScanlines => "CRT",
             VideoFilterMode.CrtArcade => "PVM",
+            VideoFilterMode.CrtRfAntenna => "RF",
             VideoFilterMode.LcdGrid => "LCD",
             _ => "Pixel"
         };
@@ -1742,6 +1839,11 @@ public partial class GameCanvasView : UserControl
         try
         {
             _activeShader = RetroShaderEffect.CreateForMode(_currentFilter);
+            if (_activeShader != null && _currentFilter == VideoFilterMode.CrtRfAntenna)
+            {
+                _activeShader.BeamSettings = new Point3D(_rfTuning, _rfNoise, _rfChromaGhost);
+                _activeShader.FlickerPhase = _rfPhase;
+            }
             GameImage.Effect = _activeShader;
             SyncShaderSizes();
         }

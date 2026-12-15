@@ -12,7 +12,8 @@ public enum VideoFilterMode
     SmoothBilinear = 1,
     CrtScanlines = 2,
     LcdGrid = 3,
-    CrtArcade = 4
+    CrtArcade = 4,
+    CrtRfAntenna = 5
 }
 
 public enum VectorDisplayStyle
@@ -85,6 +86,7 @@ public class ConsoleSystem
         {
             VideoFilterMode.LcdGrid => "Display nativo: LCD portatile integrato (predefinito: LCD Portatile)",
             VideoFilterMode.CrtArcade => "Display nativo: Monitor Arcade CRT (predefinito: CRT Arcade PVM)",
+            VideoFilterMode.CrtRfAntenna => "Display nativo: TV CRT via cavo Antenna RF (predefinito: CRT Antenna RF)",
             _ => "Display nativo: TV CRT (predefinito: CRT Trinitron)"
         };
     /// <summary>GitHub libretro-thumbnails repository names (in priority order).</summary>
@@ -540,6 +542,7 @@ public class ConsoleSystem
             Extensions = new[] { ".a26", ".bin" },
             AspectRatio = 4.0 / 3.0,
             ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtRfAntenna,
             EnabledByDefault = false
         },
         new ConsoleSystem
@@ -560,6 +563,7 @@ public class ConsoleSystem
             Extensions = new[] { ".int", ".bin", ".rom" },
             AspectRatio = 4.0 / 3.0,
             ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtRfAntenna,
             RequiredBios = new[] { "exec.bin", "grom.bin" }
         },
         new ConsoleSystem
@@ -580,6 +584,7 @@ public class ConsoleSystem
             Extensions = new[] { ".col", ".cv", ".rom", ".bin" },
             AspectRatio = 4.0 / 3.0,
             ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtRfAntenna,
             RequiredBios = new[] { "colecovision.rom" }
         },
         new ConsoleSystem
@@ -947,6 +952,7 @@ public class ConsoleSystem
             AspectRatio = 4.0 / 3.0,
             BoxAspectRatio = 0.73,
             ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtRfAntenna,
             AvailableCores = new()
             {
                 new EmulatorCoreInfo
@@ -986,7 +992,8 @@ public class ConsoleSystem
             Hints = new[] { "atari7800", "atari 7800", "7800" },
             AspectRatio = 4.0 / 3.0,
             BoxAspectRatio = 0.73,
-            ControllerStyle = "atari"
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtRfAntenna
         },
         new ConsoleSystem
         {
@@ -1205,7 +1212,8 @@ public class ConsoleSystem
             Hints = new[] { "odyssey2", "odyssey", "videopac", "o2em" },
             AspectRatio = 4.0 / 3.0,
             BoxAspectRatio = 0.72,
-            ControllerStyle = "atari"
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtRfAntenna
         },
         new ConsoleSystem
         {

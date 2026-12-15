@@ -141,6 +141,7 @@ public class RetroShaderEffect : ShaderEffect
         VideoFilterMode.CrtScanlines => new RetroShaderEffect("CrtLottes"),
         VideoFilterMode.CrtArcade => new RetroShaderEffect("CrtArcade"),
         VideoFilterMode.LcdGrid => new RetroShaderEffect("LcdHandheld"),
+        VideoFilterMode.CrtRfAntenna => new RetroShaderEffect("CrtRfAntenna"),
         _ => null
     };
 

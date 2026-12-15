@@ -606,6 +606,7 @@ public partial class PreferencesWindow : Window
                     (VideoFilterMode.SmoothBilinear, "Sharp Bilinear (Pixel Nitidi)"),
                     (VideoFilterMode.CrtScanlines,   "CRT Trinitron (Aperture Grille + Scanlines)"),
                     (VideoFilterMode.CrtArcade,      "CRT Arcade PVM (Slot Mask + Curvatura)"),
+                    (VideoFilterMode.CrtRfAntenna,   "CRT Antenna RF (Cavo Coassiale + Disturbi)"),
                     (VideoFilterMode.LcdGrid,        "LCD Portatile (Matrice Subpixel RGB)")
                 };
                 var activeMode = App.Library.Settings.GetVideoFilterFor(sys);

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Windows.Input;
 
 namespace OpenEmuWin.Models;
@@ -143,6 +143,12 @@ public class AppSettings
     public const double DefaultVectorGlow = 1.00;
     public const double DefaultVectorFlicker = 0.50;
     public const double DefaultVectorPersistence = 0.68;
+    public const double DefaultRfTuning = 0.22;
+    public const double DefaultRfNoise = 0.24;
+    public const double DefaultRfChromaGhost = 0.35;
+    public double RfTuning { get; set; } = DefaultRfTuning;
+    public double RfNoise { get; set; } = DefaultRfNoise;
+    public double RfChromaGhost { get; set; } = DefaultRfChromaGhost;
     public const string DefaultArcadeVectorResolution = "1280x960";
 
     public static readonly (string Value, string Label)[] ArcadeVectorResolutionChoices =

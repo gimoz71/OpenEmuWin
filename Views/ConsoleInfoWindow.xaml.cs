@@ -618,6 +618,7 @@ public partial class ConsoleInfoWindow : Window
             {
                 VideoFilterMode.LcdGrid => "LCD Portatile",
                 VideoFilterMode.CrtArcade => "CRT Arcade PVM",
+                VideoFilterMode.CrtRfAntenna => "TV CRT (Antenna RF)",
                 VideoFilterMode.SmoothBilinear => "480p / TV CRT",
                 _ => "TV CRT"
             };
