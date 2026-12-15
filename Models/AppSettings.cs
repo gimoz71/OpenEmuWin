@@ -149,6 +149,12 @@ public class AppSettings
     public double RfTuning { get; set; } = DefaultRfTuning;
     public double RfNoise { get; set; } = DefaultRfNoise;
     public double RfChromaGhost { get; set; } = DefaultRfChromaGhost;
+    public bool CaptureFilteredScreenshots { get; set; } = false;
+    public bool CrtAudioFilter { get; set; } = false;
+    public bool EnableCrtWarmup { get; set; } = true;
+    public string GridSortColumn { get; set; } = "title";
+    public bool GridSortDesc { get; set; } = false;
+    public bool ShowOnlyPopulatedSystems { get; set; } = false;
     public const string DefaultArcadeVectorResolution = "1280x960";
 
     public static readonly (string Value, string Label)[] ArcadeVectorResolutionChoices =

@@ -550,6 +550,18 @@
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
 
                             <CheckBox x:Name="StartFullscreenCheck" Content="Avvia i giochi direttamente a tutto schermo (F11 / Alt+Invio per uscire)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="FilteredScreenshotCheck" Content="Includi shader CRT / Overlay negli screenshot (F12; usa Shift+F12 per forzarli sempre)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="CrtWarmupCheck" Content="Effetto accensione tubo catodico (CRT Warmup) all'avvio dei giochi CRT/RF"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="CrtAudioCheck" Content="Audio Altoparlante TV CRT (filtro passa-banda caldo stile TV d'epoca)"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
                         </StackPanel>

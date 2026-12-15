@@ -8,22 +8,38 @@
              PreviewKeyDown="UserControl_PreviewKeyDown"
              PreviewKeyUp="UserControl_PreviewKeyUp">
     <Grid Background="Black" MouseDown="GameViewport_MouseDown">
-        <!-- Live 60 FPS Game Viewport (GPU ShaderEffect attached dynamically) -->
-        <Image x:Name="GameImage"
-               Stretch="Uniform"
-               HorizontalAlignment="Center"
-               VerticalAlignment="Center"
-               SizeChanged="GameImage_SizeChanged"
-               RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+        <!-- Isolated render surface for GPU-filtered screenshots (excludes HUD, LEDs, Pause badge) -->
+        <Grid x:Name="GameRenderSurface" Background="Black">
+            <!-- Live 60 FPS Game Viewport (GPU ShaderEffect attached dynamically) -->
+            <Image x:Name="GameImage"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   RenderTransformOrigin="0.5,0.5"
+                   SizeChanged="GameImage_SizeChanged"
+                   RenderOptions.BitmapScalingMode="NearestNeighbor">
+                <Image.RenderTransform>
+                    <ScaleTransform x:Name="GameImageWarmupScale" ScaleX="1" ScaleY="1"/>
+                </Image.RenderTransform>
+            </Image>
 
-        <!-- GPU Game Overlay / Screen Film Layer (Vectrex, Arcade, Odyssey2, custom PNG) -->
-        <Image x:Name="GameOverlayImage"
-               Stretch="Fill"
-               HorizontalAlignment="Center"
-               VerticalAlignment="Center"
-               IsHitTestVisible="False"
-               Visibility="Collapsed"
-               RenderOptions.BitmapScalingMode="HighQuality"/>
+            <!-- GPU Game Overlay / Screen Film Layer (Vectrex, Arcade, Odyssey2, custom PNG) -->
+            <Image x:Name="GameOverlayImage"
+                   Stretch="Fill"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsHitTestVisible="False"
+                   Visibility="Collapsed"
+                   RenderOptions.BitmapScalingMode="HighQuality"/>
+
+            <!-- CRT Tube Warmup Flash Bar -->
+            <Rectangle x:Name="CrtWarmupFlash"
+                       Fill="White"
+                       Opacity="0"
+                       IsHitTestVisible="False"
+                       HorizontalAlignment="Stretch"
+                       VerticalAlignment="Stretch"/>
+        </Grid>
 
         <!-- Top-Left subtle game title bar (fades with HUD) -->
         <Border x:Name="TopOverlay"
@@ -112,10 +128,18 @@
                             Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
                             HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
                             Click="GpMenuSave_Click"/>
-                    <Button x:Name="GpMenuLoadBtn" Content="📂   Carica ultimo stato" Focusable="False"
+                    <Button x:Name="GpMenuLoadBtn" Content="📂   Carica stato" Focusable="False"
                             Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
                             HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
                             Click="GpMenuLoad_Click"/>
+                    <Button x:Name="GpMenuSlotBtn" Content="🎚   Slot stato: Slot 1" Focusable="False"
+                            Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
+                            HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
+                            Click="GpMenuSlot_Click"/>
+                    <Button x:Name="GpMenuFilterBtn" Content="🖥   Filtro video: CRT" Focusable="False"
+                            Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
+                            HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
+                            Click="GpMenuFilter_Click"/>
                     <Button x:Name="GpMenuResetBtn" Content="↻   Riavvia console" Focusable="False"
                             Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,7"
                             HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
@@ -124,7 +148,7 @@
                             Style="{StaticResource ToolbarButtonStyle}" Height="36" Margin="0,0,0,12"
                             HorizontalContentAlignment="Left" Padding="14,0" FontSize="13"
                             Click="GpMenuExit_Click"/>
-                    <TextBlock Text="D-Pad: scegli  •  A: conferma  •  B / Select+Start: riprendi"
+                    <TextBlock Text="Su/Giù: scegli  •  Dx/Sx o A: cambia/conferma  •  B: riprendi"
                                FontSize="10.5" Foreground="#98A0B2" HorizontalAlignment="Center" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
@@ -792,6 +816,18 @@
                 </Button>
 
                 <Rectangle Width="1" Height="28" Fill="#28FFFFFF" Margin="6,0"/>
+
+                <!-- CRT TV Speaker Audio Filter Toggle -->
+                <Button x:Name="CrtAudioBtn" Focusable="False" Style="{StaticResource HudButtonStyle}" MinWidth="44"
+                        ToolTip="Audio Altoparlante TV CRT (filtro passa-banda vintage)" Click="CrtAudioToggle_Click">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Viewbox Width="15" Height="15" Margin="0,1,0,3">
+                            <Path Data="M 2,4 H 14 V 12 H 2 Z M 5,8 A 1.5,1.5 0 1,0 5.01,8 M 10.5,6.5 V 9.5 M 12,7.2 V 8.8"
+                                  Stroke="#ECEEF2" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
+                        </Viewbox>
+                        <TextBlock x:Name="CrtAudioLabel" Text="TV" FontSize="10" Foreground="#D4D8E2" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
 
                 <!-- Mute + Volume Slider -->
                 <Button x:Name="MuteBtn" Focusable="False" Style="{StaticResource HudButtonStyle}" MinWidth="36" ToolTip="Disattiva / Attiva audio" Click="Mute_Click">

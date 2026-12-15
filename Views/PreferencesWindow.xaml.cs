@@ -559,6 +559,9 @@ public partial class PreferencesWindow : Window
         AutoSaveCheck.IsChecked = App.Library.Settings.AutoSaveOnExit;
         SeparateWindowCheck.IsChecked = App.Library.Settings.SeparateGameWindow;
         StartFullscreenCheck.IsChecked = App.Library.Settings.StartGamesInFullscreen;
+        FilteredScreenshotCheck.IsChecked = App.Library.Settings.CaptureFilteredScreenshots;
+        CrtWarmupCheck.IsChecked = App.Library.Settings.EnableCrtWarmup;
+        CrtAudioCheck.IsChecked = App.Library.Settings.CrtAudioFilter;
     }
 
     private ConsoleSystem? GetSelectedGameplaySystem()
@@ -830,6 +833,9 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.AutoSaveOnExit = AutoSaveCheck.IsChecked == true;
         App.Library.Settings.SeparateGameWindow = SeparateWindowCheck.IsChecked == true;
         App.Library.Settings.StartGamesInFullscreen = StartFullscreenCheck.IsChecked == true;
+        App.Library.Settings.CaptureFilteredScreenshots = FilteredScreenshotCheck.IsChecked == true;
+        App.Library.Settings.EnableCrtWarmup = CrtWarmupCheck.IsChecked == true;
+        App.Library.Settings.CrtAudioFilter = CrtAudioCheck.IsChecked == true;
         App.Library.Save();
         SettingsUpdated?.Invoke();
     }

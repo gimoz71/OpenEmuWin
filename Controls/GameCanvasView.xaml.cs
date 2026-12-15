@@ -85,6 +85,7 @@ public partial class GameCanvasView : UserControl
     private bool _hasInternalMameBackdrop;
     private GamepadUiNavigator? _gamepadMenuNav;
     private int _gpMenuIndex;
+    private int _gpSaveSlot = 1;
     private readonly List<string> _slotDiskNames = new();
     private readonly string?[] _amigaDrivePaths = new string?[4];
     private readonly string?[] _amigaDriveLabels = new string?[4];
@@ -457,7 +458,16 @@ public partial class GameCanvasView : UserControl
         InitSlotDiskNames(game.RomPath, game.Title);
         InitSystemLeds(system, game, diskStatus);
 
+        bool supportsCrtTvAudio = !system.IsVectorDisplay
+            && system.DefaultVideoFilter != VideoFilterMode.LcdGrid
+            && system.DefaultVideoFilter != VideoFilterMode.CrtArcade
+            && system.Id is not ("dos" or "scummvm");
+        CrtAudioBtn.Visibility = supportsCrtTvAudio ? Visibility.Visible : Visibility.Collapsed;
+        _host.SetCrtAudioFilter(supportsCrtTvAudio && App.Library.Settings.CrtAudioFilter);
+        UpdateCrtAudioButtonVisuals();
+
         UpdatePauseVisuals(false);
+        TriggerCrtWarmupIfEligible();
         _fpsTimer.Start();
         if (SystemLedsBezel.Visibility == Visibility.Visible)
             _ledTimer.Start();
@@ -873,7 +883,8 @@ public partial class GameCanvasView : UserControl
         }
         if (key == Key.F12)
         {
-            Screenshot_Click(this, new RoutedEventArgs());
+            bool withEffects = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 || App.Library.Settings.CaptureFilteredScreenshots;
+            TakeScreenshot(withEffects);
             e.Handled = true;
             return;
         }
@@ -1234,12 +1245,36 @@ public partial class GameCanvasView : UserControl
 
     private void Screenshot_Click(object sender, RoutedEventArgs e)
     {
+        bool withEffects = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 || App.Library.Settings.CaptureFilteredScreenshots;
+        TakeScreenshot(withEffects);
+    }
+
+    private void TakeScreenshot(bool withEffects)
+    {
         CloseAllPopups();
         if (_currentGame == null) return;
-        var frame = _host.CaptureCurrentFrame();
+        var frame = withEffects
+            ? (CaptureRenderedViewportFrame() ?? _host.CaptureCurrentFrame())
+            : _host.CaptureCurrentFrame();
         var shot = App.Library.SaveScreenshot(_currentGame, frame);
-        ShowToast(shot != null ? "✓ Screenshot salvato in Libreria" : "Impossibile catturare screenshot", isError: shot == null);
+        string okMsg = withEffects ? "✓ Screenshot (con effetti CRT) salvato" : "✓ Screenshot salvato in Libreria";
+        ShowToast(shot != null ? okMsg : "Impossibile catturare screenshot", isError: shot == null);
         Focus();
+    }
+
+    private (byte[] bgra, int width, int height)? CaptureRenderedViewportFrame()
+    {
+        int w = Math.Max(1, (int)Math.Round(GameRenderSurface.ActualWidth));
+        int h = Math.Max(1, (int)Math.Round(GameRenderSurface.ActualHeight));
+        if (w <= 1 || h <= 1) return null;
+
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(GameRenderSurface);
+        var bgra = new byte[w * h * 4];
+        rtb.CopyPixels(bgra, w * 4, 0);
+        for (int i = 3; i < bgra.Length; i += 4)
+            bgra[i] = 255;
+        return (bgra, w, h);
     }
 
     private void FastForward_Click(object sender, RoutedEventArgs e)
@@ -2010,6 +2045,46 @@ public partial class GameCanvasView : UserControl
         }
     }
 
+    private void CrtAudioToggle_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        bool next = !App.Library.Settings.CrtAudioFilter;
+        App.Library.Settings.CrtAudioFilter = next;
+        App.Library.Save();
+        _host.SetCrtAudioFilter(next);
+        UpdateCrtAudioButtonVisuals();
+        ShowToast(next ? "Audio TV CRT attivo" : "Audio TV CRT disattivato");
+        Focus();
+    }
+
+    private void UpdateCrtAudioButtonVisuals()
+    {
+        if (CrtAudioLabel == null || CrtAudioBtn == null) return;
+        bool on = App.Library.Settings.CrtAudioFilter;
+        CrtAudioLabel.Text = on ? "TV ON" : "TV";
+        CrtAudioLabel.Foreground = on
+            ? new SolidColorBrush(Color.FromRgb(120, 184, 255))
+            : new SolidColorBrush(Color.FromRgb(212, 216, 226));
+    }
+
+    private void TriggerCrtWarmupIfEligible()
+    {
+        if (!App.Library.Settings.EnableCrtWarmup) return;
+        bool isCrtLike = _isVectorActive ||
+            _currentFilter is VideoFilterMode.CrtScanlines or VideoFilterMode.CrtArcade or VideoFilterMode.CrtRfAntenna;
+        if (!isCrtLike) return;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+
+        GameImageWarmupScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(0.02, 1.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
+        GameImageWarmupScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(1.08, 1.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
+        CrtWarmupFlash.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0.65, 0.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
+    }
+
     private void Mute_Click(object sender, RoutedEventArgs e)
     {
         _muted = !_muted;
@@ -2588,7 +2663,7 @@ public partial class GameCanvasView : UserControl
 
     private Button[] GetGamepadMenuButtons() => new[]
     {
-        GpMenuResumeBtn, GpMenuSaveBtn, GpMenuLoadBtn, GpMenuResetBtn, GpMenuExitBtn
+        GpMenuResumeBtn, GpMenuSaveBtn, GpMenuLoadBtn, GpMenuSlotBtn, GpMenuFilterBtn, GpMenuResetBtn, GpMenuExitBtn
     };
 
     private void OnInGameGamepadUiAction(GamepadUiAction action)
@@ -2600,13 +2675,22 @@ public partial class GameCanvasView : UserControl
             return;
         }
 
+        int count = GetGamepadMenuButtons().Length;
         switch (action)
         {
             case GamepadUiAction.Up:
-                UpdateGamepadMenuSelection((_gpMenuIndex - 1 + 5) % 5);
+                UpdateGamepadMenuSelection((_gpMenuIndex - 1 + count) % count);
                 break;
             case GamepadUiAction.Down:
-                UpdateGamepadMenuSelection((_gpMenuIndex + 1) % 5);
+                UpdateGamepadMenuSelection((_gpMenuIndex + 1) % count);
+                break;
+            case GamepadUiAction.Left:
+                if (_gpMenuIndex == 3) CycleGamepadSaveSlot(-1);
+                else if (_gpMenuIndex == 4) CycleGamepadVideoFilter(-1);
+                break;
+            case GamepadUiAction.Right:
+                if (_gpMenuIndex == 3) CycleGamepadSaveSlot(1);
+                else if (_gpMenuIndex == 4) CycleGamepadVideoFilter(1);
                 break;
             case GamepadUiAction.Confirm:
             case GamepadUiAction.Start:
@@ -2626,6 +2710,7 @@ public partial class GameCanvasView : UserControl
         _host.SetInputEnabled(false);
         UpdatePauseVisuals(true);
         PauseOverlay.Visibility = Visibility.Collapsed;
+        RefreshGamepadMenuLabels();
         GamepadMenuOverlay.Visibility = Visibility.Visible;
         UpdateGamepadMenuSelection(0);
         UpdateCursorCaptureState();
@@ -2644,10 +2729,56 @@ public partial class GameCanvasView : UserControl
         Focus();
     }
 
+    private void RefreshGamepadMenuLabels()
+    {
+        GpMenuSlotBtn.Content = $"🎚   Slot stato: Slot {_gpSaveSlot}";
+        GpMenuFilterBtn.Content = $"🖥   Filtro video: {FilterLabel.Text}";
+    }
+
+    private void CycleGamepadSaveSlot(int step)
+    {
+        _gpSaveSlot = ((_gpSaveSlot - 1 + step + 5) % 5) + 1;
+        RefreshGamepadMenuLabels();
+    }
+
+    private void CycleGamepadVideoFilter(int step)
+    {
+        if (_isVectorActive)
+        {
+            var styles = new[]
+            {
+                VectorDisplayStyle.VectorCrtColor,
+                VectorDisplayStyle.VectorCrtP4,
+                VectorDisplayStyle.VectorCrtGreen,
+                VectorDisplayStyle.VectorCrtAmber,
+                VectorDisplayStyle.VectorClean
+            };
+            int cur = Array.IndexOf(styles, _currentVectorStyle);
+            if (cur < 0) cur = 0;
+            ApplyVectorStyle(styles[(cur + step + styles.Length) % styles.Length]);
+        }
+        else
+        {
+            var modes = new[]
+            {
+                VideoFilterMode.NearestPixel,
+                VideoFilterMode.SmoothBilinear,
+                VideoFilterMode.CrtScanlines,
+                VideoFilterMode.CrtArcade,
+                VideoFilterMode.CrtRfAntenna,
+                VideoFilterMode.LcdGrid
+            };
+            int cur = Array.IndexOf(modes, _currentFilter);
+            if (cur < 0) cur = 0;
+            ApplyVideoFilter(modes[(cur + step + modes.Length) % modes.Length]);
+        }
+        RefreshGamepadMenuLabels();
+    }
+
     private void UpdateGamepadMenuSelection(int index)
     {
-        _gpMenuIndex = Math.Clamp(index, 0, 4);
         var btns = GetGamepadMenuButtons();
+        _gpMenuIndex = Math.Clamp(index, 0, btns.Length - 1);
         for (int i = 0; i < btns.Length; i++)
         {
             bool sel = i == _gpMenuIndex;
@@ -2669,18 +2800,35 @@ public partial class GameCanvasView : UserControl
                 break;
             case 1:
                 CloseGamepadQuickMenu(resumeGame: true);
-                PerformQuickSave();
+                PerformQuickSave($"Slot {_gpSaveSlot}");
                 break;
             case 2:
                 CloseGamepadQuickMenu(resumeGame: true);
-                PerformQuickLoadLatest();
+                if (_currentGame != null)
+                {
+                    string slotName = $"Slot {_gpSaveSlot}";
+                    var slotMatch = App.Library.SaveStates
+                        .Where(s => s.GameId == _currentGame.Id && s.Name == slotName && File.Exists(s.StatePath))
+                        .OrderByDescending(s => s.CreatedAt)
+                        .FirstOrDefault();
+                    if (slotMatch != null && _host.LoadState(slotMatch.StatePath))
+                        ShowToast($"Stato caricato: {slotName}");
+                    else
+                        PerformQuickLoadLatest();
+                }
                 break;
             case 3:
+                CycleGamepadSaveSlot(1);
+                break;
+            case 4:
+                CycleGamepadVideoFilter(1);
+                break;
+            case 5:
                 CloseGamepadQuickMenu(resumeGame: true);
                 _host.Reset();
                 ShowToast("Console riavviata");
                 break;
-            case 4:
+            case 6:
                 CloseGamepadQuickMenu(resumeGame: false);
                 StopGame();
                 StopRequested?.Invoke();
@@ -2711,8 +2859,10 @@ public partial class GameCanvasView : UserControl
     private void GpMenuResume_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(0);
     private void GpMenuSave_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(1);
     private void GpMenuLoad_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(2);
-    private void GpMenuReset_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(3);
-    private void GpMenuExit_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(4);
+    private void GpMenuSlot_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(3);
+    private void GpMenuFilter_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(4);
+    private void GpMenuReset_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(5);
+    private void GpMenuExit_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(6);
 
     private void DiskMenu_Click(object sender, RoutedEventArgs e)
     {

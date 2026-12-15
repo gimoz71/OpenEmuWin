@@ -163,6 +163,11 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         ZoomSlider.Value = App.Library.Settings.CoverZoom;
+        _listSortColumn = string.IsNullOrWhiteSpace(App.Library.Settings.GridSortColumn) ? "title" : App.Library.Settings.GridSortColumn;
+        _listSortDescending = App.Library.Settings.GridSortDesc;
+        SyncGridSortComboSelection();
+        if (PopulatedOnlyBtn != null)
+            PopulatedOnlyBtn.IsChecked = App.Library.Settings.ShowOnlyPopulatedSystems;
 
         GameCanvas.StopRequested += OnGameStopRequested;
         GameCanvas.FullscreenToggleRequested += ToggleFullscreen;
@@ -610,6 +615,10 @@ public partial class MainWindow : Window
                 continue;
 
             int count = App.Library.Games.Count(g => g.SystemId == sys.Id);
+            if (App.Library.Settings.ShowOnlyPopulatedSystems &&
+                count == 0 &&
+                _currentNavMode != $"system:{sys.Id}")
+                continue;
 
             var rb = new RadioButton
             {
@@ -2730,6 +2739,46 @@ public partial class MainWindow : Window
     }
 
     private void ViewMode_Changed(object sender, RoutedEventArgs e) => RefreshCurrentView();
+
+    private void SyncGridSortComboSelection()
+    {
+        if (GridSortCombo == null) return;
+        string targetTag = $"{_listSortColumn}:{(_listSortDescending ? "desc" : "asc")}";
+        foreach (ComboBoxItem item in GridSortCombo.Items)
+        {
+            if (string.Equals(item.Tag as string, targetTag, StringComparison.OrdinalIgnoreCase))
+            {
+                GridSortCombo.SelectedItem = item;
+                return;
+            }
+        }
+        GridSortCombo.SelectedIndex = 0;
+    }
+
+    private void GridSortCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (App.Library == null || GridSortCombo?.SelectedItem is not ComboBoxItem item || item.Tag is not string tag)
+            return;
+
+        var parts = tag.Split(':');
+        if (parts.Length != 2) return;
+        _listSortColumn = parts[0];
+        _listSortDescending = parts[1] == "desc";
+        App.Library.Settings.GridSortColumn = _listSortColumn;
+        App.Library.Settings.GridSortDesc = _listSortDescending;
+        App.Library.ScheduleSave();
+        RefreshCurrentView();
+    }
+
+    private void PopulatedOnlyBtn_Changed(object sender, RoutedEventArgs e)
+    {
+        if (App.Library == null) return;
+        bool val = PopulatedOnlyBtn.IsChecked == true;
+        if (App.Library.Settings.ShowOnlyPopulatedSystems == val) return;
+        App.Library.Settings.ShowOnlyPopulatedSystems = val;
+        App.Library.ScheduleSave();
+        RebuildSidebar();
+    }
 
     private void ZoomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {

@@ -82,6 +82,15 @@
                             <Border Width="12" Height="12" BorderBrush="#B4B8C2" BorderThickness="2" CornerRadius="1.5"
                                     VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="Copertine grandi"/>
                         </StackPanel>
+
+                        <!-- Grid / Library Sort Selector -->
+                        <ComboBox x:Name="GridSortCombo" Width="106" Height="26" Margin="12,0,0,0" VerticalAlignment="Center"
+                                  FontSize="11.5" ToolTip="Ordina giochi" SelectionChanged="GridSortCombo_SelectionChanged">
+                            <ComboBoxItem Content="Ordina: A → Z" Tag="title:asc"/>
+                            <ComboBoxItem Content="Ordina: Z → A" Tag="title:desc"/>
+                            <ComboBoxItem Content="Ordina: Sistema" Tag="system:asc"/>
+                            <ComboBoxItem Content="Ordina: Recenti" Tag="lastplayed:desc"/>
+                        </ComboBox>
                     </StackPanel>
 
                     <!-- Center: Section Title + Console Info + Count -->
@@ -167,55 +176,86 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Equal-level Device Category Tabs (Console | Computer) -->
-                        <Border x:Name="SidebarDeviceTabBorder" Grid.Row="0" Margin="12,10,12,6"
-                                Background="#1B1D22" CornerRadius="7" Padding="2"
-                                BorderBrush="#343740" BorderThickness="1">
-                            <UniformGrid Columns="2">
-                                <RadioButton x:Name="TabConsolesBtn" GroupName="SidebarDeviceTab" IsChecked="True"
-                                             FocusVisualStyle="{x:Null}" Checked="SidebarDeviceTab_Changed"
-                                             Cursor="Hand" ToolTip="Console da salotto, portatili e Arcade">
-                                    <RadioButton.Template>
-                                        <ControlTemplate TargetType="RadioButton">
-                                            <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="8,5">
-                                                <TextBlock x:Name="lbl" Text="Console" FontSize="11.5" FontWeight="SemiBold"
-                                                           HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="#272A32"/>
-                                                </Trigger>
-                                                <Trigger Property="IsChecked" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
-                                                    <Setter TargetName="lbl" Property="Foreground" Value="#F2F4F8"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </RadioButton.Template>
-                                </RadioButton>
-                                <RadioButton x:Name="TabComputersBtn" GroupName="SidebarDeviceTab"
-                                             FocusVisualStyle="{x:Null}" Checked="SidebarDeviceTab_Changed"
-                                             Cursor="Hand" ToolTip="Home Computer &amp; Retro PC">
-                                    <RadioButton.Template>
-                                        <ControlTemplate TargetType="RadioButton">
-                                            <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="8,5">
-                                                <TextBlock x:Name="lbl" Text="Computer" FontSize="11.5" FontWeight="SemiBold"
-                                                           HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="#272A32"/>
-                                                </Trigger>
-                                                <Trigger Property="IsChecked" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
-                                                    <Setter TargetName="lbl" Property="Foreground" Value="#F2F4F8"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </RadioButton.Template>
-                                </RadioButton>
-                            </UniformGrid>
-                        </Border>
+                        <!-- Equal-level Device Category Tabs (Console | Computer) + Populated-only toggle -->
+                        <Grid Grid.Row="0" Margin="12,10,12,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="SidebarDeviceTabBorder" Grid.Column="0"
+                                    Background="#1B1D22" CornerRadius="7" Padding="2"
+                                    BorderBrush="#343740" BorderThickness="1">
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="TabConsolesBtn" GroupName="SidebarDeviceTab" IsChecked="True"
+                                                 FocusVisualStyle="{x:Null}" Checked="SidebarDeviceTab_Changed"
+                                                 Cursor="Hand" ToolTip="Console da salotto, portatili e Arcade">
+                                        <RadioButton.Template>
+                                            <ControlTemplate TargetType="RadioButton">
+                                                <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="8,5">
+                                                    <TextBlock x:Name="lbl" Text="Console" FontSize="11.5" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
+                                                        <Setter TargetName="lbl" Property="Foreground" Value="#F2F4F8"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </RadioButton.Template>
+                                    </RadioButton>
+                                    <RadioButton x:Name="TabComputersBtn" GroupName="SidebarDeviceTab"
+                                                 FocusVisualStyle="{x:Null}" Checked="SidebarDeviceTab_Changed"
+                                                 Cursor="Hand" ToolTip="Home Computer &amp; Retro PC">
+                                        <RadioButton.Template>
+                                            <ControlTemplate TargetType="RadioButton">
+                                                <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="8,5">
+                                                    <TextBlock x:Name="lbl" Text="Computer" FontSize="11.5" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
+                                                        <Setter TargetName="lbl" Property="Foreground" Value="#F2F4F8"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </RadioButton.Template>
+                                    </RadioButton>
+                                </UniformGrid>
+                            </Border>
+
+                            <ToggleButton x:Name="PopulatedOnlyBtn" Grid.Column="1" Width="28" Height="28" Margin="6,0,0,0"
+                                          FocusVisualStyle="{x:Null}" Cursor="Hand"
+                                          Checked="PopulatedOnlyBtn_Changed" Unchecked="PopulatedOnlyBtn_Changed"
+                                          ToolTip="Mostra solo sistemi con giochi in libreria">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="bd" Background="#1B1D22" CornerRadius="7" BorderBrush="#343740" BorderThickness="1">
+                                            <Path x:Name="ico" Width="13" Height="13" Stretch="Uniform"
+                                                  Fill="{StaticResource TextSecondaryBrush}"
+                                                  Data="M 1,2 L 15,2 L 10,8.5 L 10,14 L 6,12.5 L 6,8.5 Z"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="bd" Property="Background" Value="#2A4D82"/>
+                                                <Setter TargetName="bd" Property="BorderBrush" Value="#5595E8"/>
+                                                <Setter TargetName="ico" Property="Fill" Value="#FFFFFF"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                        </Grid>
 
                         <!-- Active Tab Systems List -->
                         <ScrollViewer x:Name="SystemsScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,2,0,6">

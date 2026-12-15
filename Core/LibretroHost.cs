@@ -94,6 +94,10 @@ public sealed class LibretroHost : IDisposable
     private BufferedWaveProvider? _waveProvider;
     private float _volume = 0.85f;
     private bool _muted;
+    private volatile bool _crtAudioFilter;
+    private float _hpL, _hpR, _hpPrevInL, _hpPrevInR, _lpL, _lpR;
+
+    public void SetCrtAudioFilter(bool enabled) => _crtAudioFilter = enabled;
 
     // Input state
     public const uint RetroKeyTab = 9;
@@ -525,6 +529,43 @@ public sealed class LibretroHost : IDisposable
         lock (_pulseLock)
             Array.Clear(_activeButtonPulseFrames, 0, _activeButtonPulseFrames.Length);
         _clearKeyboardRequested = true;
+    }
+
+    private unsafe void ApplyCrtTvAudioFilter(byte[] buf, int byteCount, double sampleRate)
+    {
+        int samplePairs = byteCount >> 2;
+        if (samplePairs <= 0) return;
+
+        float dt = 1.0f / (float)sampleRate;
+        const float rcHp = 1.0f / (2.0f * MathF.PI * 140.0f);
+        const float rcLp = 1.0f / (2.0f * MathF.PI * 4600.0f);
+        float alphaHp = rcHp / (rcHp + dt);
+        float alphaLp = dt / (rcLp + dt);
+
+        fixed (byte* p = buf)
+        {
+            short* s = (short*)p;
+            for (int i = 0; i < samplePairs; i++)
+            {
+                float inL = s[i * 2];
+                float inR = s[i * 2 + 1];
+
+                _hpL = alphaHp * (_hpL + inL - _hpPrevInL);
+                _hpR = alphaHp * (_hpR + inR - _hpPrevInR);
+                _hpPrevInL = inL;
+                _hpPrevInR = inR;
+
+                _lpL += alphaLp * (_hpL - _lpL);
+                _lpR += alphaLp * (_hpR - _lpR);
+
+                float mid = (_lpL + _lpR) * 0.5f;
+                float outL = (_lpL * 0.80f + mid * 0.20f) * 1.08f;
+                float outR = (_lpR * 0.80f + mid * 0.20f) * 1.08f;
+
+                s[i * 2] = (short)Math.Clamp((int)MathF.Round(outL), -32768, 32767);
+                s[i * 2 + 1] = (short)Math.Clamp((int)MathF.Round(outR), -32768, 32767);
+            }
+        }
     }
 
     public void SetVolume(double volume)
@@ -1252,7 +1293,11 @@ public sealed class LibretroHost : IDisposable
             audioBytes = LibretroShimLoader.DrainAudio((IntPtr)ab, _audioDrainBuf.Length);
         }
         if (audioBytes > 0 && _waveProvider != null && !_fastForward)
+        {
+            if (_crtAudioFilter)
+                ApplyCrtTvAudioFilter(_audioDrainBuf, audioBytes, _sampleRate > 4000 ? _sampleRate : 44100.0);
             _waveProvider.AddSamples(_audioDrainBuf, 0, audioBytes);
+        }
 
         // 2. Check dynamic AV geometry/timing updates
         int avMask = LibretroShimLoader.ConsumeAvUpdate(out float newAspect, out double newFps, out double newSr);
