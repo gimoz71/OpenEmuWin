@@ -9,6 +9,7 @@ Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x
 - **Console, Arcade e Home Computer integrati** (incluse **8 piattaforme Home Computer & Retro PC** aggiunte nella v1.6) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**).
 - **Splash Screen trasparente all'avvio** e **Navigazione completa da Controller** (XInput / USB DirectInput) in libreria e con menu rapido in-game (`Select + Start` / `L3 + R3`).
 - **Libreria visiva fedele a OpenEmu**:
+  - Sidebar con tab paritari **`Console | Computer`** in alto e blocco **`LIBRERIA` + `COLLEZIONI`** sempre accessibile in basso.
   - Vista griglia con zoom dinamico, highlight animato della selezione e proporzioni reali delle copertine (con placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM) + vista elenco.
   - Riconoscimento giochi via OpenVGDB / database No-Intro, download automatico delle copertine da `libretro-thumbnails`, GameTDB, SteamGridDB e **selettore copertina online** multi-sorgente.
   - Importazione drag & drop, selettore file **+ Aggiungi ROM**, raggruppamento automatico set multi-disco in sottocartelle `.m3u`, scansione cartelle con barra live e supporto `.zip`/`.7z` + rilevamento ISO PS1 vs PSP.

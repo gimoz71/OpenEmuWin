@@ -699,9 +699,10 @@ public partial class MainWindow : Window
                 ConsolesSidebarPanel.Children.Add(rb);
         }
 
-        ComputersSidebarHeader.Visibility = ComputersSidebarPanel.Children.Count > 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        bool hasComputers = ComputersSidebarPanel.Children.Count > 0;
+        SidebarDeviceTabBorder.Visibility = hasComputers ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasComputers && TabConsolesBtn.IsChecked != true)
+            TabConsolesBtn.IsChecked = true;
 
         CollectionsSidebarPanel.Children.Clear();
         foreach (var col in App.Library.Collections)
@@ -743,11 +744,31 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SidebarDeviceTab_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ConsolesSidebarPanel == null || ComputersSidebarPanel == null) return;
+        bool showComputers = TabComputersBtn.IsChecked == true;
+        ConsolesSidebarPanel.Visibility = showComputers ? Visibility.Collapsed : Visibility.Visible;
+        ComputersSidebarPanel.Visibility = showComputers ? Visibility.Visible : Visibility.Collapsed;
+        SystemsScrollViewer?.ScrollToTop();
+    }
+
     private void NavLibraryItem_Checked(object sender, RoutedEventArgs e)
     {
         if (sender is RadioButton rb && rb.Tag is string tag)
         {
             _currentNavMode = tag;
+            if (tag.StartsWith("system:", StringComparison.Ordinal))
+            {
+                var sys = ConsoleSystem.GetById(tag.Substring("system:".Length));
+                if (sys != null)
+                {
+                    if (sys.IsHomeComputer && TabComputersBtn != null && TabComputersBtn.IsChecked != true)
+                        TabComputersBtn.IsChecked = true;
+                    else if (!sys.IsHomeComputer && TabConsolesBtn != null && TabConsolesBtn.IsChecked != true)
+                        TabConsolesBtn.IsChecked = true;
+                }
+            }
             if (tag is "savestates" or "screenshots")
                 App.Library.ReloadExternalChanges();
             RefreshCurrentView();

@@ -21,6 +21,8 @@
 - **Placeholder fisici & Gestione Copertine migliorata**:
   - Copertine fallback realistiche per programmi homebrew/demoscene senza box art (floppy 3.5" blu Amiga, floppy 3.5" nero PC/ST/MSX, floppy 5.25" C64, cassette C64/Spectrum/CPC, CD-ROM DOS).
   - Nuova voce **Rimuovi copertina** nel menu contestuale e filtraggio più rigoroso della descrizione web per evitare falsi positivi non videoludici.
+- **Sidebar ridisegnata con tab paritari `Console | Computer`**:
+  - Selettore compatto a 2 tab in cima alla barra laterale (con cambio automatico selezionando un sistema da controller o finestra info) e blocco **`LIBRERIA` + `COLLEZIONI`** ancorato in basso sempre accessibile.
 
 ## [1.5.0] - 2026-12-07
 
