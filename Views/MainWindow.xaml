@@ -325,7 +325,8 @@
                     <!-- Main Center Content -->
                     <Grid Grid.Column="0">
                         <!-- 1. Games Grid View -->
-                        <ScrollViewer x:Name="GamesGridScroll" Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+                        <ScrollViewer x:Name="GamesGridScroll" Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24"
+                                      ScrollChanged="GamesGridScroll_ScrollChanged" SizeChanged="GamesGridScroll_SizeChanged">
                             <controls:ElasticGridPanel x:Name="GamesWrapPanel" Background="Transparent" ItemWidth="190" MinHorizontalGap="20" VerticalGap="24"/>
                         </ScrollViewer>
 

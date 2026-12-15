@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -89,11 +89,6 @@ public partial class GameCanvasView : UserControl
     private int _selectedAmigaDrive;
     private bool _amigaDrivesDirty;
 
-    private readonly object _presentLock = new();
-    private byte[] _pendingBgra = Array.Empty<byte>();
-    private byte[] _uiBgra = Array.Empty<byte>();
-    private int _pendingWidth;
-    private int _pendingHeight;
     private int _framePending;
 
     private readonly DispatcherTimer _hudHideTimer;
@@ -120,7 +115,7 @@ public partial class GameCanvasView : UserControl
     {
         InitializeComponent();
 
-        _host.FrameReady += OnHostFrameReady;
+        _host.VideoFrameAvailable += OnHostVideoFrameAvailable;
         _host.StaticBackdropUpdated += OnStaticBackdropUpdated;
         _host.CoreMessage += msg => Dispatcher.BeginInvoke(() => ShowToast(msg));
 
@@ -652,20 +647,8 @@ public partial class GameCanvasView : UserControl
         _currentVectorStyle = s.VectorStyle;
     }
 
-    private void OnHostFrameReady(byte[] bgra, int width, int height)
+    private void OnHostVideoFrameAvailable()
     {
-        int frameBytes = width * height * 4;
-        if (frameBytes <= 0 || bgra.Length < frameBytes) return;
-
-        lock (_presentLock)
-        {
-            if (_pendingBgra.Length < frameBytes)
-                _pendingBgra = new byte[frameBytes];
-            Buffer.BlockCopy(bgra, 0, _pendingBgra, 0, frameBytes);
-            _pendingWidth = width;
-            _pendingHeight = height;
-        }
-
         if (Interlocked.Exchange(ref _framePending, 1) == 0)
             Dispatcher.BeginInvoke(DispatcherPriority.Render, PresentPendingFrame);
     }
@@ -675,83 +658,85 @@ public partial class GameCanvasView : UserControl
         Interlocked.Exchange(ref _framePending, 0);
         if (!_host.IsRunning) return;
 
-        int width, height;
-        lock (_presentLock)
-        {
-            width = _pendingWidth;
-            height = _pendingHeight;
-            if (width <= 0 || height <= 0) return;
-            (_uiBgra, _pendingBgra) = (_pendingBgra, _uiBgra);
-        }
-
-        double rawAspect = (double)width / height;
-        double targetAspect = _host.AspectRatio > 0.2 && _host.AspectRatio < 4.0
-            ? _host.AspectRatio
-            : rawAspect;
-
-        if (_bitmap == null || _bitmap.PixelWidth != width || _bitmap.PixelHeight != height ||
-            Math.Abs(_bitmapAspect - targetAspect) > 0.02)
-        {
-            double dpiY = Math.Clamp(96.0 * (targetAspect / rawAspect), 24.0, 384.0);
-            for (int i = 0; i < _bitmapRing.Length; i++)
-                _bitmapRing[i] = new WriteableBitmap(width, height, 96.0, dpiY, PixelFormats.Bgra32, null);
-            _bitmapRingIndex = 0;
-            _bitmap = _bitmapRing[0];
-            _bitmapAspect = targetAspect;
-            GameImage.Source = _bitmap;
-            SyncShaderSizes();
-        }
-
-        int slot1 = (_bitmapRingIndex + 1) % _bitmapRing.Length;
-        int slot2 = (_bitmapRingIndex + 2) % _bitmapRing.Length;
-        int chosenSlot = slot1;
-        WriteableBitmap wb = _bitmapRing[slot1]!;
-
-        bool locked = wb.TryLock(new Duration(TimeSpan.Zero));
-        if (!locked)
-        {
-            chosenSlot = slot2;
-            wb = _bitmapRing[slot2]!;
-            locked = wb.TryLock(new Duration(TimeSpan.Zero));
-        }
-        if (!locked)
-        {
-            chosenSlot = slot1;
-            wb = _bitmapRing[slot1]!;
-            wb.Lock();
-        }
+        if (!_host.TryAcquireDisplayFrame(out byte[]? uiBgra, out int width, out int height) || uiBgra == null)
+            return;
 
         try
         {
-            int srcStride = width * 4;
-            int dstStride = wb.BackBufferStride;
-            int totalBytes = srcStride * height;
-            if (dstStride == srcStride)
+            double rawAspect = (double)width / height;
+            double targetAspect = _host.AspectRatio > 0.2 && _host.AspectRatio < 4.0
+                ? _host.AspectRatio
+                : rawAspect;
+
+            if (_bitmap == null || _bitmap.PixelWidth != width || _bitmap.PixelHeight != height ||
+                Math.Abs(_bitmapAspect - targetAspect) > 0.02)
             {
-                Marshal.Copy(_uiBgra, 0, wb.BackBuffer, totalBytes);
+                double dpiY = Math.Clamp(96.0 * (targetAspect / rawAspect), 24.0, 384.0);
+                for (int i = 0; i < _bitmapRing.Length; i++)
+                    _bitmapRing[i] = new WriteableBitmap(width, height, 96.0, dpiY, PixelFormats.Bgra32, null);
+                _bitmapRingIndex = 0;
+                _bitmap = _bitmapRing[0];
+                _bitmapAspect = targetAspect;
+                GameImage.Source = _bitmap;
+                SyncShaderSizes();
             }
-            else
+
+            int slot1 = (_bitmapRingIndex + 1) % _bitmapRing.Length;
+            int slot2 = (_bitmapRingIndex + 2) % _bitmapRing.Length;
+            int chosenSlot = slot1;
+            WriteableBitmap wb = _bitmapRing[slot1]!;
+
+            bool locked = wb.TryLock(new Duration(TimeSpan.Zero));
+            if (!locked)
             {
-                IntPtr dst = wb.BackBuffer;
-                for (int y = 0; y < height; y++)
-                    Marshal.Copy(_uiBgra, y * srcStride, IntPtr.Add(dst, y * dstStride), srcStride);
+                chosenSlot = slot2;
+                wb = _bitmapRing[slot2]!;
+                locked = wb.TryLock(new Duration(TimeSpan.Zero));
             }
-            wb.AddDirtyRect(new Int32Rect(0, 0, width, height));
+            if (!locked)
+            {
+                chosenSlot = slot1;
+                wb = _bitmapRing[slot1]!;
+                wb.Lock();
+            }
+
+            try
+            {
+                int srcStride = width * 4;
+                int dstStride = wb.BackBufferStride;
+                int totalBytes = srcStride * height;
+                if (dstStride == srcStride)
+                {
+                    Marshal.Copy(uiBgra, 0, wb.BackBuffer, totalBytes);
+                }
+                else
+                {
+                    IntPtr dst = wb.BackBuffer;
+                    for (int y = 0; y < height; y++)
+                        Marshal.Copy(uiBgra, y * srcStride, IntPtr.Add(dst, y * dstStride), srcStride);
+                }
+                wb.AddDirtyRect(new Int32Rect(0, 0, width, height));
+            }
+            finally
+            {
+                wb.Unlock();
+            }
+
+            _bitmapRingIndex = chosenSlot;
+            _bitmap = wb;
+            GameImage.Source = wb;
+
+            if (_isVectorActive && _activeShader != null &&
+                _currentVectorStyle != VectorDisplayStyle.VectorClean &&
+                _beamFlicker > 0.001)
+            {
+                _vectorFlickerPhase = (_vectorFlickerPhase + 1.13) % 6283.185;
+                _activeShader.FlickerPhase = _vectorFlickerPhase;
+            }
         }
         finally
         {
-            wb.Unlock();
-        }
-
-        _bitmapRingIndex = chosenSlot;
-        _bitmap = wb;
-        GameImage.Source = wb;
-
-        if (_isVectorActive && _activeShader != null && _currentVectorStyle != VectorDisplayStyle.VectorClean)
-        {
-            _vectorFlickerPhase = (_vectorFlickerPhase + 1.13) % 6283.185;
-            _activeShader.BeamSettings = new Point3D(_beamWidth, _beamGlow, _beamFlicker);
-            _activeShader.FlickerPhase = _vectorFlickerPhase;
+            _host.ReleaseDisplayFrame();
         }
     }
 

@@ -30,7 +30,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 {
     float2 src = max(SourceSize, float2(1.0, 1.0));
     float2 outSz = max(OutputSize, float2(1.0, 1.0));
-    float scanH = src.y > 300.0 ? src.y * 0.5 : src.y;
+    float scanH = (src.y >= 440.0 && src.x >= src.y) ? src.y * 0.5 : src.y;
 
     float2 pos = Warp(uv);
     float2 edgeDist = min(pos, 1.0 - pos);

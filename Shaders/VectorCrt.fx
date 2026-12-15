@@ -50,51 +50,60 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float2 beamPos = pos + jitter;
 
     float4 center = SampleVec(beamPos);
-    float2 srcSz = max(SourceSize, float2(1.0, 1.0));
-    float2 step1 = max((1.15 + max(0.0, beamW - 1.0) * 1.15) / outSz, 0.70 / srcSz);
-    float4 nT = SampleVec(beamPos + float2(0.0, -step1.y));
-    float4 nB = SampleVec(beamPos + float2(0.0,  step1.y));
-    float4 nL = SampleVec(beamPos + float2(-step1.x, 0.0));
-    float4 nR = SampleVec(beamPos + float2( step1.x, 0.0));
 
-    // Continuous Beam Width:
-    //  < 1.0: tightens Gaussian cross-section into crisp subpixel-thin filament
-    //  > 1.0: smoothly widens electron beam via radial dilation
+    // Continuous Beam Width: skip 4 neighbor taps when BeamWidth is near 1.0
     float wideBlend = saturate((beamW - 1.0) / 1.50);
-    float wideLuma = max(max(nT.w, nB.w), max(nL.w, nR.w));
-    float3 wideRgb = max(max(nT.rgb, nB.rgb), max(nL.rgb, nR.rgb));
-
     float narrowFactor = saturate((1.0 - beamW) / 0.65);
-    float sharpPow = lerp(1.0, 2.60, narrowFactor);
-    float baseLuma = lerp(center.w, max(center.w, wideLuma), wideBlend * 0.90);
-    float coreLuma = pow(max(baseLuma, 0.0001), sharpPow);
-    if (narrowFactor > 0.01)
+    float coreLuma = center.w;
+    float3 coreRgb = center.rgb;
+    if (wideBlend > 0.005 || narrowFactor > 0.005)
     {
-        float nAvg = (nT.w + nB.w + nL.w + nR.w) * 0.25;
-        coreLuma = saturate(coreLuma * lerp(1.0, 1.32, narrowFactor) - max(0.0, nAvg - center.w) * 0.42 * narrowFactor);
+        float2 srcSz = max(SourceSize, float2(1.0, 1.0));
+        float2 step1 = max((1.15 + max(0.0, beamW - 1.0) * 1.15) / outSz, 0.70 / srcSz);
+        float4 nT = SampleVec(beamPos + float2(0.0, -step1.y));
+        float4 nB = SampleVec(beamPos + float2(0.0,  step1.y));
+        float4 nL = SampleVec(beamPos + float2(-step1.x, 0.0));
+        float4 nR = SampleVec(beamPos + float2( step1.x, 0.0));
+
+        float wideLuma = max(max(nT.w, nB.w), max(nL.w, nR.w));
+        float3 wideRgb = max(max(nT.rgb, nB.rgb), max(nL.rgb, nR.rgb));
+
+        float sharpPow = lerp(1.0, 2.60, narrowFactor);
+        float baseLuma = lerp(center.w, max(center.w, wideLuma), wideBlend * 0.90);
+        coreLuma = pow(max(baseLuma, 0.0001), sharpPow);
+        if (narrowFactor > 0.01)
+        {
+            float nAvg = (nT.w + nB.w + nL.w + nR.w) * 0.25;
+            coreLuma = saturate(coreLuma * lerp(1.0, 1.32, narrowFactor) - max(0.0, nAvg - center.w) * 0.42 * narrowFactor);
+        }
+        float3 baseRgb = lerp(center.rgb, max(center.rgb, wideRgb), wideBlend * 0.90);
+        coreRgb = pow(max(baseRgb, 0.0001), sharpPow) * lerp(1.0, 1.28, narrowFactor);
     }
-    float3 baseRgb = lerp(center.rgb, max(center.rgb, wideRgb), wideBlend * 0.90);
-    float3 coreRgb = pow(max(baseRgb, 0.0001), sharpPow) * lerp(1.0, 1.28, narrowFactor);
 
-    // Tight 4-tap inner glow + wide 8-tap electron-beam halation scaled by BeamGlow
-    float glowSpread = lerp(0.85, 1.45, saturate(beamGlow * 0.5));
-    float2 rInner = (2.0 * glowSpread) / outSz;
-    float4 ig1 = SampleVec(beamPos + float2( rInner.x, 0.0));
-    float4 ig2 = SampleVec(beamPos + float2(-rInner.x, 0.0));
-    float4 ig3 = SampleVec(beamPos + float2(0.0,  rInner.y));
-    float4 ig4 = SampleVec(beamPos + float2(0.0, -rInner.y));
-    float4 innerAvg = (ig1 + ig2 + ig3 + ig4) * 0.25;
+    // Tight 4-tap inner glow + wide 8-tap electron-beam halation (skipped if beamGlow == 0)
+    float4 innerAvg = float4(0.0, 0.0, 0.0, 0.0);
+    float4 og = float4(0.0, 0.0, 0.0, 0.0);
+    if (beamGlow > 0.001)
+    {
+        float glowSpread = lerp(0.85, 1.45, saturate(beamGlow * 0.5));
+        float2 rInner = (2.0 * glowSpread) / outSz;
+        float4 ig1 = SampleVec(beamPos + float2( rInner.x, 0.0));
+        float4 ig2 = SampleVec(beamPos + float2(-rInner.x, 0.0));
+        float4 ig3 = SampleVec(beamPos + float2(0.0,  rInner.y));
+        float4 ig4 = SampleVec(beamPos + float2(0.0, -rInner.y));
+        innerAvg = (ig1 + ig2 + ig3 + ig4) * 0.25;
 
-    float2 rOuter = (5.2 * glowSpread) / outSz;
-    float2 rOuterD = rOuter * 0.7071;
-    float4 og = (SampleVec(beamPos + float2( rOuter.x,  0.0)) +
-                 SampleVec(beamPos + float2(-rOuter.x,  0.0)) +
-                 SampleVec(beamPos + float2( 0.0,   rOuter.y)) +
-                 SampleVec(beamPos + float2( 0.0,  -rOuter.y)) +
-                 SampleVec(beamPos + float2( rOuterD.x,  rOuterD.y)) +
-                 SampleVec(beamPos + float2(-rOuterD.x,  rOuterD.y)) +
-                 SampleVec(beamPos + float2( rOuterD.x, -rOuterD.y)) +
-                 SampleVec(beamPos + float2(-rOuterD.x, -rOuterD.y))) * 0.125;
+        float2 rOuter = (5.2 * glowSpread) / outSz;
+        float2 rOuterD = rOuter * 0.7071;
+        og = (SampleVec(beamPos + float2( rOuter.x,  0.0)) +
+              SampleVec(beamPos + float2(-rOuter.x,  0.0)) +
+              SampleVec(beamPos + float2( 0.0,   rOuter.y)) +
+              SampleVec(beamPos + float2( 0.0,  -rOuter.y)) +
+              SampleVec(beamPos + float2( rOuterD.x,  rOuterD.y)) +
+              SampleVec(beamPos + float2(-rOuterD.x,  rOuterD.y)) +
+              SampleVec(beamPos + float2( rOuterD.x, -rOuterD.y)) +
+              SampleVec(beamPos + float2(-rOuterD.x, -rOuterD.y))) * 0.125;
+    }
 
     // Asynchronous X-Y electron-beam redraw flicker (smooth continuous waves, no sawtooth bands or block grid)
     float tourOrder = pos.x * 1.37 + pos.y * 2.19 + 0.25 * sin(pos.x * 8.0 - pos.y * 6.0);

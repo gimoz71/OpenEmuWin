@@ -49,12 +49,60 @@ public partial class MainWindow : Window
     private List<GameInfoScreenshot> _lightboxShots = new();
     private int _lightboxIndex;
     private GamepadUiNavigator? _gamepadNav;
+    private sealed class GameCardHolder
+    {
+        public GameEntry Game { get; }
+        public GameCardVisuals? Visuals { get; set; }
+        public GameCardHolder(GameEntry game) => Game = game;
+    }
+
+    private sealed class GameCardVisuals
+    {
+        public Border ArtBox { get; init; } = null!;
+        public ScaleTransform ArtScale { get; init; } = null!;
+        public Grid ArtGrid { get; init; } = null!;
+        public UIElement InnerGlow { get; init; } = null!;
+        public Border PlayOverlay { get; init; } = null!;
+        public TranslateTransform ButtonsTransform { get; init; } = null!;
+        public Button InfoBtn { get; init; } = null!;
+        public TextBlock TitleBlock { get; init; } = null!;
+    }
+
+    private double _gridSlotWidth = 170;
+    private double _gridSlotHeight = 236;
+    private double _gridCardHeight = 278;
+
     private readonly Dictionary<string, (Border card, Border artBox, ScaleTransform artScale, Grid artGrid, UIElement innerGlow, Border playOverlay, Button infoBtn, TextBlock titleBlock, double slotWidth, double slotHeight)> _cardArtMap = new();
 
     private static readonly SolidColorBrush CardTitleDefaultBrush = CreateFrozenBrush(Color.FromRgb(232, 235, 242));
     private static readonly SolidColorBrush CardTitleActiveBrush = CreateFrozenBrush(Color.FromRgb(120, 200, 255));
+    private static readonly SolidColorBrush CardSubTitleBrush = CreateFrozenBrush(Color.FromRgb(130, 136, 150));
+    private static readonly SolidColorBrush CardFallbackTextBrush = CreateFrozenBrush(Color.FromRgb(230, 234, 242));
+    private static readonly SolidColorBrush CardArtBgBrush = CreateFrozenBrush(Color.FromRgb(28, 30, 36));
+    private static readonly SolidColorBrush CardPlayOverlayBrush = CreateFrozenBrush(Color.FromArgb(98, 10, 14, 22));
+    private static readonly SolidColorBrush CardMulti1BgBrush = CreateFrozenBrush(Color.FromRgb(24, 27, 34));
+    private static readonly SolidColorBrush CardMulti1BorderBrush = CreateFrozenBrush(Color.FromRgb(58, 63, 77));
+    private static readonly SolidColorBrush CardMulti2BgBrush = CreateFrozenBrush(Color.FromRgb(32, 36, 46));
+    private static readonly SolidColorBrush CardMulti2BorderBrush = CreateFrozenBrush(Color.FromRgb(74, 81, 100));
+    private static readonly SolidColorBrush CardBadgeBgBrush = CreateFrozenBrush(Color.FromArgb(215, 18, 22, 30));
+    private static readonly SolidColorBrush CardBadgeBorderBrush = CreateFrozenBrush(Color.FromArgb(150, 120, 184, 255));
+    private static readonly SolidColorBrush CardBadgeFgBrush = CreateFrozenBrush(Color.FromRgb(220, 236, 255));
+    private static readonly SolidColorBrush CardCircleWhiteBrush = CreateFrozenBrush(Color.FromRgb(250, 252, 255));
+    private static readonly SolidColorBrush CardInfoBorderDefaultBrush = CreateFrozenBrush(Color.FromArgb(95, 255, 255, 255));
+    private static readonly SolidColorBrush CardInfoBorderActiveBrush = CreateFrozenBrush(Color.FromRgb(51, 145, 255));
+    private static readonly SolidColorBrush CardRemoveMenuFgBrush = CreateFrozenBrush(Color.FromRgb(255, 110, 110));
     private static readonly System.Windows.Media.Effects.DropShadowEffect CardDefaultShadowEffect = CreateFrozenShadow(Colors.Black, 14, 4, 0.55);
     private static readonly System.Windows.Media.Effects.DropShadowEffect CardActiveGlowEffect = CreateFrozenShadow(Color.FromRgb(64, 172, 255), 26, 0, 0.98);
+    private static readonly System.Windows.Media.Effects.DropShadowEffect CardCircleShadowEffect = CreateFrozenShadow(Colors.Black, 12, 2, 0.45);
+    private static readonly TranslateTransform CardMultiOffset8Transform = CreateFrozenTranslate(8, -8);
+    private static readonly TranslateTransform CardMultiOffset4Transform = CreateFrozenTranslate(4, -4);
+
+    private static TranslateTransform CreateFrozenTranslate(double x, double y)
+    {
+        var t = new TranslateTransform(x, y);
+        t.Freeze();
+        return t;
+    }
 
     private static System.Windows.Media.Effects.DropShadowEffect CreateFrozenShadow(Color color, double blur, double depth, double opacity)
     {
@@ -246,8 +294,13 @@ public partial class MainWindow : Window
             GamesListView.SelectedIndex = index;
             GamesListView.ScrollIntoView(game);
         }
-        else if (index < GamesWrapPanel.Children.Count && GamesWrapPanel.Children[index] is FrameworkElement cardEl)
+        else if (index < GamesWrapPanel.Children.Count && GamesWrapPanel.Children[index] is Border cardEl)
         {
+            if (cardEl.Tag is GameCardHolder holder && holder.Visuals == null)
+            {
+                MaterializeGameCard(cardEl, holder, _gridSlotWidth, _gridSlotHeight);
+                UpdateInspectedCardHighlights();
+            }
             cardEl.BringIntoView();
         }
     }
@@ -1158,333 +1211,437 @@ public partial class MainWindow : Window
         GamesWrapPanel.Children.Clear();
         _cardArtMap.Clear();
         var (slotWidth, slotHeight) = ComputeCoverSlotSize(ZoomSlider.Value, _currentNavMode);
+        _gridSlotWidth = slotWidth;
+        _gridSlotHeight = slotHeight;
+        _gridCardHeight = slotHeight + 42.0;
         GamesWrapPanel.ItemWidth = slotWidth;
 
         foreach (var game in games)
         {
-            bool isInspected = _inspectedGame?.Id == game.Id;
+            var holder = new GameCardHolder(game);
             var card = new Border
             {
                 Width = slotWidth,
+                Height = _gridCardHeight,
                 Margin = new Thickness(0),
                 Cursor = Cursors.Arrow,
-                Background = Brushes.Transparent
+                Background = Brushes.Transparent,
+                Tag = holder,
+                ContextMenu = new ContextMenu()
             };
 
-            var stack = new StackPanel();
+            card.MouseEnter += Card_MouseEnter;
+            card.MouseLeave += Card_MouseLeave;
+            card.ContextMenuOpening += Card_ContextMenuOpening;
+            GamesWrapPanel.Children.Add(card);
+        }
 
-            var shelfSlot = new Grid
+        UpdateVisibleGameCards();
+    }
+
+    private void GamesGridScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (Math.Abs(e.VerticalChange) > 0.1 || Math.Abs(e.ViewportHeightChange) > 0.1)
+            UpdateVisibleGameCards();
+    }
+
+    private void GamesGridScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateVisibleGameCards();
+    }
+
+    private void UpdateVisibleGameCards()
+    {
+        int total = GamesWrapPanel.Children.Count;
+        if (total == 0) return;
+
+        double availW = GamesWrapPanel.ActualWidth > 10
+            ? GamesWrapPanel.ActualWidth
+            : (GamesGridScroll.ViewportWidth > 10 ? GamesGridScroll.ViewportWidth : Math.Max(400, ActualWidth - 280));
+        int cols = Controls.ElasticGridPanel.ComputeColumns(availW, _gridSlotWidth, GamesWrapPanel.MinHorizontalGap);
+        double rowStride = _gridCardHeight + GamesWrapPanel.VerticalGap;
+        double vOffset = GamesGridScroll.VerticalOffset;
+        double viewportH = GamesGridScroll.ViewportHeight > 10
+            ? GamesGridScroll.ViewportHeight
+            : (GamesGridScroll.ActualHeight > 10 ? GamesGridScroll.ActualHeight : Math.Max(650, ActualHeight - 90));
+
+        // Account for top Grid padding (24px)
+        double relTop = Math.Max(0, vOffset - 24.0);
+        double relBottom = Math.Max(0, vOffset + viewportH - 24.0);
+
+        int firstRow = Math.Max(0, (int)Math.Floor(relTop / rowStride) - 2);
+        int lastRow = (int)Math.Ceiling(relBottom / rowStride) + 2;
+
+        int startIdx = Math.Clamp(firstRow * cols, 0, total - 1);
+        int endIdx = Math.Clamp((lastRow + 1) * cols - 1, 0, total - 1);
+
+        for (int i = startIdx; i <= endIdx; i++)
+        {
+            if (GamesWrapPanel.Children[i] is Border card &&
+                card.Tag is GameCardHolder holder &&
+                holder.Visuals == null)
             {
-                Width = slotWidth,
-                Height = slotHeight
-            };
+                MaterializeGameCard(card, holder, _gridSlotWidth, _gridSlotHeight);
+            }
+        }
 
-            var bmp = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!, 400) : null;
-            string? mediaKey = bmp == null ? GetMediaPlaceholderKey(game) : null;
-            BitmapImage? mediaBmp = mediaKey != null ? LoadMediaPlaceholderBitmap(mediaKey) : null;
-            BitmapSource? visualBmp = (BitmapSource?)bmp ?? mediaBmp;
-
-            double aspect = visualBmp != null && visualBmp.PixelHeight > 0
-                ? (double)visualBmp.PixelWidth / visualBmp.PixelHeight
-                : (ConsoleSystem.GetById(game.SystemId)?.BoxAspectRatio ?? 0.72);
-            var (boxW, boxH) = FitCoverAspect(aspect, slotWidth, slotHeight);
-
-            int multiDiscCount = GetMultiDiscCount(game.RomPath);
-            if (multiDiscCount > 1)
+        // Recycle far-offscreen visual subtrees on large libraries to keep UI RAM flat O(viewport)
+        if (total > 180)
+        {
+            int keepStart = Math.Max(0, startIdx - cols * 4);
+            int keepEnd = Math.Min(total - 1, endIdx + cols * 4);
+            for (int i = 0; i < total; i++)
             {
-                if (mediaBmp != null)
+                if (i >= keepStart && i <= keepEnd) continue;
+                if (GamesWrapPanel.Children[i] is Border card &&
+                    card.Tag is GameCardHolder holder &&
+                    holder.Visuals != null &&
+                    _inspectedGame?.Id != holder.Game.Id)
                 {
-                    foreach (int offset in new[] { 8, 4 })
-                    {
-                        var backImg = new Image
-                        {
-                            Source = mediaBmp,
-                            Width = boxW,
-                            Height = boxH,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            VerticalAlignment = VerticalAlignment.Bottom,
-                            Stretch = Stretch.Uniform,
-                            Opacity = offset == 8 ? 0.55 : 0.78,
-                            RenderTransform = new TranslateTransform(offset, -offset),
-                            IsHitTestVisible = false
-                        };
-                        RenderOptions.SetBitmapScalingMode(backImg, BitmapScalingMode.HighQuality);
-                        shelfSlot.Children.Add(backImg);
-                    }
-                }
-                else
-                {
-                    shelfSlot.Children.Add(new Border
-                    {
-                        Width = Math.Max(20, boxW - 6),
-                        Height = Math.Max(20, boxH - 6),
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Bottom,
-                        CornerRadius = new CornerRadius(6),
-                        Background = new SolidColorBrush(Color.FromRgb(24, 27, 34)),
-                        BorderBrush = new SolidColorBrush(Color.FromRgb(58, 63, 77)),
-                        BorderThickness = new Thickness(1),
-                        RenderTransform = new TranslateTransform(8, -8),
-                        IsHitTestVisible = false
-                    });
-                    shelfSlot.Children.Add(new Border
-                    {
-                        Width = Math.Max(20, boxW - 3),
-                        Height = Math.Max(20, boxH - 3),
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Bottom,
-                        CornerRadius = new CornerRadius(6),
-                        Background = new SolidColorBrush(Color.FromRgb(32, 36, 46)),
-                        BorderBrush = new SolidColorBrush(Color.FromRgb(74, 81, 100)),
-                        BorderThickness = new Thickness(1),
-                        RenderTransform = new TranslateTransform(4, -4),
-                        IsHitTestVisible = false
-                    });
+                    card.Child = null;
+                    holder.Visuals = null;
+                    _cardArtMap.Remove(holder.Game.Id);
                 }
             }
+        }
+    }
 
-            // Box art container sized to the image's true aspect ratio, anchored to shelf bottom
-            var artScale = new ScaleTransform(isInspected ? 1.06 : 1.0, isInspected ? 1.06 : 1.0);
-            var artBox = new Border
+    private void Card_MouseEnter(object sender, MouseEventArgs e)
+    {
+        if (sender is not Border card || card.Tag is not GameCardHolder holder || holder.Visuals is not { } v)
+            return;
+
+        v.PlayOverlay.IsHitTestVisible = true;
+        bool active = _inspectedGame?.Id == holder.Game.Id;
+        v.ArtBox.BorderBrush = active ? CardActiveBorderBrush : CardHoverBorderBrush;
+        v.ArtBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
+
+        v.PlayOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(170))
+        {
+            EasingFunction = HoverEaseOut
+        }, HandoffBehavior.SnapshotAndReplace);
+
+        v.ButtonsTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(190))
+        {
+            EasingFunction = HoverEaseOut
+        }, HandoffBehavior.SnapshotAndReplace);
+
+        v.InnerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180))
+        {
+            EasingFunction = HoverEaseOut
+        }, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void Card_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (sender is not Border card || card.Tag is not GameCardHolder holder || holder.Visuals is not { } v)
+            return;
+
+        v.PlayOverlay.IsHitTestVisible = false;
+        bool active = _inspectedGame?.Id == holder.Game.Id;
+        v.ArtBox.BorderBrush = active ? CardActiveBorderBrush : CardDefaultBorderBrush;
+        v.ArtBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
+
+        v.PlayOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150))
+        {
+            EasingFunction = HoverEaseIn
+        }, HandoffBehavior.SnapshotAndReplace);
+
+        v.ButtonsTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8.0, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = HoverEaseIn
+        }, HandoffBehavior.SnapshotAndReplace);
+
+        v.InnerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 0.55 : 0.0, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = HoverEaseIn
+        }, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void Card_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is Border card && card.Tag is GameCardHolder holder && card.ContextMenu != null)
+            PopulateGameContextMenu(holder.Game, card.ContextMenu);
+    }
+
+    private void MaterializeGameCard(Border card, GameCardHolder holder, double slotWidth, double slotHeight)
+    {
+        var game = holder.Game;
+        bool isInspected = _inspectedGame?.Id == game.Id;
+
+        var stack = new StackPanel();
+        var shelfSlot = new Grid
+        {
+            Width = slotWidth,
+            Height = slotHeight
+        };
+
+        var bmp = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!, 400) : null;
+        string? mediaKey = bmp == null ? GetMediaPlaceholderKey(game) : null;
+        BitmapImage? mediaBmp = mediaKey != null ? LoadMediaPlaceholderBitmap(mediaKey) : null;
+        BitmapSource? visualBmp = (BitmapSource?)bmp ?? mediaBmp;
+
+        double aspect = visualBmp != null && visualBmp.PixelHeight > 0
+            ? (double)visualBmp.PixelWidth / visualBmp.PixelHeight
+            : (ConsoleSystem.GetById(game.SystemId)?.BoxAspectRatio ?? 0.72);
+        var (boxW, boxH) = FitCoverAspect(aspect, slotWidth, slotHeight);
+
+        int multiDiscCount = GetMultiDiscCount(game.RomPath);
+        if (multiDiscCount > 1)
+        {
+            if (mediaBmp != null)
             {
-                Width = boxW,
-                Height = boxH,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                CornerRadius = new CornerRadius(6),
-                Background = mediaBmp != null ? Brushes.Transparent : new SolidColorBrush(Color.FromRgb(28, 30, 36)),
-                BorderBrush = isInspected ? CardActiveBorderBrush : (mediaBmp != null ? Brushes.Transparent : CardDefaultBorderBrush),
-                BorderThickness = new Thickness(isInspected ? 2.5 : (mediaBmp != null ? 0.0 : 1.0)),
-                RenderTransformOrigin = new Point(0.5, 0.55),
-                RenderTransform = artScale,
-                ClipToBounds = true,
-                Effect = isInspected ? CardActiveGlowEffect : CardDefaultShadowEffect
-            };
-            Panel.SetZIndex(card, isInspected ? 10 : 0);
-
-            var artGrid = new Grid();
-
-            if (bmp != null)
-            {
-                var img = new Image
+                foreach (int offset in new[] { 8, 4 })
                 {
-                    Source = bmp,
-                    Stretch = Stretch.Uniform
-                };
-                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                artGrid.Children.Add(img);
-            }
-            else if (mediaBmp != null && mediaKey != null)
-            {
-                var img = new Image
-                {
-                    Source = mediaBmp,
-                    Stretch = Stretch.Uniform
-                };
-                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                artGrid.Children.Add(img);
-                artGrid.Children.Add(CreateMediaLabelOverlay(mediaKey, game.Title));
+                    var backImg = new Image
+                    {
+                        Source = mediaBmp,
+                        Width = boxW,
+                        Height = boxH,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Stretch = Stretch.Uniform,
+                        Opacity = offset == 8 ? 0.55 : 0.78,
+                        RenderTransform = offset == 8 ? CardMultiOffset8Transform : CardMultiOffset4Transform,
+                        IsHitTestVisible = false
+                    };
+                    RenderOptions.SetBitmapScalingMode(backImg, BitmapScalingMode.HighQuality);
+                    shelfSlot.Children.Add(backImg);
+                }
             }
             else
             {
-                // Sleek OpenEmu-inspired generated cartridge cover when box art isn't available yet
-                var accent = (Color)ColorConverter.ConvertFromString(game.SystemAccent);
-                var grad = new LinearGradientBrush(
-                    Color.FromRgb((byte)(accent.R / 3), (byte)(accent.G / 3), (byte)(accent.B / 3)),
-                    Color.FromRgb(20, 22, 28),
-                    90);
-                artGrid.Background = grad;
-
-                var placeholderStack = new StackPanel
+                shelfSlot.Children.Add(new Border
                 {
-                    VerticalAlignment = VerticalAlignment.Center,
+                    Width = Math.Max(20, boxW - 6),
+                    Height = Math.Max(20, boxH - 6),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(12)
-                };
-                var sysPill = new Border
-                {
-                    Background = new SolidColorBrush(accent),
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(7, 2, 7, 2),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 0, 0, 10)
-                };
-                sysPill.Child = new TextBlock
-                {
-                    Text = game.SystemShortName,
-                    FontSize = 10,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = Brushes.White
-                };
-                placeholderStack.Children.Add(sysPill);
-                placeholderStack.Children.Add(new TextBlock
-                {
-                    Text = game.Title,
-                    TextWrapping = TextWrapping.Wrap,
-                    TextAlignment = TextAlignment.Center,
-                    FontSize = 12.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(Color.FromRgb(230, 234, 242))
-                });
-                artGrid.Children.Add(placeholderStack);
-            }
-
-            // Feathered inward blue edge glow (lightweight, zero full-surface blur overhead)
-            var innerGlow = CreateCoverInnerGlow(isInspected);
-            artGrid.Children.Add(innerGlow);
-
-            // Hover Overlay with exclusive Single-Click Play (▶) + Info (i) circular buttons
-            var playOverlay = new Border
-            {
-                Background = new SolidColorBrush(Color.FromArgb(98, 10, 14, 22)),
-                Opacity = 0,
-                IsHitTestVisible = false
-            };
-
-            var buttonsTransform = new TranslateTransform(0, 9);
-            var actionButtons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                RenderTransform = buttonsTransform
-            };
-
-            var playBtn = CreateCardCircleButton(
-                CreatePlayVectorIcon(),
-                topBgColor: Color.FromArgb(245, 51, 145, 255),
-                bottomBgColor: Color.FromArgb(245, 22, 104, 220),
-                hoverTopBgColor: Color.FromArgb(255, 76, 161, 255),
-                hoverBottomBgColor: Color.FromArgb(255, 34, 121, 242),
-                borderColor: Color.FromArgb(145, 168, 212, 255),
-                borderThickness: 1.0,
-                tooltip: "Avvia gioco");
-            playBtn.Margin = new Thickness(0, 0, 12, 0);
-            playBtn.Click += async (_, args) =>
-            {
-                args.Handled = true;
-                await LaunchGameAsync(game);
-            };
-
-            var infoBtn = CreateCardCircleButton(
-                CreateInfoVectorIcon(),
-                topBgColor: Color.FromArgb(232, 46, 51, 62),
-                bottomBgColor: Color.FromArgb(240, 27, 31, 39),
-                hoverTopBgColor: Color.FromArgb(246, 60, 67, 82),
-                hoverBottomBgColor: Color.FromArgb(248, 37, 42, 53),
-                borderColor: isInspected ? Color.FromRgb(51, 145, 255) : Color.FromArgb(95, 255, 255, 255),
-                borderThickness: isInspected ? 1.5 : 1.0,
-                tooltip: "Dettagli gioco, storia e screenshot");
-            infoBtn.Click += async (_, args) =>
-            {
-                args.Handled = true;
-                await ToggleOrShowGameInfoAsync(game);
-            };
-
-            actionButtons.Children.Add(playBtn);
-            actionButtons.Children.Add(infoBtn);
-            playOverlay.Child = actionButtons;
-            artGrid.Children.Add(playOverlay);
-
-            if (multiDiscCount > 1)
-            {
-                artGrid.Children.Add(new Border
-                {
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(6),
-                    Background = new SolidColorBrush(Color.FromArgb(215, 18, 22, 30)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(150, 120, 184, 255)),
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    CornerRadius = new CornerRadius(6),
+                    Background = CardMulti1BgBrush,
+                    BorderBrush = CardMulti1BorderBrush,
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(5, 1.5, 5, 1.5),
-                    IsHitTestVisible = false,
-                    Child = new TextBlock
-                    {
-                        Text = $"📀 {multiDiscCount}",
-                        FontSize = 10,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = new SolidColorBrush(Color.FromRgb(220, 236, 255))
-                    }
+                    RenderTransform = CardMultiOffset8Transform,
+                    IsHitTestVisible = false
+                });
+                shelfSlot.Children.Add(new Border
+                {
+                    Width = Math.Max(20, boxW - 3),
+                    Height = Math.Max(20, boxH - 3),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    CornerRadius = new CornerRadius(6),
+                    Background = CardMulti2BgBrush,
+                    BorderBrush = CardMulti2BorderBrush,
+                    BorderThickness = new Thickness(1),
+                    RenderTransform = CardMultiOffset4Transform,
+                    IsHitTestVisible = false
                 });
             }
+        }
 
-            artBox.Child = artGrid;
-            shelfSlot.Children.Add(artBox);
-            stack.Children.Add(shelfSlot);
+        // Box art container sized to the image's true aspect ratio, anchored to shelf bottom
+        var artScale = new ScaleTransform(isInspected ? 1.06 : 1.0, isInspected ? 1.06 : 1.0);
+        var artBox = new Border
+        {
+            Width = boxW,
+            Height = boxH,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            CornerRadius = new CornerRadius(6),
+            Background = mediaBmp != null ? Brushes.Transparent : CardArtBgBrush,
+            BorderBrush = isInspected ? CardActiveBorderBrush : (mediaBmp != null ? Brushes.Transparent : CardDefaultBorderBrush),
+            BorderThickness = new Thickness(isInspected ? 2.5 : (mediaBmp != null ? 0.0 : 1.0)),
+            RenderTransformOrigin = new Point(0.5, 0.55),
+            RenderTransform = artScale,
+            ClipToBounds = true,
+            Effect = isInspected ? CardActiveGlowEffect : CardDefaultShadowEffect
+        };
+        Panel.SetZIndex(card, isInspected ? 10 : 0);
 
-            // Title below box art
-            var titleBlock = new TextBlock
+        var artGrid = new Grid();
+
+        if (bmp != null)
+        {
+            var img = new Image
             {
-                Text = game.Title,
-                FontSize = 12,
-                FontWeight = isInspected ? FontWeights.SemiBold : FontWeights.Medium,
-                Foreground = isInspected ? CardTitleActiveBrush : CardTitleDefaultBrush,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(2, 8, 2, 1)
+                Source = bmp,
+                Stretch = Stretch.Uniform
             };
-            stack.Children.Add(titleBlock);
-            _cardArtMap[game.Id] = (card, artBox, artScale, artGrid, innerGlow, playOverlay, infoBtn, titleBlock, slotWidth, slotHeight);
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            artGrid.Children.Add(img);
+        }
+        else if (mediaBmp != null && mediaKey != null)
+        {
+            var img = new Image
+            {
+                Source = mediaBmp,
+                Stretch = Stretch.Uniform
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            artGrid.Children.Add(img);
+            artGrid.Children.Add(CreateMediaLabelOverlay(mediaKey, game.Title));
+        }
+        else
+        {
+            var accent = (Color)ColorConverter.ConvertFromString(game.SystemAccent);
+            var grad = new LinearGradientBrush(
+                Color.FromRgb((byte)(accent.R / 3), (byte)(accent.G / 3), (byte)(accent.B / 3)),
+                Color.FromRgb(20, 22, 28),
+                90);
+            grad.Freeze();
+            artGrid.Background = grad;
 
-            stack.Children.Add(new TextBlock
+            var accentBrush = CreateFrozenBrush(accent);
+            var placeholderStack = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(12)
+            };
+            var sysPill = new Border
+            {
+                Background = accentBrush,
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(7, 2, 7, 2),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            sysPill.Child = new TextBlock
             {
                 Text = game.SystemShortName,
-                FontSize = 10.5,
-                Foreground = new SolidColorBrush(Color.FromRgb(130, 136, 150)),
-                HorizontalAlignment = HorizontalAlignment.Center
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White
+            };
+            placeholderStack.Children.Add(sysPill);
+            placeholderStack.Children.Add(new TextBlock
+            {
+                Text = game.Title,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = CardFallbackTextBrush
             });
-
-            card.Child = stack;
-
-            card.MouseEnter += (_, _) =>
-            {
-                playOverlay.IsHitTestVisible = true;
-                bool active = _inspectedGame?.Id == game.Id;
-                artBox.BorderBrush = active ? CardActiveBorderBrush : CardHoverBorderBrush;
-                artBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
-
-                playOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(170))
-                {
-                    EasingFunction = HoverEaseOut
-                }, HandoffBehavior.SnapshotAndReplace);
-
-                buttonsTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(190))
-                {
-                    EasingFunction = HoverEaseOut
-                }, HandoffBehavior.SnapshotAndReplace);
-
-                innerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180))
-                {
-                    EasingFunction = HoverEaseOut
-                }, HandoffBehavior.SnapshotAndReplace);
-            };
-            card.MouseLeave += (_, _) =>
-            {
-                playOverlay.IsHitTestVisible = false;
-                bool active = _inspectedGame?.Id == game.Id;
-                artBox.BorderBrush = active ? CardActiveBorderBrush : CardDefaultBorderBrush;
-                artBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
-
-                playOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150))
-                {
-                    EasingFunction = HoverEaseIn
-                }, HandoffBehavior.SnapshotAndReplace);
-
-                buttonsTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8.0, TimeSpan.FromMilliseconds(160))
-                {
-                    EasingFunction = HoverEaseIn
-                }, HandoffBehavior.SnapshotAndReplace);
-
-                innerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 0.55 : 0.0, TimeSpan.FromMilliseconds(160))
-                {
-                    EasingFunction = HoverEaseIn
-                }, HandoffBehavior.SnapshotAndReplace);
-            };
-
-            card.ContextMenu = BuildGameContextMenu(game);
-            GamesWrapPanel.Children.Add(card);
+            artGrid.Children.Add(placeholderStack);
         }
+
+        var innerGlow = CreateCoverInnerGlow(isInspected);
+        artGrid.Children.Add(innerGlow);
+
+        var playOverlay = new Border
+        {
+            Background = CardPlayOverlayBrush,
+            Opacity = 0,
+            IsHitTestVisible = false
+        };
+
+        var buttonsTransform = new TranslateTransform(0, 9);
+        var actionButtons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            RenderTransform = buttonsTransform
+        };
+
+        var playBtn = CreateCardCircleButton(
+            CreatePlayVectorIcon(),
+            topBgColor: Color.FromArgb(245, 51, 145, 255),
+            bottomBgColor: Color.FromArgb(245, 22, 104, 220),
+            hoverTopBgColor: Color.FromArgb(255, 76, 161, 255),
+            hoverBottomBgColor: Color.FromArgb(255, 34, 121, 242),
+            borderColor: Color.FromArgb(145, 168, 212, 255),
+            borderThickness: 1.0,
+            tooltip: "Avvia gioco");
+        playBtn.Margin = new Thickness(0, 0, 12, 0);
+        playBtn.Click += async (_, args) =>
+        {
+            args.Handled = true;
+            await LaunchGameAsync(game);
+        };
+
+        var infoBtn = CreateCardCircleButton(
+            CreateInfoVectorIcon(),
+            topBgColor: Color.FromArgb(232, 46, 51, 62),
+            bottomBgColor: Color.FromArgb(240, 27, 31, 39),
+            hoverTopBgColor: Color.FromArgb(246, 60, 67, 82),
+            hoverBottomBgColor: Color.FromArgb(248, 37, 42, 53),
+            borderColor: isInspected ? Color.FromRgb(51, 145, 255) : Color.FromArgb(95, 255, 255, 255),
+            borderThickness: isInspected ? 1.5 : 1.0,
+            tooltip: "Dettagli gioco, storia e screenshot");
+        infoBtn.Click += async (_, args) =>
+        {
+            args.Handled = true;
+            await ToggleOrShowGameInfoAsync(game);
+        };
+
+        actionButtons.Children.Add(playBtn);
+        actionButtons.Children.Add(infoBtn);
+        playOverlay.Child = actionButtons;
+        artGrid.Children.Add(playOverlay);
+
+        if (multiDiscCount > 1)
+        {
+            artGrid.Children.Add(new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(6),
+                Background = CardBadgeBgBrush,
+                BorderBrush = CardBadgeBorderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 1.5, 5, 1.5),
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = $"📀 {multiDiscCount}",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = CardBadgeFgBrush
+                }
+            });
+        }
+
+        artBox.Child = artGrid;
+        shelfSlot.Children.Add(artBox);
+        stack.Children.Add(shelfSlot);
+
+        var titleBlock = new TextBlock
+        {
+            Text = game.Title,
+            FontSize = 12,
+            FontWeight = isInspected ? FontWeights.SemiBold : FontWeights.Medium,
+            Foreground = isInspected ? CardTitleActiveBrush : CardTitleDefaultBrush,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(2, 8, 2, 1)
+        };
+        stack.Children.Add(titleBlock);
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = game.SystemShortName,
+            FontSize = 10.5,
+            Foreground = CardSubTitleBrush,
+            HorizontalAlignment = HorizontalAlignment.Center
+        });
+
+        card.Child = stack;
+        holder.Visuals = new GameCardVisuals
+        {
+            ArtBox = artBox,
+            ArtScale = artScale,
+            ArtGrid = artGrid,
+            InnerGlow = innerGlow,
+            PlayOverlay = playOverlay,
+            ButtonsTransform = buttonsTransform,
+            InfoBtn = infoBtn,
+            TitleBlock = titleBlock
+        };
+        _cardArtMap[game.Id] = (card, artBox, artScale, artGrid, innerGlow, playOverlay, infoBtn, titleBlock, slotWidth, slotHeight);
     }
 
     internal static UIElement CreateCoverInnerGlow(bool initialActive = false)
@@ -1533,7 +1690,7 @@ public partial class MainWindow : Window
         new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M 3.2,2.1 C 3.2,1.15 4.25,0.6 5.05,1.1 L 13.75,6.95 C 14.45,7.42 14.45,8.58 13.75,9.05 L 5.05,14.9 C 4.25,15.4 3.2,14.85 3.2,13.9 Z"),
-            Fill = new SolidColorBrush(Color.FromRgb(250, 252, 255)),
+            Fill = CardCircleWhiteBrush,
             Width = 16,
             Height = 16,
             Stretch = Stretch.None,
@@ -1552,7 +1709,7 @@ public partial class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        var iconFill = new SolidColorBrush(Color.FromRgb(250, 252, 255));
+        var iconFill = CardCircleWhiteBrush;
 
         var dot = new System.Windows.Shapes.Ellipse
         {
@@ -1603,13 +1760,7 @@ public partial class MainWindow : Window
         borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
         borderFactory.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
         borderFactory.SetValue(FrameworkElement.UseLayoutRoundingProperty, true);
-        borderFactory.SetValue(UIElement.EffectProperty, new System.Windows.Media.Effects.DropShadowEffect
-        {
-            BlurRadius = 12,
-            ShadowDepth = 2,
-            Opacity = 0.45,
-            Color = Colors.Black
-        });
+        borderFactory.SetValue(UIElement.EffectProperty, CardCircleShadowEffect);
 
         var presenterFactory = new FrameworkElementFactory(typeof(ContentPresenter));
         presenterFactory.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
@@ -1639,9 +1790,9 @@ public partial class MainWindow : Window
         };
     }
 
-    private ContextMenu BuildGameContextMenu(GameEntry game)
+    private void PopulateGameContextMenu(GameEntry game, ContextMenu cm)
     {
-        var cm = new ContextMenu();
+        cm.Items.Clear();
 
         var play = new MenuItem { Header = "▶  Gioca", FontWeight = FontWeights.SemiBold };
         play.Click += async (_, _) => await LaunchGameAsync(game);
@@ -1820,7 +1971,7 @@ public partial class MainWindow : Window
 
         cm.Items.Add(new Separator());
 
-        var remove = new MenuItem { Header = "Rimuovi dalla libreria", Foreground = new SolidColorBrush(Color.FromRgb(255, 110, 110)) };
+        var remove = new MenuItem { Header = "Rimuovi dalla libreria", Foreground = CardRemoveMenuFgBrush };
         remove.Click += (_, _) =>
         {
             if (_inspectedGame?.Id == game.Id)
@@ -1830,8 +1981,6 @@ public partial class MainWindow : Window
             RefreshCurrentView();
         };
         cm.Items.Add(remove);
-
-        return cm;
     }
 
     private void RenderSaveStates(List<SaveStateEntry> states)
@@ -2869,9 +3018,6 @@ public partial class MainWindow : Window
 
     private void UpdateInspectedCardHighlights()
     {
-        var defaultInfoBorder = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
-        var activeInfoBrush = new SolidColorBrush(Color.FromRgb(51, 145, 255));
-
         foreach (var (gameId, entry) in _cardArtMap)
         {
             bool active = _inspectedGame?.Id == gameId;
@@ -2879,7 +3025,7 @@ public partial class MainWindow : Window
             entry.artBox.BorderBrush = active ? CardActiveBorderBrush : CardDefaultBorderBrush;
             entry.artBox.BorderThickness = new Thickness(active ? 2.5 : 1.0);
             entry.artBox.Effect = active ? CardActiveGlowEffect : CardDefaultShadowEffect;
-            entry.infoBtn.BorderBrush = active ? activeInfoBrush : defaultInfoBorder;
+            entry.infoBtn.BorderBrush = active ? CardInfoBorderActiveBrush : CardInfoBorderDefaultBrush;
             entry.infoBtn.BorderThickness = new Thickness(active ? 1.5 : 1.0);
             entry.titleBlock.Foreground = active ? CardTitleActiveBrush : CardTitleDefaultBrush;
             entry.titleBlock.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;

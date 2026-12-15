@@ -1,10 +1,12 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text;
 using System.Threading;
 using System.Windows.Input;
@@ -48,9 +50,24 @@ public sealed class LibretroHost : IDisposable
     private IReadOnlyDictionary<string, string>? _coreOptions;
 
     // Video & reusable native pull buffers (allocated cleanly on CoreThread outside libco fibers)
-    private byte[] _frameBgra = Array.Empty<byte>();
+    // 4-slot lock-free-copy ring shared safely between emu producer, UI reader, and TATE rotator.
+    private readonly byte[][] _outputRing = new byte[4][]
+    {
+        Array.Empty<byte>(),
+        Array.Empty<byte>(),
+        Array.Empty<byte>(),
+        Array.Empty<byte>()
+    };
+    private readonly object _ringLock = new();
+    private int _writingSlot;
+    private int _latestSlot = -1;
+    private int _readingSlot = -1;
+    private int _latestWidth;
+    private int _latestHeight;
+    private long _latestSeq;
+    private long _consumedSeq;
+
     private byte[] _prevFrameBgra = Array.Empty<byte>();
-    private byte[] _rotatedFrameBgra = Array.Empty<byte>();
     private byte[] _staticBackdropBgra = Array.Empty<byte>();
     private byte[] _rotatedBackdropBgra = Array.Empty<byte>();
     private readonly byte[] _audioDrainBuf = new byte[131072];
@@ -173,9 +190,47 @@ public sealed class LibretroHost : IDisposable
     public double AspectRatio { get; private set; } = 4.0 / 3.0;
     public double CurrentFps { get; private set; }
 
-    public event Action<byte[], int, int>? FrameReady;
+    public event Action? VideoFrameAvailable;
     public event Action<byte[]?, int, int>? StaticBackdropUpdated;
     public event Action<string>? CoreMessage;
+
+    private int FindFreeRingSlotLocked(int exclude = -1)
+    {
+        for (int i = 0; i < _outputRing.Length; i++)
+        {
+            if (i != _latestSlot && i != _readingSlot && i != exclude)
+                return i;
+        }
+        return (_writingSlot + 1) & 3;
+    }
+
+    public bool TryAcquireDisplayFrame(out byte[]? buffer, out int width, out int height)
+    {
+        lock (_ringLock)
+        {
+            if (_latestSlot < 0 || _latestSeq == _consumedSeq)
+            {
+                buffer = null;
+                width = 0;
+                height = 0;
+                return false;
+            }
+            _readingSlot = _latestSlot;
+            _consumedSeq = _latestSeq;
+            buffer = _outputRing[_readingSlot];
+            width = _latestWidth;
+            height = _latestHeight;
+            return buffer.Length >= width * height * 4 && width > 0 && height > 0;
+        }
+    }
+
+    public void ReleaseDisplayFrame()
+    {
+        lock (_ringLock)
+        {
+            _readingSlot = -1;
+        }
+    }
 
     public bool HasStaticBackdrop => _hasStaticBackdrop;
 
@@ -1226,21 +1281,24 @@ public sealed class LibretroHost : IDisposable
             }
         }
 
-        // 4. Consume new video frame if any
+        // 4. Consume new video frame directly into the active ring slot (zero intermediate BlockCopy)
+        int curWriteSlot = _writingSlot;
+        byte[] writeBuf = _outputRing[curWriteSlot];
         int status, w, h;
-        fixed (byte* vb = _frameBgra)
+        fixed (byte* vb = writeBuf)
         {
-            status = LibretroShimLoader.ConsumeVideo((IntPtr)vb, _frameBgra.Length, out w, out h);
+            status = LibretroShimLoader.ConsumeVideo((IntPtr)vb, writeBuf.Length, out w, out h);
         }
         if (status == 0) return;
 
         if (status < 0)
         {
             int req = -status;
-            _frameBgra = new byte[req];
-            fixed (byte* vb = _frameBgra)
+            writeBuf = new byte[req];
+            _outputRing[curWriteSlot] = writeBuf;
+            fixed (byte* vb = writeBuf)
             {
-                status = LibretroShimLoader.ConsumeVideo((IntPtr)vb, _frameBgra.Length, out w, out h);
+                status = LibretroShimLoader.ConsumeVideo((IntPtr)vb, writeBuf.Length, out w, out h);
             }
             if (status <= 0) return;
         }
@@ -1271,7 +1329,7 @@ public sealed class LibretroHost : IDisposable
 
                 if (!_backdropDetectionDecided || _hasStaticBackdrop)
                 {
-                    fixed (byte* dst = _frameBgra)
+                    fixed (byte* dst = writeBuf)
                     {
                         uint* d32 = (uint*)dst;
                         int count32 = frameBytes >> 2;
@@ -1328,7 +1386,7 @@ public sealed class LibretroHost : IDisposable
                                     if (persistentLit >= 38)
                                     {
                                         _staticBackdropBgra = new byte[frameBytes];
-                                        Buffer.BlockCopy(_frameBgra, 0, _staticBackdropBgra, 0, frameBytes);
+                                        Buffer.BlockCopy(writeBuf, 0, _staticBackdropBgra, 0, frameBytes);
                                         _hasStaticBackdrop = true;
                                         _backdropLearnFrames = 1;
                                         _backdropLastEmittedFrame = 1;
@@ -1365,46 +1423,31 @@ public sealed class LibretroHost : IDisposable
                                         canLearn = false;
                                 }
 
-                                for (int p = 0; p < count32; p++)
+                                int pIdx = 0;
+                                if (!canLearn && Avx2.IsSupported && count32 >= 8)
                                 {
-                                    uint dpx = d32[p];
-                                    uint bpx = b32[p];
-                                    uint db = dpx & 0xFFu;
-                                    uint dg = (dpx >> 8) & 0xFFu;
-                                    uint dr = (dpx >> 16) & 0xFFu;
-                                    uint bb = bpx & 0xFFu;
-                                    uint bg = (bpx >> 8) & 0xFFu;
-                                    uint br = (bpx >> 16) & 0xFFu;
-
-                                    if (canLearn)
+                                    var rgbMask = Vector256.Create(0x00FFFFFFu);
+                                    var alphaMask = Vector256.Create(0xFF000000u);
+                                    int vecEnd = count32 - 7;
+                                    for (; pIdx < vecEnd; pIdx += 8)
                                     {
-                                        if (db < bb) bb = db;
-                                        if (dg < bg) bg = dg;
-                                        if (dr < br) br = dr;
-                                        b32[p] = 0xFF000000u | bb | (bg << 8) | (br << 16);
+                                        var vdRgb = Avx2.And(Avx.LoadVector256(d32 + pIdx), rgbMask);
+                                        var vbRgb = Avx2.And(Avx.LoadVector256(b32 + pIdx), rgbMask);
+                                        var eq = Avx2.CompareEqual(vdRgb, vbRgb);
+                                        if (Avx2.MoveMask(eq.AsByte()) == -1)
+                                        {
+                                            Avx.Store(d32 + pIdx, alphaMask);
+                                            continue;
+                                        }
+                                        for (int k = 0; k < 8; k++)
+                                        {
+                                            SubtractStaticBackdropPixel(d32, b32, pIdx + k, canLearn: false);
+                                        }
                                     }
-
-                                    int vr = (int)dr - (int)br;
-                                    int vg = (int)dg - (int)bg;
-                                    int vb = (int)db - (int)bb;
-                                    if (vr <= 5 && vg <= 5 && vb <= 5)
-                                    {
-                                        d32[p] = 0xFF000000u;
-                                    }
-                                    else
-                                    {
-                                        if (vr < 0) vr = 0;
-                                        if (vg < 0) vg = 0;
-                                        if (vb < 0) vb = 0;
-                                        // Inverse-screen headroom normalization so vectors over bright colored overlays keep full brightness
-                                        int hr = 255 - (int)br; if (hr < 64) hr = 64;
-                                        int hg = 255 - (int)bg; if (hg < 64) hg = 64;
-                                        int hb = 255 - (int)bb; if (hb < 64) hb = 64;
-                                        vr = (vr * 255) / hr; if (vr > 255) vr = 255;
-                                        vg = (vg * 255) / hg; if (vg > 255) vg = 255;
-                                        vb = (vb * 255) / hb; if (vb > 255) vb = 255;
-                                        d32[p] = 0xFF000000u | (uint)vb | ((uint)vg << 8) | ((uint)vr << 16);
-                                    }
+                                }
+                                for (; pIdx < count32; pIdx++)
+                                {
+                                    SubtractStaticBackdropPixel(d32, b32, pIdx, canLearn);
                                 }
 
                                 if (canLearn)
@@ -1450,69 +1493,162 @@ public sealed class LibretroHost : IDisposable
                 if (_prevFrameBgra.Length != frameBytes)
                 {
                     _prevFrameBgra = new byte[frameBytes];
-                    Buffer.BlockCopy(_frameBgra, 0, _prevFrameBgra, 0, frameBytes);
+                    Buffer.BlockCopy(writeBuf, 0, _prevFrameBgra, 0, frameBytes);
                 }
                 else
                 {
-                    fixed (byte* dst = _frameBgra)
+                    fixed (byte* dst = writeBuf)
                     fixed (byte* prev = _prevFrameBgra)
                     {
                         uint* d32 = (uint*)dst;
                         uint* p32 = (uint*)prev;
                         int count32 = frameBytes >> 2;
                         int decay = _vectorDecay256;
-                        for (int p = 0; p < count32; p++)
+                        int pIdx = 0;
+
+                        if (Avx2.IsSupported && count32 >= 8)
                         {
-                            uint dpx = d32[p] & 0x00FFFFFFu;
-                            uint ppx = p32[p] & 0x00FFFFFFu;
-                            if ((dpx | ppx) == 0)
+                            var rgbMask = Vector256.Create(0x00FFFFFFu);
+                            var alphaMask = Vector256.Create(0xFF000000u);
+                            int vecEnd = count32 - 7;
+                            for (; pIdx < vecEnd; pIdx += 8)
                             {
-                                d32[p] = 0xFF000000u;
-                                continue;
+                                var vd = Avx.LoadVector256(d32 + pIdx);
+                                var vp = Avx.LoadVector256(p32 + pIdx);
+                                var anyLit = Avx2.Or(Avx2.And(vd, rgbMask), Avx2.And(vp, rgbMask));
+                                if (Avx2.TestZ(anyLit, anyLit))
+                                {
+                                    Avx.Store(d32 + pIdx, alphaMask);
+                                    continue;
+                                }
+                                for (int k = 0; k < 8; k++)
+                                    ApplyVectorPersistencePixel(d32, p32, pIdx + k, decay);
                             }
-
-                            // Suppress <= 3/255 dark core residue
-                            uint db = dpx & 0xFFu;
-                            uint dg = (dpx >> 8) & 0xFFu;
-                            uint dr = (dpx >> 16) & 0xFFu;
-                            if (db <= 3 && dg <= 3 && dr <= 3) { db = 0; dg = 0; dr = 0; }
-
-                            uint pb = ((ppx & 0xFFu) * (uint)decay) >> 8;
-                            uint pg = (((ppx >> 8) & 0xFFu) * (uint)decay) >> 8;
-                            uint pr = (((ppx >> 16) & 0xFFu) * (uint)decay) >> 8;
-
-                            uint ob = db > pb ? db : pb;
-                            uint og = dg > pg ? dg : pg;
-                            uint or_ = dr > pr ? dr : pr;
-                            uint outPx = 0xFF000000u | ob | (og << 8) | (or_ << 16);
-                            d32[p] = outPx;
-                            p32[p] = outPx;
                         }
+
+                        for (; pIdx < count32; pIdx++)
+                            ApplyVectorPersistencePixel(d32, p32, pIdx, decay);
                     }
                 }
             }
 
             _rotation = rot;
-            if (rot == 0)
+        }
+
+        if (rot == 0)
+        {
+            lock (_ringLock)
             {
+                _latestSlot = curWriteSlot;
+                _latestWidth = w;
+                _latestHeight = h;
+                _latestSeq++;
                 _outputWidth = w;
                 _outputHeight = h;
-                FrameReady?.Invoke(_frameBgra, w, h);
+                _writingSlot = FindFreeRingSlotLocked();
             }
-            else
+            VideoFrameAvailable?.Invoke();
+        }
+        else
+        {
+            int rotSlot;
+            byte[] rotDst;
+            lock (_ringLock)
             {
-                if (_rotatedFrameBgra.Length != frameBytes)
-                    _rotatedFrameBgra = new byte[frameBytes];
+                rotSlot = FindFreeRingSlotLocked(curWriteSlot);
+                if (_outputRing[rotSlot].Length < frameBytes)
+                    _outputRing[rotSlot] = new byte[frameBytes];
+                rotDst = _outputRing[rotSlot];
+            }
 
-                var (outW, outH) = RotateBgra(_frameBgra, w, h, rot, _rotatedFrameBgra);
+            var (outW, outH) = RotateBgra(writeBuf, w, h, rot, rotDst);
+
+            lock (_ringLock)
+            {
+                _latestSlot = rotSlot;
+                _latestWidth = outW;
+                _latestHeight = outH;
+                _latestSeq++;
                 _outputWidth = outW;
                 _outputHeight = outH;
-                FrameReady?.Invoke(_rotatedFrameBgra, outW, outH);
+                _writingSlot = FindFreeRingSlotLocked();
             }
+            VideoFrameAvailable?.Invoke();
         }
 
         if (backdropToEmit != null)
             StaticBackdropUpdated?.Invoke(backdropToEmit, backdropEmitW, backdropEmitH);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static unsafe void SubtractStaticBackdropPixel(uint* d32, uint* b32, int p, bool canLearn)
+    {
+        uint dpx = d32[p];
+        uint bpx = b32[p];
+        uint db = dpx & 0xFFu;
+        uint dg = (dpx >> 8) & 0xFFu;
+        uint dr = (dpx >> 16) & 0xFFu;
+        uint bb = bpx & 0xFFu;
+        uint bg = (bpx >> 8) & 0xFFu;
+        uint br = (bpx >> 16) & 0xFFu;
+
+        if (canLearn)
+        {
+            if (db < bb) bb = db;
+            if (dg < bg) bg = dg;
+            if (dr < br) br = dr;
+            b32[p] = 0xFF000000u | bb | (bg << 8) | (br << 16);
+        }
+
+        int vr = (int)dr - (int)br;
+        int vg = (int)dg - (int)bg;
+        int vb = (int)db - (int)bb;
+        if (vr <= 5 && vg <= 5 && vb <= 5)
+        {
+            d32[p] = 0xFF000000u;
+            return;
+        }
+
+        if (vr < 0) vr = 0;
+        if (vg < 0) vg = 0;
+        if (vb < 0) vb = 0;
+        // Inverse-screen headroom normalization so vectors over bright colored overlays keep full brightness
+        int hr = 255 - (int)br; if (hr < 64) hr = 64;
+        int hg = 255 - (int)bg; if (hg < 64) hg = 64;
+        int hb = 255 - (int)bb; if (hb < 64) hb = 64;
+        vr = (vr * 255) / hr; if (vr > 255) vr = 255;
+        vg = (vg * 255) / hg; if (vg > 255) vg = 255;
+        vb = (vb * 255) / hb; if (vb > 255) vb = 255;
+        d32[p] = 0xFF000000u | (uint)vb | ((uint)vg << 8) | ((uint)vr << 16);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static unsafe void ApplyVectorPersistencePixel(uint* d32, uint* p32, int p, int decay)
+    {
+        uint dpx = d32[p] & 0x00FFFFFFu;
+        uint ppx = p32[p] & 0x00FFFFFFu;
+        if ((dpx | ppx) == 0)
+        {
+            d32[p] = 0xFF000000u;
+            return;
+        }
+
+        // Suppress <= 3/255 dark core residue
+        uint db = dpx & 0xFFu;
+        uint dg = (dpx >> 8) & 0xFFu;
+        uint dr = (dpx >> 16) & 0xFFu;
+        if (db <= 3 && dg <= 3 && dr <= 3) { db = 0; dg = 0; dr = 0; }
+
+        uint pb = ((ppx & 0xFFu) * (uint)decay) >> 8;
+        uint pg = (((ppx >> 8) & 0xFFu) * (uint)decay) >> 8;
+        uint pr = (((ppx >> 16) & 0xFFu) * (uint)decay) >> 8;
+
+        uint ob = db > pb ? db : pb;
+        uint og = dg > pg ? dg : pg;
+        uint or_ = dr > pr ? dr : pr;
+        uint outPx = 0xFF000000u | ob | (og << 8) | (or_ << 16);
+        d32[p] = outPx;
+        p32[p] = outPx;
     }
 
     public void Reset()
@@ -1619,20 +1755,27 @@ public sealed class LibretroHost : IDisposable
 
     public (byte[] bgra, int width, int height)? CaptureCurrentFrame()
     {
+        byte[] copy;
+        int w, h, bytes;
+        lock (_ringLock)
+        {
+            if (_latestSlot < 0)
+                return null;
+            byte[] src = _outputRing[_latestSlot];
+            w = _latestWidth;
+            h = _latestHeight;
+            bytes = w * h * 4;
+            if (w <= 0 || h <= 0 || src.Length < bytes)
+                return null;
+            copy = new byte[bytes];
+            Buffer.BlockCopy(src, 0, copy, 0, bytes);
+        }
+
         lock (_frameLock)
         {
-            int rot = _rotation & 3;
-            byte[] src = rot != 0 && _rotatedFrameBgra.Length > 0 ? _rotatedFrameBgra : _frameBgra;
-            int w = rot != 0 && _outputWidth > 0 ? _outputWidth : _frameWidth;
-            int h = rot != 0 && _outputHeight > 0 ? _outputHeight : _frameHeight;
-
-            if (src.Length == 0 || w <= 0 || h <= 0 || src.Length < w * h * 4)
-                return null;
-            int bytes = w * h * 4;
-            byte[] copy = new byte[bytes];
-            Buffer.BlockCopy(src, 0, copy, 0, bytes);
             if (_hasStaticBackdrop)
             {
+                int rot = _rotation & 3;
                 byte[] bgSrc = rot != 0 && _rotatedBackdropBgra.Length >= bytes ? _rotatedBackdropBgra : _staticBackdropBgra;
                 if (bgSrc.Length >= bytes)
                 {
@@ -1645,8 +1788,8 @@ public sealed class LibretroHost : IDisposable
                     }
                 }
             }
-            return (copy, w, h);
         }
+        return (copy, w, h);
     }
 
     private void LoadSram()
@@ -1692,7 +1835,7 @@ public sealed class LibretroHost : IDisposable
     /// Rotates an interleaved BGRA32 buffer according to libretro RETRO_ENVIRONMENT_SET_ROTATION
     /// (0 = 0 deg, 1 = 90 deg CCW, 2 = 180 deg, 3 = 270 deg CCW).
     /// </summary>
-    public static (int outWidth, int outHeight) RotateBgra(byte[] src, int w, int h, int rotation, byte[] dst)
+    public static unsafe (int outWidth, int outHeight) RotateBgra(byte[] src, int w, int h, int rotation, byte[] dst)
     {
         int rot = rotation & 3;
         if (rot == 0)
@@ -1704,34 +1847,55 @@ public sealed class LibretroHost : IDisposable
         int outW = (rot == 1 || rot == 3) ? h : w;
         int outH = (rot == 1 || rot == 3) ? w : h;
 
-        for (int y = 0; y < h; y++)
+        fixed (byte* sp = src)
+        fixed (byte* dp = dst)
         {
-            int srcRowOffset = y * w * 4;
-            for (int x = 0; x < w; x++)
-            {
-                int srcIdx = srcRowOffset + x * 4;
-                int dstX, dstY;
-                if (rot == 1)
-                {
-                    dstX = y;
-                    dstY = w - 1 - x;
-                }
-                else if (rot == 2)
-                {
-                    dstX = w - 1 - x;
-                    dstY = h - 1 - y;
-                }
-                else
-                {
-                    dstX = h - 1 - y;
-                    dstY = x;
-                }
+            uint* s32 = (uint*)sp;
+            uint* d32 = (uint*)dp;
 
-                int dstIdx = (dstY * outW + dstX) * 4;
-                dst[dstIdx] = src[srcIdx];
-                dst[dstIdx + 1] = src[srcIdx + 1];
-                dst[dstIdx + 2] = src[srcIdx + 2];
-                dst[dstIdx + 3] = src[srcIdx + 3];
+            if (rot == 2)
+            {
+                int total = w * h;
+                for (int i = 0; i < total; i++)
+                    d32[total - 1 - i] = s32[i];
+                return (outW, outH);
+            }
+
+            const int Tile = 16;
+            if (rot == 1)
+            {
+                for (int ty = 0; ty < h; ty += Tile)
+                {
+                    int yEnd = Math.Min(h, ty + Tile);
+                    for (int tx = 0; tx < w; tx += Tile)
+                    {
+                        int xEnd = Math.Min(w, tx + Tile);
+                        for (int y = ty; y < yEnd; y++)
+                        {
+                            uint* sRow = s32 + y * w;
+                            for (int x = tx; x < xEnd; x++)
+                                d32[(w - 1 - x) * outW + y] = sRow[x];
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (int ty = 0; ty < h; ty += Tile)
+                {
+                    int yEnd = Math.Min(h, ty + Tile);
+                    for (int tx = 0; tx < w; tx += Tile)
+                    {
+                        int xEnd = Math.Min(w, tx + Tile);
+                        for (int y = ty; y < yEnd; y++)
+                        {
+                            uint* sRow = s32 + y * w;
+                            int dstX = h - 1 - y;
+                            for (int x = tx; x < xEnd; x++)
+                                d32[x * outW + dstX] = sRow[x];
+                        }
+                    }
+                }
             }
         }
 
@@ -1838,9 +2002,22 @@ public sealed class LibretroHost : IDisposable
         lock (_frameLock)
         {
             _prevFrameBgra = Array.Empty<byte>();
-            _rotatedFrameBgra = Array.Empty<byte>();
+            _staticBackdropBgra = Array.Empty<byte>();
+            _rotatedBackdropBgra = Array.Empty<byte>();
             _outputWidth = 0;
             _outputHeight = 0;
+        }
+        lock (_ringLock)
+        {
+            for (int i = 0; i < _outputRing.Length; i++)
+                _outputRing[i] = Array.Empty<byte>();
+            _writingSlot = 0;
+            _latestSlot = -1;
+            _readingSlot = -1;
+            _latestWidth = 0;
+            _latestHeight = 0;
+            _latestSeq = 0;
+            _consumedSeq = 0;
         }
         _rotation = 0;
     }
