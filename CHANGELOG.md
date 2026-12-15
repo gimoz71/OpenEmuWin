@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.6.1] - 2026-12-15
+
+### Aggiunto
+- **Nuovo shader GPU `CRT Antenna RF` (`CrtRfAntenna.fx` / `.ps`)**:
+  - Simula il segnale televisivo su cavo antenna coassiale (separazione YIQ con *chroma bleed* e *dot crawl*, eco/ghosting multipath, neve RF dinamica, jitter di sincronismo orizzontale, banda hum-bar e scanline CRT TV).
+  - Impostato come filtro predefinito per **Atari 2600**, **Atari 5200**, **Atari 7800**, **Intellivision**, **ColecoVision** e **Odyssey² / Videopac+**, e selezionabile per qualsiasi altra piattaforma dall'HUD o da Preferenze.
+  - 3 slider live nel popup Filtri (**Sintonia Fine**, **Neve / Rumore RF**, **Sbavatura & Ghost**) + Reset con persistenza in `settings.json`.
+- **Screenshot con Effetti CRT / Overlay (`Shift + F12`)**: cattura opzionale del viewport renderizzato (shader CRT/RF/Vector + Overlay, esclusi HUD e LED), impostabile come predefinita per `F12` in Preferenze.
+- **Audio Altoparlante TV CRT**: filtro passa-banda vintage (140 Hz – 4.6 kHz) con toggle rapido **`TV`** nell'HUD visibile e attivo esclusivamente sui sistemi collegati a TV CRT (esclusi portatili, Arcade, Vectrex, Virtual Boy, MS-DOS e ScummVM).
+- **Effetto Accensione Tubo Catodico (CRT Warmup)**: breve animazione di espansione verticale e flash iniziale (260 ms) all'avvio su filtri CRT/RF/Vector (disattivabile in Preferenze).
+- **Ordinamento in Vista Griglia & Filtro "Solo popolati"**: selettore di ordinamento (`A → Z`, `Z → A`, `Sistema`, `Recenti`) nella toolbar e pulsante filtro nella sidebar per mostrare solo i sistemi con giochi in libreria.
+- **Menu Rapido Controller (`Select + Start`) esteso**: aggiunte le voci interattive **Slot stato (`Slot 1..5`)** e **Filtro video** regolabili con `Sinistra/Destra` o `A`.
+
+### Ottimizzato e Corretto
+- **Prestazioni Libreria & Startup (Fase A & B)**:
+  - Decodifica copertine con `DecodePixelWidth` mirato (solo su immagini più grandi, evitando upscaling) + cache LRU in memoria da 240 voci con auto-invalidazione via timestamp.
+  - Virtualizzazione viewport-aware della griglia giochi e costruzione lazy del `ContextMenu` (`ContextMenuOpening`) per azzerare i blocchi e mantenere la RAM `O(viewport)` su librerie numerose.
+  - Ridimensionamento/ottimizzazione dei PNG controller (`Assets\ConsoleControllers`: `10,52 MB → 4,93 MB`, eseguibile finale più leggero di ~`5,5 MB`) e `LibraryJsonContext` (System.Text.Json Source Generation + stream I/O).
+  - Pipeline video con ring a 4 slot zero-copy (`LibretroHost` → `GameCanvasView`), accelerazione SIMD `Avx2` su persistenza fosfori/backdrop statico, `RotateBgra` 32-bit tiled `16×16` e branching dinamico su `VectorCrt.fx`.
+- **Fix scanline Arcade TATE (`CrtArcade.fx` / `CrtLottes.fx`)**: le scanline vengono dimezzate solo per il vero interlacciato orizzontale (`src.y >= 440.0 && src.x >= src.y`), mantenendo il mapping 1:1 sui giochi verticali progressivi come *1945k III*.
+
 ## [1.6.0] - 2026-12-15
 
 ### Aggiunto

@@ -9,12 +9,13 @@ Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x
 - **Console, Arcade e Home Computer integrati** (incluse **8 piattaforme Home Computer & Retro PC** aggiunte nella v1.6) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**).
 - **Splash Screen trasparente all'avvio** e **Navigazione completa da Controller** (XInput / USB DirectInput) in libreria e con menu rapido in-game (`Select + Start` / `L3 + R3`).
 - **Libreria visiva fedele a OpenEmu**:
-  - Sidebar con tab paritari **`Console | Computer`** in alto e blocco **`LIBRERIA` + `COLLEZIONI`** sempre accessibile in basso.
+  - Sidebar con tab paritari **`Console | Computer`**, filtro **"Solo popolati"** in alto e blocco **`LIBRERIA` + `COLLEZIONI`** sempre accessibile in basso.
+  - Ordinamento rapido (`A → Z`, `Z → A`, `Sistema`, `Recenti`) in Vista Griglia e Elenco, virtualizzazione viewport-aware, `DecodePixelWidth` + cache LRU copertine.
   - Vista griglia con zoom dinamico, highlight animato della selezione e proporzioni reali delle copertine (con placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM) + vista elenco.
   - Riconoscimento giochi via OpenVGDB / database No-Intro, download automatico delle copertine da `libretro-thumbnails`, GameTDB, SteamGridDB e **selettore copertina online** multi-sorgente.
   - Importazione drag & drop, selettore file **+ Aggiungi ROM**, raggruppamento automatico set multi-disco in sottocartelle `.m3u`, scansione cartelle con barra live e supporto `.zip`/`.7z` + rilevamento ISO PS1 vs PSP.
 - **Shader GPU dedicati (`ps_3_0`) e Overlay**:
-  - **TV CRT** (`CRT Trinitron`), **Arcade** (`CRT Arcade PVM` con rotazione TATE automatica), **Portatili LCD** (`LCD Portatile` anti-Moiré) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido` con persistenza fosfori e overlay a 2 livelli per Vectrex / Arcade vettoriali).
+  - **TV CRT** (`CRT Trinitron`), **Antenna RF** (`CRT Antenna RF` con slider Sintonia/Neve/Ghosting, predefinito per Atari 2600/5200/7800, Intellivision, ColecoVision, Odyssey²), **Arcade** (`CRT Arcade PVM` con rotazione TATE automatica), **Portatili LCD** (`LCD Portatile` anti-Moiré) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido` con persistenza fosfori e overlay a 2 livelli per Vectrex / Arcade vettoriali).
 - **Supporto completo Home Computer & Retro PC (v1.6)**:
   - **Tastiera PC Passthrough** (`Scroll Lock` o pulsante HUD) e **Mouse Desktop** con rilascio rapido `Ctrl + Alt`.
   - **Avvio senza disco** (BASIC, AmigaDOS/Workbench, MS-DOS, launcher ScummVM).
@@ -22,7 +23,7 @@ Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x
   - **LED Hardware di Sistema in tempo reale** (`PWR`, `DF0–DF3`, `HD`, `D8`, `TAPE`, `CD`) tramite `RETRO_ENVIRONMENT_GET_LED_INTERFACE`.
   - **Configurazione Hardware (`⚙ Hardware`)** gerarchica per sistema e per singolo programma con filtri di compatibilità automatici (Amiga, MS-DOS, Atari ST/STE, C64, MSX, ZX Spectrum, Amstrad CPC).
 - **Controlli interattivi per console**: diagrammi ufficiali dei controller in **Preferenze → Controlli**, con rimappatura **Tastiera**, **XInput** e **Gamepad/Joystick USB** (inclusi Analog Stick e C-Buttons).
-- **HUD di gioco**: Pausa, Reset, Salva/Carica stato con miniature, Screenshot PNG, Avanzamento rapido `2.5x`, Cambio filtro rapido, Tastiera/Mouse, Gestione Dischi, LED e Controllo volume.
+- **HUD di gioco**: Pausa, Reset, Salva/Carica stato con miniature, Screenshot PNG (raw o con effetti CRT/Overlay via `Shift + F12`), Avanzamento rapido `2.5x`, Cambio filtro rapido, Audio TV CRT selettivo, Tastiera/Mouse, Gestione Dischi, LED e Controllo volume.
 
 ---
 
@@ -113,7 +114,7 @@ dotnet build OpenEmuWin.sln -c Release
 | `F5` | Salvataggio rapido (Quick Save) |
 | `F7` | Caricamento ultimo stato (Quick Load) |
 | `F11` | Schermo intero (attiva / disattiva) |
-| `F12` | Scatta screenshot |
+| `F12` / `Shift+F12` | Scatta screenshot (`Shift+F12` include shader CRT / Overlay) |
 | `Ctrl+P` / `Pausa` | Metti in pausa / riprendi (`Spazio` riprende quando in pausa) |
 | `Tab` *(tenuto premuto)* | Avanzamento rapido `2.5x` |
 | `Scroll Lock` | Attiva / disattiva **Tastiera PC Passthrough** *(Home Computer)* |
