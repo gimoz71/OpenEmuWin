@@ -6,19 +6,22 @@ Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x
 
 ## Funzionalità principali
 
-- **16 console e sistemi integrati** con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**).
+- **Console, Arcade e Home Computer integrati** (incluse **8 piattaforme Home Computer & Retro PC** aggiunte nella v1.6) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**).
+- **Splash Screen trasparente all'avvio** e **Navigazione completa da Controller** (XInput / USB DirectInput) in libreria e con menu rapido in-game (`Select + Start` / `L3 + R3`).
 - **Libreria visiva fedele a OpenEmu**:
-  - Vista griglia con zoom dinamico e proporzioni reali delle copertine (es. box verticali NES/PS1/PSP, orizzontali SNES/N64) + vista elenco.
-  - Riconoscimento giochi via OpenVGDB / database No-Intro e download automatico delle copertine da `libretro-thumbnails`.
-  - Importazione drag & drop, selettore file **+ Aggiungi ROM**, scansione cartelle all'avvio o manuale (**↻ Scansiona**) con **barra di progressione live** e pulsante di annullamento (`✕`).
-  - Supporto archivi `.zip` e `.7z` (estrazione automatica ROM, tracce `.cue`/`.bin`/`.ccd`/`.img`, oppure caricamento diretto romset per Arcade/MAME) e rilevamento automatico **ISO PS1 vs PSP** tramite header ISO-9660.
-- **Shader GPU dedicati (`ps_3_0`) configurabili per singola console**:
-  - **TV CRT** (`CRT Trinitron`) predefinito per console domestiche CRT.
-  - **Arcade** (`CRT Arcade PVM` con slot mask + curvatura) predefinito per Arcade, con rotazione verticale automatica (TATE).
-  - **Portatili LCD** (`LCD Portatile` con matrice RGB subpixel anti-Moiré) predefinito per GB/GBC, GBA, Game Gear, NDS e Sony PSP.
-  - **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido`) con persistenza dei fosfori per Vectrex.
-- **Controlli interattivi per console**: diagrammi ufficiali dei controller OpenEmu in **Preferenze → Controlli**, con rimappatura **Tastiera**, **XInput** (Xbox/PlayStation) e **Gamepad/Joystick USB**.
-- **HUD di gioco**: Pausa, Reset, Salva/Carica stato con miniature, Screenshot PNG, Avanzamento rapido `2.5x`, Cambio filtro rapido e Controllo volume.
+  - Vista griglia con zoom dinamico, highlight animato della selezione e proporzioni reali delle copertine (con placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM) + vista elenco.
+  - Riconoscimento giochi via OpenVGDB / database No-Intro, download automatico delle copertine da `libretro-thumbnails`, GameTDB, SteamGridDB e **selettore copertina online** multi-sorgente.
+  - Importazione drag & drop, selettore file **+ Aggiungi ROM**, raggruppamento automatico set multi-disco in sottocartelle `.m3u`, scansione cartelle con barra live e supporto `.zip`/`.7z` + rilevamento ISO PS1 vs PSP.
+- **Shader GPU dedicati (`ps_3_0`) e Overlay**:
+  - **TV CRT** (`CRT Trinitron`), **Arcade** (`CRT Arcade PVM` con rotazione TATE automatica), **Portatili LCD** (`LCD Portatile` anti-Moiré) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido` con persistenza fosfori e overlay a 2 livelli per Vectrex / Arcade vettoriali).
+- **Supporto completo Home Computer & Retro PC (v1.6)**:
+  - **Tastiera PC Passthrough** (`Scroll Lock` o pulsante HUD) e **Mouse Desktop** con rilascio rapido `Ctrl + Alt`.
+  - **Avvio senza disco** (BASIC, AmigaDOS/Workbench, MS-DOS, launcher ScummVM).
+  - **Gestione Dischi ibrida Amiga (`DF0:–DF3:` + `HD0:`)** con cambio rapido a caldo (`⚡`) su `DF0:` e configurazione `.uae` automatica.
+  - **LED Hardware di Sistema in tempo reale** (`PWR`, `DF0–DF3`, `HD`, `D8`, `TAPE`, `CD`) tramite `RETRO_ENVIRONMENT_GET_LED_INTERFACE`.
+  - **Configurazione Hardware (`⚙ Hardware`)** gerarchica per sistema e per singolo programma con filtri di compatibilità automatici (Amiga, MS-DOS, Atari ST/STE, C64, MSX, ZX Spectrum, Amstrad CPC).
+- **Controlli interattivi per console**: diagrammi ufficiali dei controller in **Preferenze → Controlli**, con rimappatura **Tastiera**, **XInput** e **Gamepad/Joystick USB** (inclusi Analog Stick e C-Buttons).
+- **HUD di gioco**: Pausa, Reset, Salva/Carica stato con miniature, Screenshot PNG, Avanzamento rapido `2.5x`, Cambio filtro rapido, Tastiera/Mouse, Gestione Dischi, LED e Controllo volume.
 
 ---
 
@@ -43,21 +46,34 @@ Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x
 | **Nintendo 64** | Mupen64Plus-Next | `.z64`, `.n64`, `.v64` | CRT Trinitron | Plugin software `angrylion` + `cxd4` |
 | **Sony PSP** | PPSSPP | `.iso`, `.cso` | LCD Portatile | Rendering hardware OpenGL (`960×544`); asset `PPSSPP.zip` scaricati automaticamente |
 
+### Home Computer & Retro PC (v1.6)
+
+| Sistema | Core Libretro predefinito | Estensioni | Filtro predefinito | Note / BIOS |
+| :--- | :--- | :--- | :--- | :--- |
+| **Commodore Amiga** | PUAE | `.adf`, `.ipf`, `.dms`, `.hdf`, `.lha`, `.m3u`, `.uae` | CRT Scanlines | Kickstart ROM (`kick34005.A500`, `kick40068.A1200`, ecc.) in `BIOS\`; supporto `DF0:–DF3:` + `HD0:` |
+| **Commodore 64** | VICE x64 | `.d64`, `.g64`, `.d81`, `.t64`, `.tap`, `.prg`, `.crt`, `.m3u` | CRT Scanlines | — |
+| **MS-DOS / Retro PC** | DOSBox Pure | `.zip`, `.dosz`, `.exe`, `.com`, `.bat`, `.iso`, `.cue`, `.img`, `.ima` | CRT Scanlines | Configurazione CPU/RAM e supporto mouse desktop |
+| **ScummVM** | ScummVM | `.scummvm` | Smooth Bilinear | Motore avventure grafiche punta-e-clicca LucasArts/Sierra/Revolution |
+| **MSX / MSX2** | blueMSX | `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u` | CRT Scanlines | Risorse `blueMSX.zip` (`Machines/` + `Databases/`) scaricate automaticamente in `BIOS\` |
+| **Sinclair ZX Spectrum** | FUSE | `.tzx`, `.tap`, `.z80`, `.sna`, `.trd`, `.dsk`, `.m3u` | CRT Scanlines | Selezione modello 48K / 128K / +2A / +3 |
+| **Atari ST / STE** | Hatari | `.st`, `.msa`, `.stx`, `.ipf`, `.m3u` | CRT Scanlines | BIOS `tos.img` (TOS 1.04 / 1.62 / 2.06 o EmuTOS) in `BIOS\` |
+| **Amstrad CPC** | Caprice32 | `.dsk`, `.cdt`, `.sna`, `.m3u` | CRT Scanlines | Selezione modello 464 / 664 / 6128 / 6128+ |
+
 ---
 
 ## Architettura del progetto
 
 ```text
 OpenEmuWin/
-├── Assets/                  # AppIcon.ico ufficiale OpenEmu, icone console e artwork controller
-├── Controls/                # GameCanvasView (HUD + viewport WPF triple-buffered) e ControllerDiagramControl
+├── Assets/                  # AppIcon.ico, Splash.png, icone sistemi, placeholder media e artwork controller
+├── Controls/                # GameCanvasView (HUD, LED sistema, popup dischi, viewport WPF) e ControllerDiagramControl
 ├── Core/                    # LibretroHost, LibretroShimLoader, CoreManager, XInput/USB joystick readers
-├── Models/                  # ConsoleSystem (16 sistemi), GameEntry, SaveStateEntry, AppSettings
-├── Native/                  # Shim C puro (LibretroShim.c / LibretroShim.dll) + FBO OpenGL offscreen via WGL
-├── Services/                # LibraryService, BoxArtService, OpenVgdbService, NoIntroDatService
+├── Models/                  # ConsoleSystem, GameEntry, SaveStateEntry, AppSettings
+├── Native/                  # Shim C puro (LibretroShim.c / LibretroShim.dll) + FBO OpenGL offscreen + LED interface
+├── Services/                # LibraryService, BoxArtService, ConsoleInfoService, GameInfoService, OpenVgdbService, NoIntroDatService
 ├── Shaders/                 # Sorgenti HLSL (.fx) e shader compilati ps_3_0 (.ps)
 ├── Themes/                  # Tema scuro OpenEmu (OpenEmuTheme.xaml)
-├── Views/                   # MainWindow e PreferencesWindow
+├── Views/                   # MainWindow, PreferencesWindow, HardwareConfigWindow, GameInfoWindow, CoverPickerWindow, ConsoleInfoWindow
 └── scripts/                 # build.ps1 per compilazione, shader, DLL nativa e pubblicazione
 ```
 
@@ -99,6 +115,8 @@ dotnet build OpenEmuWin.sln -c Release
 | `F12` | Scatta screenshot |
 | `Ctrl+P` / `Pausa` | Metti in pausa / riprendi (`Spazio` riprende quando in pausa) |
 | `Tab` *(tenuto premuto)* | Avanzamento rapido `2.5x` |
+| `Scroll Lock` | Attiva / disattiva **Tastiera PC Passthrough** *(Home Computer)* |
+| `Ctrl + Alt` | Rilascia il mouse desktop catturato dall'emulatore *(Home Computer)* |
 | `Esc` | Chiudi popup / esci da schermo intero / chiudi gioco |
 
 ---
