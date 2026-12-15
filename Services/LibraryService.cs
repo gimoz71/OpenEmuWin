@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +46,13 @@ public class LibraryData
     public List<CollectionEntry> Collections { get; set; } = new();
 }
 
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(LibraryData))]
+[JsonSerializable(typeof(AppSettings))]
+internal partial class LibraryJsonContext : JsonSerializerContext
+{
+}
+
 public class LibraryService
 {
     public string BaseDataDir { get; private set; } = "";
@@ -58,7 +66,6 @@ public class LibraryService
 
     private string _libraryFile = "";
     private string _settingsFile = "";
-    private readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
     public ObservableCollection<GameEntry> Games { get; } = new();
     public ObservableCollection<SaveStateEntry> SaveStates { get; } = new();
@@ -659,7 +666,8 @@ public class LibraryService
         {
             try
             {
-                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile));
+                using var fs = File.OpenRead(_settingsFile);
+                var loaded = JsonSerializer.Deserialize(fs, LibraryJsonContext.Default.AppSettings);
                 if (loaded != null)
                 {
                     loaded.RomFolders = loaded.RomFolders
@@ -679,7 +687,8 @@ public class LibraryService
         {
             try
             {
-                var data = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile));
+                using var fs = File.OpenRead(_libraryFile);
+                var data = JsonSerializer.Deserialize(fs, LibraryJsonContext.Default.LibraryData);
                 if (data != null)
                 {
                     Games.Clear();
@@ -870,7 +879,8 @@ public class LibraryService
                 {
                     try
                     {
-                        var diskSettings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile));
+                        using var fs = File.OpenRead(_settingsFile);
+                        var diskSettings = JsonSerializer.Deserialize(fs, LibraryJsonContext.Default.AppSettings);
                         if (diskSettings != null)
                         {
                             Settings.SystemVideoFilters = diskSettings.SystemVideoFilters ?? new();
@@ -918,7 +928,8 @@ public class LibraryService
                 {
                     try
                     {
-                        var diskData = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile));
+                        using var fs = File.OpenRead(_libraryFile);
+                        var diskData = JsonSerializer.Deserialize(fs, LibraryJsonContext.Default.LibraryData);
                         if (diskData == null) return;
 
                         var gameById = Games.ToDictionary(g => g.Id, StringComparer.Ordinal);
@@ -991,7 +1002,8 @@ public class LibraryService
         {
             try
             {
-                var disk = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile));
+                using var fs = File.OpenRead(_libraryFile);
+                var disk = JsonSerializer.Deserialize(fs, LibraryJsonContext.Default.LibraryData);
                 if (disk != null)
                 {
                     foreach (var dg in disk.Games) diskGamesById[dg.Id] = dg;
@@ -1071,8 +1083,8 @@ public class LibraryService
         {
             Settings.RomFolders = origRomFolders.Select(ToStoredPath).ToList();
             Settings.RemovedRomPaths = origRemoved.Select(ToStoredPath).ToList();
-            WriteTextAtomic(_libraryFile, JsonSerializer.Serialize(data, _jsonOptions));
-            WriteTextAtomic(_settingsFile, JsonSerializer.Serialize(Settings, _jsonOptions));
+            WriteTextAtomic(_libraryFile, JsonSerializer.Serialize(data, LibraryJsonContext.Default.LibraryData));
+            WriteTextAtomic(_settingsFile, JsonSerializer.Serialize(Settings, LibraryJsonContext.Default.AppSettings));
         }
         finally
         {
@@ -1086,7 +1098,7 @@ public class LibraryService
         LibraryData? diskData = null;
         if (File.Exists(_libraryFile))
         {
-            try { diskData = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(_libraryFile)); }
+            try { using var fs = File.OpenRead(_libraryFile); diskData = JsonSerializer.Deserialize(fs, LibraryJsonContext.Default.LibraryData); }
             catch { }
         }
         diskData ??= new LibraryData();
@@ -1128,7 +1140,7 @@ public class LibraryService
         AppSettings? diskSettings = null;
         if (File.Exists(_settingsFile))
         {
-            try { diskSettings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile)); }
+            try { using var fs = File.OpenRead(_settingsFile); diskSettings = JsonSerializer.Deserialize(fs, LibraryJsonContext.Default.AppSettings); }
             catch { }
         }
         diskSettings ??= new AppSettings();
@@ -1187,8 +1199,8 @@ public class LibraryService
         diskSettings.IntegerScaling = Settings.IntegerScaling;
         diskSettings.AutoSaveOnExit = Settings.AutoSaveOnExit;
 
-        WriteTextAtomic(_libraryFile, JsonSerializer.Serialize(diskData, _jsonOptions));
-        WriteTextAtomic(_settingsFile, JsonSerializer.Serialize(diskSettings, _jsonOptions));
+        WriteTextAtomic(_libraryFile, JsonSerializer.Serialize(diskData, LibraryJsonContext.Default.LibraryData));
+        WriteTextAtomic(_settingsFile, JsonSerializer.Serialize(diskSettings, LibraryJsonContext.Default.AppSettings));
     }
 
     public void ScheduleSave()

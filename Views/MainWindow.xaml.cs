@@ -302,7 +302,7 @@ public partial class MainWindow : Window
         slot.titleBlock.Text = game.Title;
         if (!game.HasCoverArt) return;
 
-        var bmp = LoadBitmapSafe(game.CoverArtPath!);
+        var bmp = LoadBitmapSafe(game.CoverArtPath!, 400);
         if (bmp == null) return;
 
         double aspect = bmp.PixelHeight > 0 ? (double)bmp.PixelWidth / bmp.PixelHeight : 0.72;
@@ -1179,7 +1179,7 @@ public partial class MainWindow : Window
                 Height = slotHeight
             };
 
-            var bmp = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!) : null;
+            var bmp = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!, 400) : null;
             string? mediaKey = bmp == null ? GetMediaPlaceholderKey(game) : null;
             BitmapImage? mediaBmp = mediaKey != null ? LoadMediaPlaceholderBitmap(mediaKey) : null;
             BitmapSource? visualBmp = (BitmapSource?)bmp ?? mediaBmp;
@@ -1863,7 +1863,7 @@ public partial class MainWindow : Window
             {
                 thumbBorder.Child = new Image
                 {
-                    Source = LoadBitmapSafe(state.ThumbnailPath),
+                    Source = LoadBitmapSafe(state.ThumbnailPath, 340),
                     Stretch = Stretch.UniformToFill
                 };
             }
@@ -1945,7 +1945,7 @@ public partial class MainWindow : Window
             };
             imgBorder.Child = new Image
             {
-                Source = LoadBitmapSafe(shot.ImagePath),
+                Source = LoadBitmapSafe(shot.ImagePath, 340),
                 Stretch = Stretch.UniformToFill
             };
             stack.Children.Add(imgBorder);
@@ -2747,7 +2747,7 @@ public partial class MainWindow : Window
                 };
                 holder.Child = new Image
                 {
-                    Source = LoadBitmapSafe(shot.LocalPath),
+                    Source = LoadBitmapSafe(shot.LocalPath, 260),
                     Stretch = Stretch.Uniform
                 };
                 sp.Children.Add(holder);
@@ -3035,16 +3035,75 @@ public partial class MainWindow : Window
         }
     }
 
-    private static BitmapImage? LoadBitmapSafe(string path)
+    private const int BitmapLruCapacity = 240;
+    private static readonly Dictionary<string, LinkedListNode<(string Key, BitmapImage Bmp)>> _bitmapLruMap = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly LinkedList<(string Key, BitmapImage Bmp)> _bitmapLruList = new();
+    private static readonly object _bitmapLruLock = new();
+
+    private static BitmapImage? LoadBitmapSafe(string path, int maxDecodeWidth = 0)
     {
         try
         {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return null;
+
+            long writeTicks = File.GetLastWriteTimeUtc(path).Ticks;
+            string cacheKey = $"{path}|{maxDecodeWidth}|{writeTicks}";
+
+            if (maxDecodeWidth > 0)
+            {
+                lock (_bitmapLruLock)
+                {
+                    if (_bitmapLruMap.TryGetValue(cacheKey, out var node))
+                    {
+                        _bitmapLruList.Remove(node);
+                        _bitmapLruList.AddFirst(node);
+                        return node.Value.Bmp;
+                    }
+                }
+            }
+
+            int decodeWidth = 0;
+            if (maxDecodeWidth > 0)
+            {
+                try
+                {
+                    using var probeStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    var decoder = BitmapDecoder.Create(probeStream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                    if (decoder.Frames.Count > 0 && decoder.Frames[0].PixelWidth > maxDecodeWidth)
+                        decodeWidth = maxDecodeWidth;
+                }
+                catch { }
+            }
+
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
+            if (decodeWidth > 0)
+                bmp.DecodePixelWidth = decodeWidth;
             bmp.UriSource = new Uri(path, UriKind.Absolute);
             bmp.EndInit();
             bmp.Freeze();
+
+            if (maxDecodeWidth > 0)
+            {
+                lock (_bitmapLruLock)
+                {
+                    if (!_bitmapLruMap.ContainsKey(cacheKey))
+                    {
+                        var node = new LinkedListNode<(string, BitmapImage)>((cacheKey, bmp));
+                        _bitmapLruList.AddFirst(node);
+                        _bitmapLruMap[cacheKey] = node;
+                        while (_bitmapLruList.Count > BitmapLruCapacity)
+                        {
+                            var last = _bitmapLruList.Last!;
+                            _bitmapLruMap.Remove(last.Value.Key);
+                            _bitmapLruList.RemoveLast();
+                        }
+                    }
+                }
+            }
+
             return bmp;
         }
         catch
