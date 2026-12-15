@@ -55,6 +55,27 @@ internal static class LibretroShimLoader
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void ShimHwDestroyDelegate();
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate uint ShimDiskGetUintDelegate();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ShimDiskSetIntDelegate(int val);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ShimDiskSetUintDelegate(uint index);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ShimDiskReplaceDelegate(uint index, IntPtr pathUtf8);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ShimDiskGetLabelDelegate(uint index, IntPtr dstUtf8, int maxBytes);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate uint ShimGetLedSeenMaskDelegate();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ShimGetLedStateDelegate(int led);
+
     internal static ShimResetDelegate Reset { get; private set; } = null!;
     internal static ShimSetOptionDelegate SetOption { get; private set; } = null!;
     internal static ShimSetInputDelegate SetInput { get; private set; } = null!;
@@ -75,6 +96,18 @@ internal static class LibretroShimLoader
     internal static ShimConsumeMessageDelegate ConsumeMessage { get; private set; } = null!;
     internal static ShimHwInitDelegate HwInit { get; private set; } = null!;
     internal static ShimHwDestroyDelegate HwDestroy { get; private set; } = null!;
+    internal static ShimGetIntDelegate SupportsNoGame { get; private set; } = null!;
+    internal static ShimGetIntDelegate DiskHasControl { get; private set; } = null!;
+    internal static ShimGetIntDelegate DiskGetEjectState { get; private set; } = null!;
+    internal static ShimDiskSetIntDelegate DiskSetEjectState { get; private set; } = null!;
+    internal static ShimDiskGetUintDelegate DiskGetNumImages { get; private set; } = null!;
+    internal static ShimDiskGetUintDelegate DiskGetImageIndex { get; private set; } = null!;
+    internal static ShimDiskSetUintDelegate DiskSetImageIndex { get; private set; } = null!;
+    internal static ShimGetIntDelegate DiskAddImageIndex { get; private set; } = null!;
+    internal static ShimDiskReplaceDelegate DiskReplaceImageIndex { get; private set; } = null!;
+    internal static ShimDiskGetLabelDelegate DiskGetImageLabel { get; private set; } = null!;
+    internal static ShimGetLedSeenMaskDelegate GetLedSeenMask { get; private set; } = null!;
+    internal static ShimGetLedStateDelegate GetLedState { get; private set; } = null!;
 
     internal static void EnsureLoaded()
     {
@@ -130,6 +163,18 @@ internal static class LibretroShimLoader
             ConsumeMessage = Bind<ShimConsumeMessageDelegate>(handle, "shim_consume_message");
             HwInit = Bind<ShimHwInitDelegate>(handle, "shim_hw_init");
             HwDestroy = Bind<ShimHwDestroyDelegate>(handle, "shim_hw_destroy");
+            SupportsNoGame = Bind<ShimGetIntDelegate>(handle, "shim_supports_no_game");
+            DiskHasControl = Bind<ShimGetIntDelegate>(handle, "shim_disk_has_control");
+            DiskGetEjectState = Bind<ShimGetIntDelegate>(handle, "shim_disk_get_eject_state");
+            DiskSetEjectState = Bind<ShimDiskSetIntDelegate>(handle, "shim_disk_set_eject_state");
+            DiskGetNumImages = Bind<ShimDiskGetUintDelegate>(handle, "shim_disk_get_num_images");
+            DiskGetImageIndex = Bind<ShimDiskGetUintDelegate>(handle, "shim_disk_get_image_index");
+            DiskSetImageIndex = Bind<ShimDiskSetUintDelegate>(handle, "shim_disk_set_image_index");
+            DiskAddImageIndex = Bind<ShimGetIntDelegate>(handle, "shim_disk_add_image_index");
+            DiskReplaceImageIndex = Bind<ShimDiskReplaceDelegate>(handle, "shim_disk_replace_image_index");
+            DiskGetImageLabel = Bind<ShimDiskGetLabelDelegate>(handle, "shim_disk_get_image_label");
+            GetLedSeenMask = Bind<ShimGetLedSeenMaskDelegate>(handle, "shim_get_led_seen_mask");
+            GetLedState = Bind<ShimGetLedStateDelegate>(handle, "shim_get_led_state");
 
             _loaded = true;
         }

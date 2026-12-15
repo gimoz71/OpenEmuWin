@@ -134,6 +134,10 @@ public static class LibretroNative
     public delegate bool RetroLoadGameDelegate(ref RetroGameInfo game);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public delegate bool RetroLoadGamePtrDelegate(IntPtr gamePtr);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate UIntPtr RetroSerializeSizeDelegate();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

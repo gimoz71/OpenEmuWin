@@ -22,7 +22,7 @@ namespace OpenEmuWin.Services;
 /// </summary>
 public class GameInfoService
 {
-    private const int CurrentCacheVersion = 1;
+    private const int CurrentCacheVersion = 2;
     private static readonly TimeSpan CacheMaxAge = TimeSpan.FromDays(30);
 
     private readonly string _cacheDir;
@@ -584,7 +584,7 @@ public class GameInfoService
                     bool titleStartsMatch = normPage.StartsWith(normTarget, StringComparison.Ordinal) ||
                                             normTarget.StartsWith(normPage, StringComparison.Ordinal);
 
-                    if (sim < 0.72 && !titleStartsMatch)
+                    if (sim < 0.82 && !titleStartsMatch)
                         continue;
 
                     bool hasGameKeyword = IsVideoGameArticle(pageTitle, snippet, system);
@@ -632,6 +632,10 @@ public class GameInfoService
             if (extract.Trim().Length < 80)
                 return null;
 
+            string lead = extract.Length > 450 ? extract[..450] : extract;
+            if (!IsVideoGameArticle(title, lead, system))
+                return null;
+
             var (overview, history) = ParseWikipediaExtract(extract, lang);
             return new WikipediaArticleResult(
                 title,
@@ -646,22 +650,19 @@ public class GameInfoService
         }
     }
 
+    private static readonly Regex VideoGameKeywordRegex = new(
+        @"\b(videogioco|videogiochi|video\s+game|arcade|console|gameplay|demoscene|home\s+computer|commodore|amiga|ms-dos|nintendo|playstation|sega|atari|snk|neo\s+geo|intellivision|colecovision|vectrex|sparattutto|shooter|platform|rpg|gioco\s+di\s+ruolo|survival\s+horror|picchiaduro|fighting\s+game|avventura\s+grafica)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static bool IsVideoGameArticle(string pageTitle, string snippet, ConsoleSystem? system)
     {
-        string combined = $"{pageTitle} {snippet}".ToLowerInvariant();
-        string[] keywords =
-        {
-            "videogioco", "videogiochi", "video game", "arcade", "console", "sviluppato",
-            "pubblicato", "developed", "published", "gameplay", "giocatore", "player",
-            "nintendo", "playstation", "sega", "atari", "snk", "neo geo", "intellivision",
-            "colecovision", "vectrex", "sparattutto", "shooter", "platform", "rpg",
-            "gioco di ruolo", "survival horror", "picchiaduro", "fighting game"
-        };
-        if (keywords.Any(k => combined.Contains(k, StringComparison.Ordinal)))
+        string combined = $"{pageTitle} {snippet}";
+        if (VideoGameKeywordRegex.IsMatch(combined))
             return true;
 
         if (system != null && !string.IsNullOrWhiteSpace(system.ShortName) &&
-            combined.Contains(system.ShortName.ToLowerInvariant(), StringComparison.Ordinal))
+            system.ShortName.Length >= 3 &&
+            Regex.IsMatch(combined, $@"\b{Regex.Escape(system.ShortName)}\b", RegexOptions.IgnoreCase))
             return true;
 
         return false;

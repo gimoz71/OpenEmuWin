@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
@@ -80,6 +81,13 @@ public partial class GameCanvasView : UserControl
     private bool _hasInternalMameBackdrop;
     private GamepadUiNavigator? _gamepadMenuNav;
     private int _gpMenuIndex;
+    private readonly List<string> _slotDiskNames = new();
+    private readonly string?[] _amigaDrivePaths = new string?[4];
+    private readonly string?[] _amigaDriveLabels = new string?[4];
+    private string? _amigaHddPath;
+    private string? _amigaHddLabel;
+    private int _selectedAmigaDrive;
+    private bool _amigaDrivesDirty;
 
     private readonly object _presentLock = new();
     private byte[] _pendingBgra = Array.Empty<byte>();
@@ -105,6 +113,7 @@ public partial class GameCanvasView : UserControl
         QuickControlsPopup.Visibility == Visibility.Visible ||
         TrackballPopup.Visibility == Visibility.Visible ||
         OverlayPopup.Visibility == Visibility.Visible ||
+        DiskPopup.Visibility == Visibility.Visible ||
         GamepadMenuOverlay.Visibility == Visibility.Visible;
 
     public GameCanvasView()
@@ -154,6 +163,9 @@ public partial class GameCanvasView : UserControl
             ToastBorder.Visibility = Visibility.Collapsed;
             _toastTimer.Stop();
         };
+
+        _ledTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(65) };
+        _ledTimer.Tick += (_, _) => TickSystemLeds();
 
         Unloaded += (_, _) => ReleaseCursorCapture();
     }
@@ -241,6 +253,7 @@ public partial class GameCanvasView : UserControl
         double volume = App.Library.Settings.Volume;
         var filter = _currentFilter;
         var options = new Dictionary<string, string>(coreOptions ?? system.CoreOptions, StringComparer.OrdinalIgnoreCase);
+        App.Library.Settings.ApplyHardwareOverrides(system.Id, game.Id, options);
 
         bool isArcade = system.Id == "arcade";
         bool isPsx = system.Id == "psx";
@@ -295,6 +308,7 @@ public partial class GameCanvasView : UserControl
         TrackballBtn.Visibility = (isArcade || isComputer) ? Visibility.Visible : Visibility.Collapsed;
         DualShockBtn.Visibility = isPsx ? Visibility.Visible : Visibility.Collapsed;
         PcKeyboardBtn.Visibility = isComputer ? Visibility.Visible : Visibility.Collapsed;
+        HwConfigBtn.Visibility = AppSettings.SupportsHardwareConfig(system.Id) ? Visibility.Visible : Visibility.Collapsed;
         _pcKeyboardActive = isComputer;
         _host.PcKeyboardMode = _pcKeyboardActive;
         UpdatePcKeyboardVisuals();
@@ -422,6 +436,8 @@ public partial class GameCanvasView : UserControl
 
         if (loadedState)
             ShowToast("Stato caricato");
+        else if (_cursorLocked)
+            ShowToast("Mouse catturato — premi F8 per liberarlo (HUD)");
 
         if (_psxDualShockActive || isArcade)
         {
@@ -429,13 +445,23 @@ public partial class GameCanvasView : UserControl
             _host.SetControllerPortDevice(1, LibretroNative.RETRO_DEVICE_ANALOG);
         }
 
-        game.LastPlayed = DateTime.Now;
-        game.PlayCount++;
-        App.Library.RecordPlayedGame(game);
-        App.Library.Save();
+        if (!string.IsNullOrEmpty(game.RomPath))
+        {
+            game.LastPlayed = DateTime.Now;
+            game.PlayCount++;
+            App.Library.RecordPlayedGame(game);
+            App.Library.Save();
+        }
+
+        var diskStatus = _host.GetDiskStatus();
+        DiskBtn.Visibility = diskStatus.HasControl ? Visibility.Visible : Visibility.Collapsed;
+        InitSlotDiskNames(game.RomPath, game.Title);
+        InitSystemLeds(system, game, diskStatus);
 
         UpdatePauseVisuals(false);
         _fpsTimer.Start();
+        if (SystemLedsBezel.Visibility == Visibility.Visible)
+            _ledTimer.Start();
         SetHudVisibility(true);
         _hudHideTimer.Stop();
         _hudHideTimer.Start();
@@ -489,6 +515,7 @@ public partial class GameCanvasView : UserControl
     public void StopGame()
     {
         _fpsTimer.Stop();
+        _ledTimer.Stop();
         _hudHideTimer.Stop();
         CloseAllPopups();
         ReleaseCursorCapture();
@@ -530,8 +557,17 @@ public partial class GameCanvasView : UserControl
         TrackballBtn.Visibility = Visibility.Collapsed;
         DualShockBtn.Visibility = Visibility.Collapsed;
         PcKeyboardBtn.Visibility = Visibility.Collapsed;
+        HwConfigBtn.Visibility = Visibility.Collapsed;
         _pcKeyboardActive = false;
         _host.PcKeyboardMode = false;
+        _slotDiskNames.Clear();
+        Array.Clear(_amigaDrivePaths);
+        Array.Clear(_amigaDriveLabels);
+        _amigaHddPath = null;
+        _amigaHddLabel = null;
+        _selectedAmigaDrive = 0;
+        _amigaDrivesDirty = false;
+        DiskBtn.Visibility = Visibility.Collapsed;
         OverlayBtn.Visibility = Visibility.Collapsed;
         Interlocked.Exchange(ref _framePending, 0);
         _bitmapRing = new WriteableBitmap?[3];
@@ -797,6 +833,7 @@ public partial class GameCanvasView : UserControl
         QuickControlsPopup.Visibility = Visibility.Collapsed;
         TrackballPopup.Visibility = Visibility.Collapsed;
         OverlayPopup.Visibility = Visibility.Collapsed;
+        DiskPopup.Visibility = Visibility.Collapsed;
         PopupBackdrop.Visibility = Visibility.Collapsed;
         UpdateCursorCaptureState();
     }
@@ -2589,4 +2626,990 @@ public partial class GameCanvasView : UserControl
     private void GpMenuLoad_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(2);
     private void GpMenuReset_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(3);
     private void GpMenuExit_Click(object sender, RoutedEventArgs e) => ExecuteGamepadMenuOption(4);
+
+    private void DiskMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (DiskPopup.Visibility == Visibility.Visible)
+        {
+            CloseAllPopups();
+            RestoreFocus();
+            return;
+        }
+        CloseAllPopups();
+        if (ActualHeight > 200)
+            DiskPopup.MaxHeight = Math.Max(260, ActualHeight - 115);
+        RefreshDiskPopup();
+        PopupBackdrop.Visibility = Visibility.Visible;
+        DiskPopup.Visibility = Visibility.Visible;
+        UpdateCursorCaptureState();
+    }
+
+    private void InitSlotDiskNames(string? romPath, string title)
+    {
+        _slotDiskNames.Clear();
+        Array.Clear(_amigaDrivePaths);
+        Array.Clear(_amigaDriveLabels);
+        _amigaHddPath = null;
+        _amigaHddLabel = null;
+        _selectedAmigaDrive = 0;
+        _amigaDrivesDirty = false;
+        if (string.IsNullOrEmpty(romPath)) return;
+        string ext = System.IO.Path.GetExtension(romPath).ToLowerInvariant();
+        if (ext == ".m3u" && System.IO.File.Exists(romPath))
+        {
+            try
+            {
+                string? m3uDir = System.IO.Path.GetDirectoryName(romPath);
+                int dIdx = 0;
+                foreach (var line in System.IO.File.ReadAllLines(romPath))
+                {
+                    var trimmed = line.Trim();
+                    if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
+                    string lbl = System.IO.Path.GetFileNameWithoutExtension(trimmed);
+                    _slotDiskNames.Add(lbl);
+                    if (dIdx < 4 && m3uDir != null)
+                    {
+                        string resolved = System.IO.Path.GetFullPath(
+                            System.IO.Path.IsPathRooted(trimmed) ? trimmed : System.IO.Path.Combine(m3uDir, trimmed));
+                        _amigaDrivePaths[dIdx] = resolved;
+                        _amigaDriveLabels[dIdx] = lbl;
+                    }
+                    dIdx++;
+                }
+            }
+            catch { }
+        }
+        else if (ext == ".uae" && System.IO.File.Exists(romPath))
+        {
+            try
+            {
+                foreach (var line in System.IO.File.ReadAllLines(romPath))
+                {
+                    var trimmed = line.Trim();
+                    if (trimmed.StartsWith("floppy", StringComparison.OrdinalIgnoreCase) && trimmed.Length > 8 && char.IsDigit(trimmed[6]) && trimmed[7] == '=')
+                    {
+                        int dIdx = trimmed[6] - '0';
+                        string pathVal = trimmed[8..].Trim();
+                        if (dIdx >= 0 && dIdx < 4 && !string.IsNullOrEmpty(pathVal))
+                        {
+                            string lbl = System.IO.Path.GetFileNameWithoutExtension(pathVal);
+                            _amigaDrivePaths[dIdx] = pathVal;
+                            _amigaDriveLabels[dIdx] = lbl;
+                            _slotDiskNames.Add(lbl);
+                        }
+                    }
+                    else if (trimmed.StartsWith("hardfile2=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var parts = trimmed[10..].Split(',');
+                        if (parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2]))
+                        {
+                            _amigaHddPath = parts[2].Trim();
+                            _amigaHddLabel = System.IO.Path.GetFileNameWithoutExtension(_amigaHddPath);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+        else if (ext == ".hdf")
+        {
+            string lbl = string.IsNullOrWhiteSpace(title) ? System.IO.Path.GetFileNameWithoutExtension(romPath) : title;
+            _amigaHddPath = romPath;
+            _amigaHddLabel = lbl;
+        }
+        else
+        {
+            string lbl = string.IsNullOrWhiteSpace(title) ? System.IO.Path.GetFileNameWithoutExtension(romPath) : title;
+            _slotDiskNames.Add(lbl);
+            _amigaDrivePaths[0] = romPath;
+            _amigaDriveLabels[0] = lbl;
+        }
+    }
+
+    private void UpdateSlotDiskName(int index, string filePath, string? displayLabel = null)
+    {
+        if (index < 0) return;
+        while (_slotDiskNames.Count <= index)
+            _slotDiskNames.Add($"Disco {_slotDiskNames.Count + 1}");
+        _slotDiskNames[index] = !string.IsNullOrWhiteSpace(displayLabel)
+            ? displayLabel
+            : System.IO.Path.GetFileNameWithoutExtension(filePath);
+    }
+
+    private void RefreshDiskPopup()
+    {
+        var st = _host.GetDiskStatus();
+        DiskEjectBtn.Content = st.IsEjected ? "⏏ Inserisci" : "⏏ Espelli";
+        if (_currentSystem?.Id == "amiga")
+        {
+            int floppyCount = _amigaDrivePaths.Count(p => !string.IsNullOrEmpty(p));
+            bool hasHd = !string.IsNullOrEmpty(_amigaHddPath);
+            DiskStatusText.Text = (floppyCount, hasHd) switch
+            {
+                (0, false) => "Nessun supporto montato",
+                ( > 0, true) => $"{floppyCount} floppy • HD0 montato",
+                ( > 0, false) => $"{floppyCount} unità floppy montate",
+                (0, true) => "HD0 montato (boot da Hard Disk)"
+            };
+        }
+        else
+        {
+            DiskStatusText.Text = st.Count == 0
+                ? "Nessun disco inserito"
+                : st.IsEjected
+                    ? $"Sportello aperto ({st.Count} dischi)"
+                    : $"Disco attivo: {st.CurrentIndex + 1} / {st.Count}";
+        }
+
+        DiskListPanel.Children.Clear();
+        for (int i = 0; i < st.Labels.Count; i++)
+        {
+            uint idx = (uint)i;
+            bool isCurrent = !st.IsEjected && idx == st.CurrentIndex;
+            string slotName = st.Labels[i];
+            if (slotName.StartsWith("Disco ", StringComparison.OrdinalIgnoreCase) && i < _slotDiskNames.Count && !string.IsNullOrWhiteSpace(_slotDiskNames[i]))
+                slotName = $"{i + 1}. {_slotDiskNames[i]}";
+
+            var btn = new Button
+            {
+                Focusable = false,
+                Height = 27,
+                Margin = new Thickness(0, 0, 0, 4),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 0, 10, 0),
+                Content = isCurrent ? $"●  {slotName}" : $"    {slotName}",
+                Foreground = new SolidColorBrush(isCurrent ? Color.FromRgb(120, 184, 255) : Color.FromRgb(236, 238, 242)),
+                Background = new SolidColorBrush(isCurrent ? Color.FromRgb(42, 54, 78) : Color.FromRgb(38, 41, 52)),
+                BorderBrush = new SolidColorBrush(isCurrent ? Color.FromRgb(82, 136, 220) : Color.FromRgb(64, 69, 86)),
+                BorderThickness = new Thickness(1),
+                FontSize = 11.5,
+                ToolTip = slotName
+            };
+            string toastName = slotName;
+            btn.Click += (_, _) =>
+            {
+                if (_host.SwitchDisk(idx))
+                {
+                    RefreshDiskPopup();
+                    ShowToast($"Inserito: {toastName}");
+                }
+            };
+            DiskListPanel.Children.Add(btn);
+        }
+
+        RefreshAmigaMultiDriveSection();
+        RefreshDiskLibraryList();
+    }
+
+    private void RefreshAmigaMultiDriveSection()
+    {
+        bool isAmiga = _currentSystem?.Id == "amiga";
+        bool showHotSwapList = !isAmiga || DiskListPanel.Children.Count > 1;
+        DiskListHeader.Visibility = (isAmiga && showHotSwapList) ? Visibility.Visible : Visibility.Collapsed;
+        DiskListScroll.Visibility = showHotSwapList ? Visibility.Visible : Visibility.Collapsed;
+        AmigaMultiDrivePanel.Visibility = isAmiga ? Visibility.Visible : Visibility.Collapsed;
+        if (!isAmiga) return;
+
+        ApplyMultiDriveBtn.Background = _amigaDrivesDirty
+            ? new SolidColorBrush(Color.FromRgb(37, 99, 235))
+            : new SolidColorBrush(Color.FromRgb(42, 46, 58));
+        ApplyMultiDriveBtn.BorderBrush = _amigaDrivesDirty
+            ? new SolidColorBrush(Color.FromRgb(96, 165, 250))
+            : new SolidColorBrush(Color.FromRgb(64, 70, 86));
+        ApplyMultiDriveBtn.Foreground = Brushes.White;
+        ApplyMultiDriveBtn.Content = _amigaDrivesDirty
+            ? "▶ Applica unità e riavvia *"
+            : "▶ Applica unità e riavvia";
+
+        AmigaDrivesListPanel.Children.Clear();
+        for (int d = 0; d < 4; d++)
+        {
+            int driveIdx = d;
+            bool isSelected = _selectedAmigaDrive == driveIdx;
+            string? label = _amigaDriveLabels[driveIdx];
+            bool hasDisk = !string.IsNullOrEmpty(_amigaDrivePaths[driveIdx]);
+
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var slotBtn = new Button
+            {
+                Focusable = false,
+                Height = 25,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(8, 0, 8, 0),
+                Content = $"DF{driveIdx}:  {(hasDisk ? label : "(Vuoto)")}",
+                Foreground = new SolidColorBrush(isSelected
+                    ? Color.FromRgb(120, 184, 255)
+                    : hasDisk ? Color.FromRgb(230, 234, 242) : Color.FromRgb(130, 136, 148)),
+                Background = new SolidColorBrush(isSelected ? Color.FromRgb(38, 52, 76) : Color.FromRgb(32, 35, 44)),
+                BorderBrush = new SolidColorBrush(isSelected ? Color.FromRgb(82, 136, 220) : Color.FromRgb(54, 59, 72)),
+                BorderThickness = new Thickness(1),
+                FontSize = 11,
+                ToolTip = hasDisk ? _amigaDrivePaths[driveIdx] : $"Seleziona DF{driveIdx}: e clicca un disco sotto"
+            };
+            slotBtn.Click += (_, _) =>
+            {
+                _selectedAmigaDrive = driveIdx;
+                RefreshAmigaMultiDriveSection();
+            };
+            Grid.SetColumn(slotBtn, 0);
+            row.Children.Add(slotBtn);
+
+            if (hasDisk)
+            {
+                var clearBtn = new Button
+                {
+                    Focusable = false,
+                    Width = 25,
+                    Height = 25,
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Content = "✕",
+                    FontSize = 10.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(210, 140, 140)),
+                    Background = new SolidColorBrush(Color.FromRgb(42, 34, 38)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(78, 54, 60)),
+                    BorderThickness = new Thickness(1),
+                    ToolTip = $"Svuota DF{driveIdx}:"
+                };
+                clearBtn.Click += (_, _) =>
+                {
+                    _amigaDrivePaths[driveIdx] = null;
+                    _amigaDriveLabels[driveIdx] = null;
+                    _amigaDrivesDirty = true;
+                    RefreshAmigaMultiDriveSection();
+                };
+                Grid.SetColumn(clearBtn, 1);
+                row.Children.Add(clearBtn);
+            }
+
+            AmigaDrivesListPanel.Children.Add(row);
+        }
+
+        // HD0: Hard Disk slot (.hdf)
+        {
+            bool isSelected = _selectedAmigaDrive == 4;
+            bool hasHd = !string.IsNullOrEmpty(_amigaHddPath);
+            var row = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var hdBtn = new Button
+            {
+                Focusable = false,
+                Height = 25,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(8, 0, 8, 0),
+                Content = $"HD0:  {(hasHd ? _amigaHddLabel : "(Vuoto — Hard Disk .hdf)")}",
+                Foreground = new SolidColorBrush(isSelected
+                    ? Color.FromRgb(120, 184, 255)
+                    : hasHd ? Color.FromRgb(255, 196, 140) : Color.FromRgb(130, 136, 148)),
+                Background = new SolidColorBrush(isSelected ? Color.FromRgb(46, 44, 62) : Color.FromRgb(34, 32, 42)),
+                BorderBrush = new SolidColorBrush(isSelected ? Color.FromRgb(130, 160, 230) : Color.FromRgb(74, 60, 72)),
+                BorderThickness = new Thickness(1),
+                FontSize = 11,
+                ToolTip = hasHd ? _amigaHddPath : "Seleziona HD0: e clicca un Hard Disk (.hdf) sotto"
+            };
+            hdBtn.Click += (_, _) =>
+            {
+                _selectedAmigaDrive = 4;
+                RefreshAmigaMultiDriveSection();
+            };
+            Grid.SetColumn(hdBtn, 0);
+            row.Children.Add(hdBtn);
+
+            if (hasHd)
+            {
+                var clearBtn = new Button
+                {
+                    Focusable = false,
+                    Width = 25,
+                    Height = 25,
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Content = "✕",
+                    FontSize = 10.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(210, 140, 140)),
+                    Background = new SolidColorBrush(Color.FromRgb(42, 34, 38)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(78, 54, 60)),
+                    BorderThickness = new Thickness(1),
+                    ToolTip = "Rimuovi HD0:"
+                };
+                clearBtn.Click += (_, _) =>
+                {
+                    _amigaHddPath = null;
+                    _amigaHddLabel = null;
+                    _amigaDrivesDirty = true;
+                    RefreshAmigaMultiDriveSection();
+                };
+                Grid.SetColumn(clearBtn, 1);
+                row.Children.Add(clearBtn);
+            }
+
+            AmigaDrivesListPanel.Children.Add(row);
+        }
+    }
+
+    private async void ApplyMultiDrive_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isReloadingInPlace || _currentGame == null || _currentSystem == null || string.IsNullOrEmpty(_currentCoreDllPath))
+            return;
+
+        var assigned = new List<(int Slot, string Path, string Label)>();
+        for (int i = 0; i < 4; i++)
+        {
+            if (!string.IsNullOrEmpty(_amigaDrivePaths[i]) && System.IO.File.Exists(_amigaDrivePaths[i]))
+                assigned.Add((i, _amigaDrivePaths[i]!, _amigaDriveLabels[i] ?? System.IO.Path.GetFileNameWithoutExtension(_amigaDrivePaths[i]!)));
+        }
+        bool hasHd = !string.IsNullOrEmpty(_amigaHddPath) && System.IO.File.Exists(_amigaHddPath);
+
+        string targetRomPath = "";
+        if (hasHd)
+        {
+            string tempUae = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"openemuwin_amiga_cfg_{Guid.NewGuid():N}.uae");
+            var uaeLines = new List<string>
+            {
+                $"hardfile2=rw,DH0:{_amigaHddPath},32,1,2,512,0,,uae0"
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                if (!string.IsNullOrEmpty(_amigaDrivePaths[i]) && System.IO.File.Exists(_amigaDrivePaths[i]))
+                {
+                    uaeLines.Add($"floppy{i}={_amigaDrivePaths[i]}");
+                    uaeLines.Add($"floppy{i}type=0");
+                }
+                else
+                {
+                    uaeLines.Add($"floppy{i}type=-1");
+                }
+            }
+            uaeLines.Add($"nr_floppies={Math.Max(1, assigned.Count)}");
+            System.IO.File.WriteAllLines(tempUae, uaeLines);
+            targetRomPath = tempUae;
+        }
+        else if (assigned.Count == 1)
+        {
+            targetRomPath = assigned[0].Path;
+        }
+        else if (assigned.Count > 1)
+        {
+            string tempM3u = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"openemuwin_amiga_drives_{Guid.NewGuid():N}.m3u");
+            System.IO.File.WriteAllLines(tempM3u, assigned.Select(a => a.Path));
+            targetRomPath = tempM3u;
+        }
+
+        _isReloadingInPlace = true;
+        var baseGame = _currentGame;
+        var launchGame = new GameEntry
+        {
+            Id = baseGame.Id,
+            SystemId = baseGame.SystemId,
+            Title = baseGame.Title,
+            RomPath = targetRomPath,
+            CoverArtPath = baseGame.CoverArtPath
+        };
+        var system = _currentSystem;
+        var coreDll = _currentCoreDllPath;
+        var coreOpts = _currentCoreOptions != null
+            ? new Dictionary<string, string>(_currentCoreOptions)
+            : new Dictionary<string, string>();
+        coreOpts["puae_floppy_multidrive"] = "enabled";
+
+        try
+        {
+            CloseAllPopups();
+            ShowToast(hasHd
+                ? $"Avvio Amiga con HD0 ({_amigaHddLabel}) e {assigned.Count} floppy..."
+                : assigned.Count > 0
+                    ? $"Avvio Amiga con {assigned.Count} unità floppy..."
+                    : "Riavvio Amiga senza dischi...");
+            StopGame();
+            await StartGameAsync(launchGame, system, coreDll, null, coreOpts);
+            _currentGame = baseGame;
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Errore avvio unità floppy: {ex.Message}");
+        }
+        finally
+        {
+            _isReloadingInPlace = false;
+        }
+    }
+
+    private void RefreshDiskLibraryList()
+    {
+        DiskLibraryListPanel.Children.Clear();
+        if (_currentSystem == null) return;
+
+        string filter = DiskLibrarySearchBox.Text?.Trim() ?? "";
+        DiskLibrarySearchPlaceholder.Visibility = string.IsNullOrEmpty(filter) ? Visibility.Visible : Visibility.Collapsed;
+
+        var candidates = new List<(string Label, string FilePath, bool IsMultiDiscChild)>();
+        foreach (var g in App.Library.Games
+            .Where(g => g.SystemId == _currentSystem.Id && !string.IsNullOrEmpty(g.RomPath))
+            .OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrEmpty(filter) && !g.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string ext = System.IO.Path.GetExtension(g.RomPath).ToLowerInvariant();
+            if (ext == ".m3u" && System.IO.File.Exists(g.RomPath))
+            {
+                string? m3uDir = System.IO.Path.GetDirectoryName(g.RomPath);
+                if (m3uDir == null) continue;
+                var lines = System.IO.File.ReadAllLines(g.RomPath)
+                    .Select(l => l.Trim())
+                    .Where(l => !string.IsNullOrEmpty(l) && !l.StartsWith('#'))
+                    .ToList();
+                for (int d = 0; d < lines.Count; d++)
+                {
+                    string resolved = System.IO.Path.GetFullPath(
+                        System.IO.Path.IsPathRooted(lines[d]) ? lines[d] : System.IO.Path.Combine(m3uDir, lines[d]));
+                    if (System.IO.File.Exists(resolved))
+                        candidates.Add(($"{g.Title} — Disco {d + 1}", resolved, true));
+                }
+            }
+            else if (ext != ".lha" && System.IO.File.Exists(g.RomPath))
+            {
+                candidates.Add((g.Title, g.RomPath, false));
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            DiskLibraryListPanel.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrEmpty(filter)
+                    ? "Nessun disco in libreria per questo sistema.\nTrascina i file qui sotto per aggiungerli."
+                    : "Nessun risultato per il filtro.",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(142, 147, 158)),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(2, 4, 2, 4)
+            });
+            return;
+        }
+
+        foreach (var item in candidates.Take(80))
+        {
+            bool isHdf = item.FilePath.EndsWith(".hdf", StringComparison.OrdinalIgnoreCase);
+            bool showQuickHotSwap = _currentSystem?.Id == "amiga" && !isHdf;
+
+            var rowGrid = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            if (showQuickHotSwap)
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var btn = new Button
+            {
+                Focusable = false,
+                Height = 27,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(9, 0, 9, 0),
+                Content = isHdf ? $"🗄  {item.Label} (HDF)" : item.IsMultiDiscChild ? $"📀  {item.Label}" : $"💾  {item.Label}",
+                Foreground = new SolidColorBrush(Color.FromRgb(230, 234, 242)),
+                Background = new SolidColorBrush(Color.FromRgb(34, 37, 46)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(56, 61, 76)),
+                BorderThickness = new Thickness(1),
+                FontSize = 11,
+                ToolTip = item.FilePath
+            };
+            string targetPath = item.FilePath;
+            string targetLabel = item.Label;
+            btn.Click += (_, _) =>
+            {
+                if (_currentSystem?.Id == "amiga")
+                {
+                    if (isHdf || _selectedAmigaDrive == 4)
+                    {
+                        if (!isHdf)
+                        {
+                            ShowToast("HD0: accetta solo file Hard Disk (.hdf) — seleziona DF0:..DF3:");
+                            return;
+                        }
+                        _amigaHddPath = targetPath;
+                        _amigaHddLabel = targetLabel;
+                        _selectedAmigaDrive = 4;
+                        _amigaDrivesDirty = true;
+                        RefreshAmigaMultiDriveSection();
+                        ShowToast($"Assegnato a HD0: {targetLabel} — premi Applica per riavviare");
+                        return;
+                    }
+                    int slot = Math.Clamp(_selectedAmigaDrive, 0, 3);
+                    _amigaDrivePaths[slot] = targetPath;
+                    _amigaDriveLabels[slot] = targetLabel;
+                    _amigaDrivesDirty = true;
+                    RefreshAmigaMultiDriveSection();
+                    ShowToast($"Assegnato a DF{slot}: {targetLabel} — premi Applica per riavviare");
+                    return;
+                }
+
+                if (_host.InsertDiskFile(targetPath))
+                {
+                    var cur = _host.GetDiskStatus();
+                    UpdateSlotDiskName((int)cur.CurrentIndex, targetPath, targetLabel);
+                    RefreshDiskPopup();
+                    ShowToast($"Inserito: {targetLabel}");
+                    CloseAllPopups();
+                    RestoreFocus();
+                }
+                else
+                {
+                    ShowToast("Impossibile inserire il disco selezionato");
+                }
+            };
+            Grid.SetColumn(btn, 0);
+            rowGrid.Children.Add(btn);
+
+            if (showQuickHotSwap)
+            {
+                var zapBtn = new Button
+                {
+                    Focusable = false,
+                    Width = 27,
+                    Height = 27,
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Content = "⚡",
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(Color.FromRgb(120, 200, 255)),
+                    Background = new SolidColorBrush(Color.FromRgb(30, 42, 60)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(64, 96, 140)),
+                    BorderThickness = new Thickness(1),
+                    ToolTip = "Inserisci subito a caldo in DF0: senza riavviare"
+                };
+                zapBtn.Click += (_, _) =>
+                {
+                    if (_host.InsertDiskFile(targetPath))
+                    {
+                        var cur = _host.GetDiskStatus();
+                        UpdateSlotDiskName((int)cur.CurrentIndex, targetPath, targetLabel);
+                        _amigaDrivePaths[0] = targetPath;
+                        _amigaDriveLabels[0] = targetLabel;
+                        RefreshDiskPopup();
+                        ShowToast($"Inserito a caldo in DF0: {targetLabel}");
+                        CloseAllPopups();
+                        RestoreFocus();
+                    }
+                    else
+                    {
+                        ShowToast("Impossibile inserire a caldo in DF0:");
+                    }
+                };
+                Grid.SetColumn(zapBtn, 1);
+                rowGrid.Children.Add(zapBtn);
+            }
+
+            DiskLibraryListPanel.Children.Add(rowGrid);
+        }
+    }
+
+    private void DiskLibrarySearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        RefreshDiskLibraryList();
+    }
+
+    private void DiskEject_Click(object sender, RoutedEventArgs e)
+    {
+        var st = _host.GetDiskStatus();
+        bool next = !st.IsEjected;
+        if (_host.SetDiskEjected(next))
+        {
+            RefreshDiskPopup();
+            ShowToast(next ? "Disco espulso" : "Disco inserito");
+        }
+    }
+
+    // ── Hardware System LEDs (Power, Error Blink, Floppy, Hard Disk) ────────
+    private readonly DispatcherTimer _ledTimer;
+    private readonly int[] _ledRawStates = new int[16];
+    private readonly List<LedSlot> _ledSlots = new();
+    private bool _ledsVisible = true;
+    private uint _lastLedSeenMask;
+    private int _ledRefreshTickCount;
+    private bool _hasAmigaHdd;
+    private bool _hasC64Tape;
+    private bool _hasC64Disk;
+    private bool _hasDosFloppy;
+    private bool _hasDosCd;
+    private bool _hasDosHdd;
+
+    private enum LedPalette { Green, Red, Amber, Cyan }
+
+    private sealed class LedSlot
+    {
+        public required string Key { get; init; }
+        public required string Label { get; init; }
+        public required int LedIndex { get; init; }
+        public required bool IsRound { get; init; }
+        public required LedPalette Palette { get; init; }
+        public required bool AlwaysOnPower { get; init; }
+        public required bool SupportsDim { get; init; }
+        public required bool ErrorBlinkOnRapidToggle { get; init; }
+        public required Border Dot { get; init; }
+        public required DropShadowEffect Glow { get; init; }
+        public int LastRawState { get; set; } = -1;
+        public int TransitionCount { get; set; }
+        public DateTime WindowStartUtc { get; set; }
+        public DateTime ErrorLatchUntilUtc { get; set; }
+    }
+
+    private void InitSystemLeds(ConsoleSystem system, GameEntry game, LibretroHost.DiskStatus diskStatus)
+    {
+        _ledTimer.Stop();
+        _ledSlots.Clear();
+        SystemLedsPanel.Children.Clear();
+        Array.Clear(_ledRawStates);
+        _lastLedSeenMask = 0;
+        _ledRefreshTickCount = 0;
+
+        bool isComputer = system.IsHomeComputer;
+        LedsBtn.Visibility = isComputer ? Visibility.Visible : Visibility.Collapsed;
+        if (!isComputer)
+        {
+            SystemLedsBezel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string ext = System.IO.Path.GetExtension(game.RomPath ?? "").ToLowerInvariant();
+        bool isNoDisk = game.Id.EndsWith("__nodisk", StringComparison.OrdinalIgnoreCase);
+
+        _hasAmigaHdd = ext is ".hdf" or ".lha" || !string.IsNullOrEmpty(_amigaHddPath);
+        _hasC64Tape = ext is ".tap" or ".t64";
+        _hasC64Disk = !isNoDisk && ext is ".d64" or ".g64" or ".d81" or ".m3u" or ".prg" or ".crt";
+        _hasDosFloppy = !isNoDisk && ext is ".img" or ".ima" or ".dsk";
+        _hasDosCd = !isNoDisk && ext is ".iso" or ".cue";
+        _hasDosHdd = !isNoDisk && !_hasDosFloppy && !_hasDosCd;
+
+        if (ext == ".m3u" && System.IO.File.Exists(game.RomPath))
+        {
+            try
+            {
+                var lines = System.IO.File.ReadAllLines(game.RomPath);
+                foreach (var l in lines)
+                {
+                    string le = System.IO.Path.GetExtension(l.Trim()).ToLowerInvariant();
+                    if (le is ".hdf" or ".lha") _hasAmigaHdd = true;
+                    if (le is ".tap" or ".t64") _hasC64Tape = true;
+                    if (le is ".d64" or ".g64" or ".d81") _hasC64Disk = true;
+                    if (le is ".img" or ".ima" or ".dsk") _hasDosFloppy = true;
+                    if (le is ".iso" or ".cue") _hasDosCd = true;
+                }
+            }
+            catch { }
+        }
+
+        RebuildSystemLedPanel(system.Id, diskStatus);
+        UpdateLedsButtonVisuals();
+        SystemLedsBezel.Visibility = (_ledsVisible && _ledSlots.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RebuildSystemLedPanel(string systemId, LibretroHost.DiskStatus diskStatus)
+    {
+        _ledSlots.Clear();
+        SystemLedsPanel.Children.Clear();
+
+        switch (systemId)
+        {
+            case "amiga":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Green, alwaysOnPower: true, supportsDim: true, errorBlinkOnRapidToggle: true);
+                AddLedSlot("df0", "DF0", 3, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+
+                int extraDrives = Math.Max(0, _amigaDrivePaths.Count(p => !string.IsNullOrEmpty(p)) - 1);
+                if (diskStatus.HasControl && diskStatus.Count > 1)
+                    extraDrives = Math.Max(extraDrives, Math.Min(3, (int)diskStatus.Count - 1));
+                for (int d = 1; d <= 3; d++)
+                {
+                    if (d <= extraDrives)
+                        AddLedSlot($"df{d}", $"DF{d}", 3 + d, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                }
+
+                if (_hasAmigaHdd)
+                    AddLedSlot("hd", "HD", 2, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "c64":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: true, LedPalette.Red, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if (_hasC64Disk || (_lastLedSeenMask & (1u << 1)) != 0)
+                    AddLedSlot("d8", "D8", 1, isRound: false, LedPalette.Green, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: true);
+                if ((_lastLedSeenMask & (1u << 2)) != 0)
+                    AddLedSlot("d9", "D9", 2, isRound: false, LedPalette.Green, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: true);
+                if (_hasC64Tape || (_lastLedSeenMask & (1u << 3)) != 0)
+                    AddLedSlot("tape", "TAPE", 3, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "dos":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Green, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if (_hasDosFloppy || (_lastLedSeenMask & (1u << 1)) != 0)
+                    AddLedSlot("fdd", "FDD", 1, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if (_hasDosHdd || (_lastLedSeenMask & (1u << 2)) != 0)
+                    AddLedSlot("hdd", "HDD", 2, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if (_hasDosCd || (_lastLedSeenMask & (1u << 3)) != 0)
+                    AddLedSlot("cd", "CD", 3, isRound: false, LedPalette.Cyan, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "atarist":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Green, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: true);
+                AddLedSlot("fdda", "FDD A", 1, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if ((diskStatus.HasControl && diskStatus.Count > 1) || (_lastLedSeenMask & (1u << 2)) != 0)
+                    AddLedSlot("fddb", "FDD B", 2, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if ((_lastLedSeenMask & (1u << 3)) != 0)
+                    AddLedSlot("acsi", "ACSI", 3, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "msx":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Red, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if (_hasDosFloppy || (_lastLedSeenMask & (1u << 1)) != 0)
+                    AddLedSlot("fdda", "FDD A", 1, isRound: false, LedPalette.Green, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if ((_lastLedSeenMask & (1u << 2)) != 0)
+                    AddLedSlot("fddb", "FDD B", 2, isRound: false, LedPalette.Green, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "amstradcpc":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: true, LedPalette.Red, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("disc", "DISC", 1, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "zxspectrum":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Red, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("tape", "TAPE", 1, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            default:
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Green, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if ((_lastLedSeenMask & (1u << 1)) != 0)
+                    AddLedSlot("hdd", "HDD", 1, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+        }
+    }
+
+    private void AddLedSlot(string key, string label, int ledIndex, bool isRound, LedPalette palette, bool alwaysOnPower, bool supportsDim, bool errorBlinkOnRapidToggle)
+    {
+        var glow = new DropShadowEffect
+        {
+            Color = Colors.Transparent,
+            BlurRadius = 0,
+            ShadowDepth = 0,
+            Opacity = 0
+        };
+
+        var dot = new Border
+        {
+            Width = isRound ? 9 : 14,
+            Height = isRound ? 9 : 6,
+            CornerRadius = isRound ? new CornerRadius(5) : new CornerRadius(2),
+            Background = new SolidColorBrush(Color.FromRgb(0x22, 0x27, 0x2E)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
+            Effect = glow,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+
+        var txt = new TextBlock
+        {
+            Text = label,
+            FontSize = 8.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0xD1, 0xD9)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 3, 0, 0)
+        };
+
+        var unit = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            MinWidth = 26,
+            Margin = SystemLedsPanel.Children.Count > 0 ? new Thickness(8, 0, 0, 0) : new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        unit.Children.Add(dot);
+        unit.Children.Add(txt);
+        SystemLedsPanel.Children.Add(unit);
+
+        _ledSlots.Add(new LedSlot
+        {
+            Key = key,
+            Label = label,
+            LedIndex = ledIndex,
+            IsRound = isRound,
+            Palette = palette,
+            AlwaysOnPower = alwaysOnPower,
+            SupportsDim = supportsDim,
+            ErrorBlinkOnRapidToggle = errorBlinkOnRapidToggle,
+            Dot = dot,
+            Glow = glow
+        });
+    }
+
+    private void TickSystemLeds()
+    {
+        if (!_host.IsRunning || _currentSystem == null || !_currentSystem.IsHomeComputer || !_ledsVisible)
+            return;
+
+        uint seenMask = _host.GetLedSnapshot(_ledRawStates);
+        _ledRefreshTickCount++;
+        if (seenMask != _lastLedSeenMask && (_ledRefreshTickCount % 4 == 0 || _lastLedSeenMask == 0))
+        {
+            _lastLedSeenMask = seenMask;
+            RebuildSystemLedPanel(_currentSystem.Id, _host.GetDiskStatus());
+        }
+
+        var now = DateTime.UtcNow;
+        foreach (var slot in _ledSlots)
+        {
+            bool seen = (seenMask & (1u << slot.LedIndex)) != 0;
+            int raw = (slot.LedIndex >= 0 && slot.LedIndex < _ledRawStates.Length) ? _ledRawStates[slot.LedIndex] : 0;
+
+            if (slot.LastRawState != -1 && raw != slot.LastRawState)
+            {
+                if ((now - slot.WindowStartUtc).TotalSeconds > 1.4)
+                {
+                    slot.WindowStartUtc = now;
+                    slot.TransitionCount = 1;
+                }
+                else
+                {
+                    slot.TransitionCount++;
+                    if (slot.ErrorBlinkOnRapidToggle && slot.TransitionCount >= 4)
+                        slot.ErrorLatchUntilUtc = now.AddSeconds(2.0);
+                }
+            }
+            slot.LastRawState = raw;
+
+            bool isErrorBlink = slot.ErrorBlinkOnRapidToggle && now < slot.ErrorLatchUntilUtc;
+            bool isTurbo = slot.AlwaysOnPower && _host.IsFastForward && _currentSystem.Id == "dos";
+
+            if (isErrorBlink)
+            {
+                // Rapid error blink: bright red when active, dim dark red when off
+                bool pulse = raw != 0 || ((now.Millisecond / 120) % 2 == 0);
+                ApplyLedVisual(slot, pulse ? Color.FromRgb(0xFF, 0x3B, 0x30) : Color.FromRgb(0x45, 0x12, 0x12),
+                    pulse ? Color.FromRgb(0xFF, 0x99, 0x99) : Color.FromRgb(0x7A, 0x26, 0x26),
+                    pulse ? 9 : 2, pulse ? 0.95 : 0.35);
+                continue;
+            }
+
+            if (isTurbo)
+            {
+                ApplyLedVisual(slot, Color.FromRgb(0xF0, 0x88, 0x3E), Color.FromRgb(0xFF, 0xA6, 0x57), 8, 0.9);
+                continue;
+            }
+
+            if (slot.AlwaysOnPower)
+            {
+                if (!seen || raw != 0)
+                {
+                    var (fill, border) = GetLedColors(slot.Palette);
+                    ApplyLedVisual(slot, fill, border, 7, 0.85);
+                }
+                else if (slot.SupportsDim)
+                {
+                    // Amiga Power LED dimmed (audio low-pass filter active)
+                    ApplyLedVisual(slot, Color.FromRgb(0x1F, 0x5C, 0x28), Color.FromRgb(0x2E, 0xA0, 0x43), 3, 0.45);
+                }
+                else
+                {
+                    var (fill, border) = GetLedColors(slot.Palette);
+                    ApplyLedVisual(slot, fill, border, 7, 0.85);
+                }
+                continue;
+            }
+
+            if (raw != 0)
+            {
+                var (fill, border) = GetLedColors(slot.Palette);
+                ApplyLedVisual(slot, fill, border, 8, 0.92);
+            }
+            else
+            {
+                ApplyLedVisual(slot, Color.FromRgb(0x22, 0x27, 0x2E), Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF), 0, 0);
+            }
+        }
+    }
+
+    private static (Color fill, Color border) GetLedColors(LedPalette palette) => palette switch
+    {
+        LedPalette.Green => (Color.FromRgb(0x3F, 0xB9, 0x50), Color.FromRgb(0x7E, 0xE7, 0x87)),
+        LedPalette.Red => (Color.FromRgb(0xF8, 0x51, 0x49), Color.FromRgb(0xFF, 0x7B, 0x72)),
+        LedPalette.Amber => (Color.FromRgb(0xF0, 0x88, 0x3E), Color.FromRgb(0xFF, 0xA6, 0x57)),
+        LedPalette.Cyan => (Color.FromRgb(0x39, 0xC5, 0xCF), Color.FromRgb(0x56, 0xD4, 0xDD)),
+        _ => (Color.FromRgb(0x3F, 0xB9, 0x50), Color.FromRgb(0x7E, 0xE7, 0x87))
+    };
+
+    private static void ApplyLedVisual(LedSlot slot, Color fill, Color border, double glowRadius, double glowOpacity)
+    {
+        if (slot.Dot.Background is SolidColorBrush curFill && curFill.Color == fill &&
+            slot.Dot.BorderBrush is SolidColorBrush curBorder && curBorder.Color == border &&
+            Math.Abs(slot.Glow.Opacity - glowOpacity) < 0.01)
+            return;
+
+        slot.Dot.Background = new SolidColorBrush(fill);
+        slot.Dot.BorderBrush = new SolidColorBrush(border);
+        slot.Glow.Color = glowOpacity > 0 ? fill : Colors.Transparent;
+        slot.Glow.BlurRadius = glowRadius;
+        slot.Glow.Opacity = glowOpacity;
+    }
+
+    private void UpdateLedsButtonVisuals()
+    {
+        LedsLabel.Text = _ledsVisible ? "LED ON" : "LED OFF";
+        LedsLabel.Foreground = _ledsVisible
+            ? new SolidColorBrush(Color.FromRgb(0x7E, 0xE7, 0x87))
+            : new SolidColorBrush(Color.FromRgb(0xD4, 0xD8, 0xE2));
+    }
+
+    private void LedsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _ledsVisible = !_ledsVisible;
+        UpdateLedsButtonVisuals();
+        if (_ledsVisible && _ledSlots.Count > 0)
+        {
+            SystemLedsBezel.Visibility = Visibility.Visible;
+            _ledTimer.Start();
+            TickSystemLeds();
+        }
+        else
+        {
+            SystemLedsBezel.Visibility = Visibility.Collapsed;
+            _ledTimer.Stop();
+        }
+        RestoreFocus();
+    }
+
+    private async void HwConfig_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentSystem == null || _currentGame == null || !AppSettings.SupportsHardwareConfig(_currentSystem.Id))
+            return;
+
+        CloseAllPopups();
+        bool wasPaused = _host.IsPaused;
+        _host.SetPaused(true);
+        ReleaseCursorCapture();
+
+        var win = new Views.HardwareConfigWindow(_currentSystem, _currentGame, inGameRestart: true)
+        {
+            Owner = Window.GetWindow(this)
+        };
+        if (win.ShowDialog() == true && win.Saved)
+        {
+            await ReloadInPlaceWithMessageAsync(
+                "Riavvio con nuova configurazione hardware…",
+                "Configurazione hardware applicata");
+        }
+        else
+        {
+            _host.SetPaused(wasPaused);
+            RestoreFocus();
+            UpdateCursorCaptureState();
+        }
+    }
 }

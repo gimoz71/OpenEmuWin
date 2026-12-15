@@ -127,7 +127,8 @@ public class AppSettings
 {
     public List<string> EnabledSystems { get; set; } = new()
     {
-        "nes", "snes", "gba", "gb", "genesis", "sms", "nds", "psx", "arcade", "dos", "amiga", "c64", "scummvm"
+        "nes", "snes", "gba", "gb", "genesis", "sms", "nds", "psx", "arcade", "dos", "amiga", "c64", "scummvm",
+        "msx", "zxspectrum", "atarist", "amstradcpc"
     };
 
     public List<string> RomFolders { get; set; } = new();
@@ -220,6 +221,31 @@ public class AppSettings
     public bool TrackballMouseClickFire { get; set; } = true;
     public Dictionary<string, bool> GamePsxAnalogOverrides { get; set; } = new();
     public Dictionary<string, string> GameCoreOverrides { get; set; } = new();
+    public Dictionary<string, Dictionary<string, string>> SystemHardwareOptions { get; set; } = new();
+    public Dictionary<string, Dictionary<string, string>> GameHardwareOptions { get; set; } = new();
+
+    public static bool SupportsHardwareConfig(string? systemId) =>
+        systemId is "amiga" or "dos" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc";
+
+    public void ApplyHardwareOverrides(string systemId, string? gameId, IDictionary<string, string> target)
+    {
+        if (SystemHardwareOptions != null && SystemHardwareOptions.TryGetValue(systemId, out var sysOpts))
+        {
+            foreach (var kv in sysOpts)
+            {
+                if (!string.IsNullOrEmpty(kv.Value))
+                    target[kv.Key] = kv.Value;
+            }
+        }
+        if (!string.IsNullOrEmpty(gameId) && GameHardwareOptions != null && GameHardwareOptions.TryGetValue(gameId, out var gameOpts))
+        {
+            foreach (var kv in gameOpts)
+            {
+                if (!string.IsNullOrEmpty(kv.Value))
+                    target[kv.Key] = kv.Value;
+            }
+        }
+    }
 
     // Per-game Overlays (Vectrex films, Arcade artwork/bezels, Odyssey2 / custom PNGs)
     public bool AutoFetchOverlays { get; set; } = true;

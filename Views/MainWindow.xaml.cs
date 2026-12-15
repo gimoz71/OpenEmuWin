@@ -454,6 +454,13 @@ public partial class MainWindow : Window
                 RefreshCurrentView();
             }
 
+            var mdGroup = await App.Library.DetectAndGroupMultiDiscAsync(ct);
+            if (mdGroup.GroupsCreated > 0)
+            {
+                RebuildSidebar();
+                RefreshCurrentView();
+            }
+
             if (includeFolderScan)
             {
                 var scanProgress = new Progress<ScanProgress>(p =>
@@ -757,6 +764,9 @@ public partial class MainWindow : Window
         ScreenshotsScroll.Visibility = Visibility.Collapsed;
         EmptyStatePanel.Visibility = Visibility.Collapsed;
         HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
+        BootEmptyBtn.Visibility = Visibility.Collapsed;
+        HardwareConfigBtn.Visibility = Visibility.Collapsed;
+        EmptyBootBtn.Visibility = Visibility.Collapsed;
 
         string query = SearchBox?.Text?.Trim() ?? "";
 
@@ -830,6 +840,14 @@ public partial class MainWindow : Window
                 HeaderConsoleInfoBtn.Tag = sys.Id;
                 HeaderConsoleInfoBtn.ToolTip = $"Caratteristiche e storia di {sys.Name}";
                 HeaderConsoleInfoBtn.Visibility = Visibility.Visible;
+                var bootVis = sys.IsHomeComputer ? Visibility.Visible : Visibility.Collapsed;
+                BootEmptyBtn.Tag = sys.Id;
+                BootEmptyBtn.Visibility = bootVis;
+                EmptyBootBtn.Tag = sys.Id;
+                EmptyBootBtn.Visibility = bootVis;
+                bool supportsHw = AppSettings.SupportsHardwareConfig(sys.Id);
+                HardwareConfigBtn.Tag = sys.Id;
+                HardwareConfigBtn.Visibility = supportsHw ? Visibility.Visible : Visibility.Collapsed;
             }
             else
             {
@@ -973,6 +991,147 @@ public partial class MainWindow : Window
         return (Math.Max(48, slotHeight * clamped), slotHeight);
     }
 
+    private static int GetMultiDiscCount(string? romPath)
+    {
+        if (string.IsNullOrEmpty(romPath) ||
+            !string.Equals(Path.GetExtension(romPath), ".m3u", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(romPath))
+            return 0;
+        try
+        {
+            return File.ReadLines(romPath)
+                .Count(l => { var t = l.Trim(); return !string.IsNullOrEmpty(t) && !t.StartsWith('#'); });
+        }
+        catch { return 0; }
+    }
+
+    private static readonly Dictionary<string, BitmapImage?> _mediaPlaceholderCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string? GetMediaPlaceholderKey(GameEntry game)
+    {
+        if (game.HasCoverArt) return null;
+        var sys = ConsoleSystem.GetById(game.SystemId);
+        if (sys?.IsHomeComputer != true) return null;
+
+        string ext = Path.GetExtension(game.RomPath ?? "").ToLowerInvariant();
+        if (ext == ".m3u" && File.Exists(game.RomPath))
+        {
+            try
+            {
+                var firstLine = File.ReadLines(game.RomPath)
+                    .Select(l => l.Trim())
+                    .FirstOrDefault(l => !string.IsNullOrEmpty(l) && !l.StartsWith('#'));
+                if (!string.IsNullOrEmpty(firstLine))
+                    ext = Path.GetExtension(firstLine).ToLowerInvariant();
+            }
+            catch { }
+        }
+
+        return sys.Id switch
+        {
+            "amiga" => "floppy35_amiga",
+            "atarist" => "floppy35_pc",
+            "msx" => ext is ".cas" ? "cassette_c64" : "floppy35_pc",
+            "zxspectrum" => ext is ".tzx" or ".tap" ? "cassette_c64" : "floppy35_pc",
+            "amstradcpc" => ext is ".cdt" ? "cassette_c64" : "floppy35_pc",
+            "c64" => ext is ".tap" or ".t64" ? "cassette_c64" : "floppy525_c64",
+            "dos" => ext is ".iso" or ".cue" or ".chd" ? "cdrom_dos" : "floppy35_pc",
+            "scummvm" => "floppy35_pc",
+            _ => "floppy35_pc"
+        };
+    }
+
+    private static BitmapImage? LoadMediaPlaceholderBitmap(string key)
+    {
+        if (_mediaPlaceholderCache.TryGetValue(key, out var cached))
+            return cached;
+        try
+        {
+            var uri = new Uri($"pack://application:,,,/OpenEmuWin;component/Assets/MediaPlaceholders/{key}.png", UriKind.Absolute);
+            var streamInfo = Application.GetResourceStream(uri);
+            if (streamInfo == null)
+            {
+                _mediaPlaceholderCache[key] = null;
+                return null;
+            }
+            using var s = streamInfo.Stream;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = s;
+            bmp.EndInit();
+            bmp.Freeze();
+            _mediaPlaceholderCache[key] = bmp;
+            return bmp;
+        }
+        catch
+        {
+            _mediaPlaceholderCache[key] = null;
+            return null;
+        }
+    }
+
+    private static UIElement CreateMediaLabelOverlay(string key, string title)
+    {
+        var g = new Grid { IsHitTestVisible = false };
+        double r0, r1, r2, c0, c1, c2;
+        bool rotate90 = false;
+        double fontSize = 11;
+
+        switch (key)
+        {
+            case "floppy525_c64":
+                r0 = 10; r1 = 18; r2 = 72;
+                c0 = 13; c1 = 72; c2 = 15;
+                fontSize = 10.5;
+                break;
+            case "cassette_c64":
+                r0 = 12; r1 = 76; r2 = 12;
+                c0 = 62; c1 = 23; c2 = 15;
+                rotate90 = true;
+                fontSize = 10;
+                break;
+            case "cdrom_dos":
+                r0 = 36; r1 = 36; r2 = 28;
+                c0 = 17; c1 = 73; c2 = 10;
+                fontSize = 11.5;
+                break;
+            default: // floppy35_amiga, floppy35_pc
+                r0 = 49; r1 = 44; r2 = 7;
+                c0 = 17; c1 = 66; c2 = 17;
+                fontSize = 11;
+                break;
+        }
+
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(r0, GridUnitType.Star) });
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(r1, GridUnitType.Star) });
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(r2, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(c0, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(c1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(c2, GridUnitType.Star) });
+
+        var tb = new TextBlock
+        {
+            Text = title,
+            FontSize = fontSize,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(26, 33, 48)),
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(4, 2, 4, 2)
+        };
+        if (rotate90)
+            tb.LayoutTransform = new RotateTransform(90);
+
+        Grid.SetRow(tb, 1);
+        Grid.SetColumn(tb, 1);
+        g.Children.Add(tb);
+        return g;
+    }
+
     private void RenderGameCards(List<GameEntry> games)
     {
         GamesWrapPanel.Children.Clear();
@@ -1000,10 +1159,68 @@ public partial class MainWindow : Window
             };
 
             var bmp = game.HasCoverArt ? LoadBitmapSafe(game.CoverArtPath!) : null;
-            double aspect = bmp != null && bmp.PixelHeight > 0
-                ? (double)bmp.PixelWidth / bmp.PixelHeight
+            string? mediaKey = bmp == null ? GetMediaPlaceholderKey(game) : null;
+            BitmapImage? mediaBmp = mediaKey != null ? LoadMediaPlaceholderBitmap(mediaKey) : null;
+            BitmapSource? visualBmp = (BitmapSource?)bmp ?? mediaBmp;
+
+            double aspect = visualBmp != null && visualBmp.PixelHeight > 0
+                ? (double)visualBmp.PixelWidth / visualBmp.PixelHeight
                 : (ConsoleSystem.GetById(game.SystemId)?.BoxAspectRatio ?? 0.72);
             var (boxW, boxH) = FitCoverAspect(aspect, slotWidth, slotHeight);
+
+            int multiDiscCount = GetMultiDiscCount(game.RomPath);
+            if (multiDiscCount > 1)
+            {
+                if (mediaBmp != null)
+                {
+                    foreach (int offset in new[] { 8, 4 })
+                    {
+                        var backImg = new Image
+                        {
+                            Source = mediaBmp,
+                            Width = boxW,
+                            Height = boxH,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Bottom,
+                            Stretch = Stretch.Uniform,
+                            Opacity = offset == 8 ? 0.55 : 0.78,
+                            RenderTransform = new TranslateTransform(offset, -offset),
+                            IsHitTestVisible = false
+                        };
+                        RenderOptions.SetBitmapScalingMode(backImg, BitmapScalingMode.HighQuality);
+                        shelfSlot.Children.Add(backImg);
+                    }
+                }
+                else
+                {
+                    shelfSlot.Children.Add(new Border
+                    {
+                        Width = Math.Max(20, boxW - 6),
+                        Height = Math.Max(20, boxH - 6),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        CornerRadius = new CornerRadius(6),
+                        Background = new SolidColorBrush(Color.FromRgb(24, 27, 34)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(58, 63, 77)),
+                        BorderThickness = new Thickness(1),
+                        RenderTransform = new TranslateTransform(8, -8),
+                        IsHitTestVisible = false
+                    });
+                    shelfSlot.Children.Add(new Border
+                    {
+                        Width = Math.Max(20, boxW - 3),
+                        Height = Math.Max(20, boxH - 3),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        CornerRadius = new CornerRadius(6),
+                        Background = new SolidColorBrush(Color.FromRgb(32, 36, 46)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(74, 81, 100)),
+                        BorderThickness = new Thickness(1),
+                        RenderTransform = new TranslateTransform(4, -4),
+                        IsHitTestVisible = false
+                    });
+                }
+            }
 
             // Box art container sized to the image's true aspect ratio, anchored to shelf bottom
             var artScale = new ScaleTransform(isInspected ? 1.06 : 1.0, isInspected ? 1.06 : 1.0);
@@ -1014,9 +1231,9 @@ public partial class MainWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
                 CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromRgb(28, 30, 36)),
-                BorderBrush = isInspected ? CardActiveBorderBrush : CardDefaultBorderBrush,
-                BorderThickness = new Thickness(isInspected ? 2.5 : 1.0),
+                Background = mediaBmp != null ? Brushes.Transparent : new SolidColorBrush(Color.FromRgb(28, 30, 36)),
+                BorderBrush = isInspected ? CardActiveBorderBrush : (mediaBmp != null ? Brushes.Transparent : CardDefaultBorderBrush),
+                BorderThickness = new Thickness(isInspected ? 2.5 : (mediaBmp != null ? 0.0 : 1.0)),
                 RenderTransformOrigin = new Point(0.5, 0.55),
                 RenderTransform = artScale,
                 ClipToBounds = true,
@@ -1035,6 +1252,17 @@ public partial class MainWindow : Window
                 };
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
                 artGrid.Children.Add(img);
+            }
+            else if (mediaBmp != null && mediaKey != null)
+            {
+                var img = new Image
+                {
+                    Source = mediaBmp,
+                    Stretch = Stretch.Uniform
+                };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                artGrid.Children.Add(img);
+                artGrid.Children.Add(CreateMediaLabelOverlay(mediaKey, game.Title));
             }
             else
             {
@@ -1136,6 +1364,29 @@ public partial class MainWindow : Window
             actionButtons.Children.Add(infoBtn);
             playOverlay.Child = actionButtons;
             artGrid.Children.Add(playOverlay);
+
+            if (multiDiscCount > 1)
+            {
+                artGrid.Children.Add(new Border
+                {
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(6),
+                    Background = new SolidColorBrush(Color.FromArgb(215, 18, 22, 30)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(150, 120, 184, 255)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(5, 1.5, 5, 1.5),
+                    IsHitTestVisible = false,
+                    Child = new TextBlock
+                    {
+                        Text = $"📀 {multiDiscCount}",
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Color.FromRgb(220, 236, 255))
+                    }
+                });
+            }
 
             artBox.Child = artGrid;
             shelfSlot.Children.Add(artBox);
@@ -1511,6 +1762,33 @@ public partial class MainWindow : Window
         attachManual.Click += (_, _) => PromptAttachManual(game);
         cm.Items.Add(attachManual);
 
+        if (game.HasCoverArt)
+        {
+            var removeCover = new MenuItem { Header = "🖼  Rimuovi copertina" };
+            removeCover.Click += async (_, _) =>
+            {
+                App.Library.BoxArt.ClearBoxArt(game);
+                App.Library.Save();
+                RefreshCurrentView();
+                if (_inspectedGame?.Id == game.Id)
+                    await ShowGameInfoAsync(game, forceRefresh: false);
+            };
+            cm.Items.Add(removeCover);
+        }
+
+        if (AppSettings.SupportsHardwareConfig(game.SystemId))
+        {
+            var hwItem = new MenuItem { Header = "⚙  Configura hardware (RAM, CPU)…" };
+            hwItem.Click += (_, _) =>
+            {
+                var sys = ConsoleSystem.GetById(game.SystemId);
+                if (sys == null) return;
+                var win = new HardwareConfigWindow(sys, game) { Owner = this };
+                win.ShowDialog();
+            };
+            cm.Items.Add(hwItem);
+        }
+
         var showExplorer = new MenuItem { Header = "Mostra file ROM in Esplora File" };
         showExplorer.Click += (_, _) =>
         {
@@ -1680,7 +1958,7 @@ public partial class MainWindow : Window
         var system = ConsoleSystem.GetById(game.SystemId);
         if (system == null) return;
 
-        if (!File.Exists(game.RomPath))
+        if (!string.IsNullOrEmpty(game.RomPath) && !File.Exists(game.RomPath))
         {
             var ansMissing = MessageBox.Show(this,
                 $"File ROM non trovato:\n{game.RomPath}\n\nVuoi rimuovere \"{game.Title}\" dalla libreria?\n(Se il file tornerà disponibile verrà reimportato alla prossima scansione.)",
@@ -2027,6 +2305,33 @@ public partial class MainWindow : Window
             if (sys != null)
                 OpenConsoleInfoWindow(sys);
         }
+    }
+
+    private void HardwareConfig_Click(object sender, RoutedEventArgs e)
+    {
+        string? sysId = (sender as FrameworkElement)?.Tag as string ?? HardwareConfigBtn.Tag as string;
+        if (string.IsNullOrEmpty(sysId)) return;
+        var sys = ConsoleSystem.GetById(sysId);
+        if (sys == null) return;
+        var win = new HardwareConfigWindow(sys) { Owner = this };
+        win.ShowDialog();
+    }
+
+    private async void BootEmpty_Click(object sender, RoutedEventArgs e)
+    {
+        string? sysId = (sender as FrameworkElement)?.Tag as string ?? BootEmptyBtn.Tag as string;
+        if (string.IsNullOrEmpty(sysId)) return;
+        var sys = ConsoleSystem.GetById(sysId);
+        if (sys == null) return;
+
+        var emptyBootEntry = new GameEntry
+        {
+            Id = $"{sys.Id}__nodisk",
+            SystemId = sys.Id,
+            Title = $"{sys.ShortName} (Senza disco)",
+            RomPath = ""
+        };
+        await LaunchGameAsync(emptyBootEntry);
     }
 
     private void OpenConsoleInfoWindow(ConsoleSystem sys)

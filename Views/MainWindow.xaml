@@ -112,6 +112,14 @@
 
                     <!-- Right: Scan Library, Add ROM, Search, Preferences -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BootEmptyBtn" Content="▶ Avvia senza disco" Style="{StaticResource ToolbarButtonStyle}"
+                                Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"
+                                Click="BootEmpty_Click" ToolTip="Accendi il computer senza floppy o hard disk inserito (es. schermata Kickstart / BASIC)"/>
+
+                        <Button x:Name="HardwareConfigBtn" Content="⚙ Hardware" Style="{StaticResource ToolbarButtonStyle}"
+                                Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"
+                                Click="HardwareConfig_Click" ToolTip="Configura modello, RAM e CPU predefiniti per questo computer"/>
+
                         <Button x:Name="ScanLibraryBtn" Content="↻ Scansiona" Style="{StaticResource ToolbarButtonStyle}"
                                 Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,6,0" Click="ScanLibrary_Click"
                                 ToolTip="Scansiona le cartelle ROM e aggiorna titoli e copertine"/>
@@ -307,8 +315,13 @@
                             <TextBlock x:Name="EmptySubText"
                                        Text="Supporta 32 console (cartucce, CD/DVD, Arcade/MAME) e archivi .zip / .7z.&#x0a;OpenEmuWin scarica automaticamente copertine e core."
                                        TextAlignment="Center" TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" MaxWidth="520"/>
-                            <Button Content="Seleziona file ROM..." Style="{StaticResource AccentButtonStyle}"
-                                    HorizontalAlignment="Center" Margin="0,18,0,0" Click="AddRoms_Click"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0">
+                                <Button Content="Seleziona file ROM..." Style="{StaticResource AccentButtonStyle}"
+                                        Click="AddRoms_Click"/>
+                                <Button x:Name="EmptyBootBtn" Content="▶ Avvia senza disco" Style="{StaticResource ToolbarButtonStyle}"
+                                        Height="32" Padding="14,0" Margin="10,0,0,0" Visibility="Collapsed"
+                                        Click="BootEmpty_Click"/>
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
 

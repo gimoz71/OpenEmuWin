@@ -1441,6 +1441,9 @@ public class LibraryService
         if (imported.Count > 0 || !respectRemoved)
             Save();
 
+        if (imported.Count > 0)
+            await DetectAndGroupMultiDiscAsync(ct);
+
         return imported;
     }
 
@@ -2084,7 +2087,7 @@ public class LibraryService
     }
 
     private static readonly Regex MultiDiscTagRegex = new(
-        @"\s*[\(\[]?\b(?:Disc|Disk|CD)\s*0*(\d+)(?:\s*(?:of|di|/)\s*\d+)?[\)\]]?",
+        @"\s*[\(\[]?\b(?:Disc|Disk|CD|Side|Tape)(?:\s*0*(\d+)|\s+([A-Z])(?![a-z]))(?:\s*(?:of|di|/)\s*(?:\d+|[A-Z](?![a-z])))?[\)\]]?",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
@@ -2104,18 +2107,24 @@ public class LibraryService
             foreach (var g in snapshot)
             {
                 if (ct.IsCancellationRequested) break;
-                if (g.SystemId is not ("psx" or "psp" or "segacd" or "saturn" or "pcfx" or "pcecd" or "gc" or "amiga" or "c64")) continue;
-                if (string.IsNullOrWhiteSpace(g.RomPath) || !File.Exists(g.RomPath)) continue;
-                if (string.Equals(Path.GetExtension(g.RomPath), ".m3u", StringComparison.OrdinalIgnoreCase)) continue;
+                if (g.SystemId is not ("psx" or "psp" or "segacd" or "saturn" or "pcfx" or "pcecd" or "gc" or "amiga" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc")) continue;
+                string fullRomPath = ResolveStoredPath(g.RomPath);
+                if (string.IsNullOrWhiteSpace(fullRomPath) || !File.Exists(fullRomPath)) continue;
+                if (string.Equals(Path.GetExtension(fullRomPath), ".m3u", StringComparison.OrdinalIgnoreCase)) continue;
 
-                string fileStem = Path.GetFileNameWithoutExtension(g.RomPath);
+                string fileStem = Path.GetFileNameWithoutExtension(fullRomPath);
                 var m = MultiDiscTagRegex.Match(fileStem);
-                if (!m.Success || !int.TryParse(m.Groups[1].Value, out int discNum)) continue;
+                if (!m.Success) continue;
+                string rawDisc = !string.IsNullOrEmpty(m.Groups[1].Value) ? m.Groups[1].Value : m.Groups[2].Value;
+                int discNum;
+                if (int.TryParse(rawDisc, out int n)) discNum = n;
+                else if (rawDisc.Length == 1 && char.IsLetter(rawDisc[0])) discNum = char.ToUpperInvariant(rawDisc[0]) - 'A' + 1;
+                else continue;
 
                 string baseStem = MultiDiscTagRegex.Replace(fileStem, "").Trim(' ', '-', '_');
                 if (string.IsNullOrWhiteSpace(baseStem)) continue;
 
-                string dir = Path.GetDirectoryName(g.RomPath) ?? "";
+                string dir = Path.GetDirectoryName(fullRomPath) ?? "";
                 string displayBase = MultiDiscTagRegex.Replace(g.Title, "").Trim(' ', '-', '_');
                 if (string.IsNullOrWhiteSpace(displayBase)) displayBase = CleanRomTitle(baseStem);
 
@@ -2129,11 +2138,17 @@ public class LibraryService
                 .ToList();
         }, ct);
 
-        if (groups.Count == 0 || ct.IsCancellationRequested)
+        if (ct.IsCancellationRequested)
             return new MultiDiscGroupResult(0, 0, Array.Empty<string>());
 
         var titles = new List<string>();
         int merged = 0;
+
+        static bool IsSelfContainedDisc(string path) =>
+            Path.GetExtension(path).ToLowerInvariant() is
+                ".adf" or ".ipf" or ".dms" or ".d64" or ".t64" or ".g64" or
+                ".st" or ".msa" or ".stx" or ".dim" or ".dsk" or ".cas" or ".cdt" or ".tzx" or ".tap" or ".trd" or
+                ".iso" or ".chd" or ".pbp" or ".cso" or ".img";
 
         void Apply()
         {
@@ -2142,9 +2157,33 @@ public class LibraryService
                 var first = grp[0].Game;
                 string dir = grp[0].Dir;
                 string baseName = SanitizeFileName(grp[0].DisplayBase);
-                string m3uPath = Path.Combine(dir, $"{baseName}.m3u");
+                bool canMoveToSubfolder = grp.All(x => IsSelfContainedDisc(x.Game.RomPath));
+                string targetDir = canMoveToSubfolder && !string.Equals(Path.GetFileName(dir), baseName, StringComparison.OrdinalIgnoreCase)
+                    ? Path.Combine(dir, baseName)
+                    : dir;
 
-                var lines = grp.Select(x => Path.GetFileName(x.Game.RomPath)).ToList();
+                if (targetDir != dir)
+                    Directory.CreateDirectory(targetDir);
+
+                var lines = new List<string>(grp.Count);
+                foreach (var x in grp)
+                {
+                    string src = ResolveStoredPath(x.Game.RomPath);
+                    string dest = Path.Combine(targetDir, Path.GetFileName(src));
+                    if (targetDir != dir && !string.Equals(src, dest, StringComparison.OrdinalIgnoreCase) && File.Exists(src))
+                    {
+                        try
+                        {
+                            if (!File.Exists(dest))
+                                File.Move(src, dest);
+                            x.Game.RomPath = dest;
+                        }
+                        catch { dest = src; }
+                    }
+                    lines.Add(Path.GetFileName(dest));
+                }
+
+                string m3uPath = Path.Combine(targetDir, $"{baseName}.m3u");
                 File.WriteAllLines(m3uPath, lines);
 
                 var existingM3u = Games.FirstOrDefault(x => string.Equals(NormalizePathKey(x.RomPath), NormalizePathKey(m3uPath), StringComparison.OrdinalIgnoreCase));
@@ -2173,13 +2212,59 @@ public class LibraryService
                 }
                 titles.Add(target.Title);
             }
-            Save();
+
+            // Also migrate any existing flat .m3u floppy sets into their own subfolder
+            foreach (var g in Games.ToList())
+            {
+                if (!string.Equals(Path.GetExtension(g.RomPath), ".m3u", StringComparison.OrdinalIgnoreCase) || !File.Exists(g.RomPath))
+                    continue;
+                string? dir = Path.GetDirectoryName(g.RomPath);
+                if (string.IsNullOrEmpty(dir)) continue;
+                string baseName = SanitizeFileName(Path.GetFileNameWithoutExtension(g.RomPath));
+                if (string.Equals(Path.GetFileName(dir), baseName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                try
+                {
+                    var refLines = File.ReadAllLines(g.RomPath)
+                        .Select(l => l.Trim())
+                        .Where(l => !string.IsNullOrEmpty(l) && !l.StartsWith('#'))
+                        .ToList();
+                    if (refLines.Count < 2) continue;
+
+                    var fullDiscs = refLines
+                        .Select(l => Path.GetFullPath(Path.IsPathRooted(l) ? l : Path.Combine(dir, l)))
+                        .ToList();
+                    if (!fullDiscs.All(p => File.Exists(p) && string.Equals(Path.GetDirectoryName(p), dir, StringComparison.OrdinalIgnoreCase) && IsSelfContainedDisc(p)))
+                        continue;
+
+                    string subDir = Path.Combine(dir, baseName);
+                    Directory.CreateDirectory(subDir);
+                    var newLines = new List<string>(fullDiscs.Count);
+                    foreach (var d in fullDiscs)
+                    {
+                        string dest = Path.Combine(subDir, Path.GetFileName(d));
+                        if (!File.Exists(dest))
+                            File.Move(d, dest);
+                        newLines.Add(Path.GetFileName(dest));
+                    }
+                    string newM3u = Path.Combine(subDir, Path.GetFileName(g.RomPath));
+                    File.WriteAllLines(newM3u, newLines);
+                    try { File.Delete(g.RomPath); } catch { }
+                    g.RomPath = newM3u;
+                    if (!titles.Contains(g.Title)) titles.Add(g.Title);
+                }
+                catch { }
+            }
+
+            if (titles.Count > 0 || merged > 0)
+                Save();
         }
 
         if (disp != null && !disp.CheckAccess()) disp.Invoke(Apply);
         else Apply();
 
-        return new MultiDiscGroupResult(groups.Count, merged, titles);
+        return new MultiDiscGroupResult(Math.Max(groups.Count, titles.Count), merged, titles);
     }
 
     /// <summary>

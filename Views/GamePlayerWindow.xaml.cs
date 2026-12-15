@@ -112,6 +112,21 @@ public partial class GamePlayerWindow : Window
     private async Task LaunchPlayerAsync()
     {
         var game = App.Library.Games.FirstOrDefault(g => g.Id == _gameId);
+        if (game == null && _gameId.EndsWith("__nodisk", StringComparison.Ordinal))
+        {
+            string sysId = _gameId[..^"__nodisk".Length];
+            var nodiskSys = ConsoleSystem.GetById(sysId);
+            if (nodiskSys != null)
+            {
+                game = new GameEntry
+                {
+                    Id = _gameId,
+                    SystemId = nodiskSys.Id,
+                    Title = $"{nodiskSys.ShortName} (Senza disco)",
+                    RomPath = ""
+                };
+            }
+        }
         var system = game != null ? ConsoleSystem.GetById(game.SystemId) : null;
         if (game == null || system == null)
         {
@@ -120,7 +135,7 @@ public partial class GamePlayerWindow : Window
             return;
         }
 
-        if (!File.Exists(game.RomPath))
+        if (!string.IsNullOrEmpty(game.RomPath) && !File.Exists(game.RomPath))
         {
             MessageBox.Show(this, $"File ROM non trovato:\n{game.RomPath}", "OpenEmuWin", MessageBoxButton.OK, MessageBoxImage.Warning);
             Close();

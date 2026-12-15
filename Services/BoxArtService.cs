@@ -236,16 +236,15 @@ public class BoxArtService
         if (wiki != null)
             return new BoxArtFetchResult(wiki, "Wikipedia", resolvedTitle);
 
-        // Source 6: Web Image Search fallback (Wikimedia Commons + Bing Images)
-        var webUrls = await SearchWebCoverUrlsAsync(allTitles.FirstOrDefault() ?? game.Title, system.ShortName, ct);
-        foreach (var (u, src) in webUrls.Take(3))
-        {
-            var saved = await DownloadAndValidateImageAsync(game.Id, u, ct);
-            if (saved != null)
-                return new BoxArtFetchResult(saved, src, resolvedTitle);
-        }
-
         return new BoxArtFetchResult(null, null, resolvedTitle);
+    }
+
+    public void ClearBoxArt(GameEntry game)
+    {
+        DeleteExistingCovers(game.Id);
+        game.CoverArtPath = null;
+        game.CoverSource = null;
+        game.CoverFetchAttempted = true;
     }
 
     public string SetCustomBoxArt(GameEntry game, string sourceImagePath)

@@ -38,18 +38,22 @@
 #define RETRO_ENV_SET_MESSAGE                6
 #define RETRO_ENV_GET_SYSTEM_DIRECTORY       9
 #define RETRO_ENV_SET_PIXEL_FORMAT          10
-#define RETRO_ENV_SET_KEYBOARD_CALLBACK     12
-#define RETRO_ENV_SET_HW_RENDER             14
-#define RETRO_ENV_GET_VARIABLE              15
-#define RETRO_ENV_SET_VARIABLES             16
-#define RETRO_ENV_GET_VARIABLE_UPDATE       17
-#define RETRO_ENV_GET_LOG_INTERFACE         27
-#define RETRO_ENV_GET_CORE_ASSETS_DIRECTORY 30
-#define RETRO_ENV_GET_SAVE_DIRECTORY        31
-#define RETRO_ENV_SET_SYSTEM_AV_INFO        32
-#define RETRO_ENV_SET_GEOMETRY              37
-#define RETRO_ENV_GET_LIBRETRO_PATH         38
-#define RETRO_ENV_GET_PREFERRED_HW_RENDER   56
+#define RETRO_ENV_SET_KEYBOARD_CALLBACK          12
+#define RETRO_ENV_SET_DISK_CONTROL_INTERFACE     13
+#define RETRO_ENV_SET_HW_RENDER                  14
+#define RETRO_ENV_GET_VARIABLE                   15
+#define RETRO_ENV_SET_VARIABLES                  16
+#define RETRO_ENV_GET_VARIABLE_UPDATE            17
+#define RETRO_ENV_SET_SUPPORT_NO_GAME            18
+#define RETRO_ENV_GET_LOG_INTERFACE              27
+#define RETRO_ENV_GET_CORE_ASSETS_DIRECTORY      30
+#define RETRO_ENV_GET_SAVE_DIRECTORY             31
+#define RETRO_ENV_SET_SYSTEM_AV_INFO             32
+#define RETRO_ENV_SET_GEOMETRY                   37
+#define RETRO_ENV_GET_LIBRETRO_PATH              38
+#define RETRO_ENV_GET_LED_INTERFACE              (46 | 0x10000)
+#define RETRO_ENV_GET_PREFERRED_HW_RENDER        56
+#define RETRO_ENV_SET_DISK_CONTROL_EXT_INTERFACE (58 | 0x10000)
 
 #ifndef GL_BGRA_EXT
 #define GL_BGRA_EXT 0x80E1
@@ -144,6 +148,52 @@ typedef struct {
 } retro_system_av_info_t;
 
 typedef struct {
+    const char* path;
+    const void* data;
+    size_t size;
+    const char* meta;
+} retro_game_info_t;
+
+typedef bool (*retro_set_eject_state_t)(bool ejected);
+typedef bool (*retro_get_eject_state_t)(void);
+typedef unsigned (*retro_get_image_index_t)(void);
+typedef bool (*retro_set_image_index_t)(unsigned index);
+typedef unsigned (*retro_get_num_images_t)(void);
+typedef bool (*retro_replace_image_index_t)(unsigned index, const retro_game_info_t* info);
+typedef bool (*retro_add_image_index_t)(void);
+typedef bool (*retro_set_initial_image_t)(unsigned index, const char* path);
+typedef bool (*retro_get_image_path_t)(unsigned index, char* path, size_t len);
+typedef bool (*retro_get_image_label_t)(unsigned index, char* label, size_t len);
+typedef void (__cdecl *retro_set_led_state_t)(int led, int state);
+
+typedef struct {
+    retro_set_led_state_t set_led_state;
+} retro_led_interface_t;
+
+typedef struct {
+    retro_set_eject_state_t set_eject_state;
+    retro_get_eject_state_t get_eject_state;
+    retro_get_image_index_t get_image_index;
+    retro_set_image_index_t set_image_index;
+    retro_get_num_images_t get_num_images;
+    retro_replace_image_index_t replace_image_index;
+    retro_add_image_index_t add_image_index;
+} retro_disk_control_callback_t;
+
+typedef struct {
+    retro_set_eject_state_t set_eject_state;
+    retro_get_eject_state_t get_eject_state;
+    retro_get_image_index_t get_image_index;
+    retro_set_image_index_t set_image_index;
+    retro_get_num_images_t get_num_images;
+    retro_replace_image_index_t replace_image_index;
+    retro_add_image_index_t add_image_index;
+    retro_set_initial_image_t set_initial_image;
+    retro_get_image_path_t get_image_path;
+    retro_get_image_label_t get_image_label;
+} retro_disk_control_ext_callback_t;
+
+typedef struct {
     unsigned context_type;
     void (*context_reset)(void);
     uintptr_t (*get_current_framebuffer)(void);
@@ -214,6 +264,14 @@ static struct {
     int message_dirty;
     char message_buf[512];
 
+    int supports_no_game;
+    int has_disk_control;
+    int has_disk_ext;
+    retro_disk_control_ext_callback_t disk_cb;
+
+    int led_states[16];
+    uint32_t led_seen_mask;
+
     /* Hardware OpenGL state */
     int hw_requested;
     int hw_active;
@@ -249,6 +307,13 @@ static void safe_copy(char* dst, int cap, const char* src) {
 static void shim_log_cb(int level, const char* fmt, ...) {
     (void)level;
     (void)fmt;
+}
+
+static void __cdecl shim_set_led_state_cb(int led, int state) {
+    if (led >= 0 && led < 16) {
+        g_shim.led_states[led] = state;
+        g_shim.led_seen_mask |= (1u << led);
+    }
 }
 
 static const char* find_kv(const kv_entry_t* arr, int count, const char* key) {
@@ -560,6 +625,40 @@ static bool __cdecl shim_environment_cb(unsigned cmd, void* data) {
         }
         return false;
 
+    case RETRO_ENV_SET_SUPPORT_NO_GAME:
+        if (data) {
+            g_shim.supports_no_game = *(bool*)data ? 1 : 0;
+            return true;
+        }
+        return false;
+
+    case RETRO_ENV_SET_DISK_CONTROL_INTERFACE:
+        if (data) {
+            const retro_disk_control_callback_t* dcb = (const retro_disk_control_callback_t*)data;
+            memset(&g_shim.disk_cb, 0, sizeof(g_shim.disk_cb));
+            memcpy(&g_shim.disk_cb, dcb, sizeof(retro_disk_control_callback_t));
+            g_shim.has_disk_control = 1;
+            g_shim.has_disk_ext = 0;
+            return true;
+        }
+        memset(&g_shim.disk_cb, 0, sizeof(g_shim.disk_cb));
+        g_shim.has_disk_control = 0;
+        g_shim.has_disk_ext = 0;
+        return true;
+
+    case RETRO_ENV_SET_DISK_CONTROL_EXT_INTERFACE:
+        if (data) {
+            const retro_disk_control_ext_callback_t* dcb = (const retro_disk_control_ext_callback_t*)data;
+            memcpy(&g_shim.disk_cb, dcb, sizeof(retro_disk_control_ext_callback_t));
+            g_shim.has_disk_control = 1;
+            g_shim.has_disk_ext = 1;
+            return true;
+        }
+        memset(&g_shim.disk_cb, 0, sizeof(g_shim.disk_cb));
+        g_shim.has_disk_control = 0;
+        g_shim.has_disk_ext = 0;
+        return true;
+
     case RETRO_ENV_GET_PREFERRED_HW_RENDER:
         if (data) {
             *(unsigned*)data = RETRO_HW_CONTEXT_OPENGL;
@@ -583,6 +682,14 @@ static bool __cdecl shim_environment_cb(unsigned cmd, void* data) {
     case RETRO_ENV_GET_LOG_INTERFACE:
         if (data) {
             ((retro_log_cb_t*)data)->log = shim_log_cb;
+            return true;
+        }
+        return false;
+
+    case RETRO_ENV_GET_LED_INTERFACE:
+    case 46:
+        if (data) {
+            ((retro_led_interface_t*)data)->set_led_state = shim_set_led_state_cb;
             return true;
         }
         return false;
@@ -883,6 +990,12 @@ SHIM_EXPORT void __cdecl shim_reset(const char* system_dir, const char* save_dir
     g_shim.pending_sr = 0.0;
     g_shim.message_dirty = 0;
     g_shim.message_buf[0] = '\0';
+    g_shim.supports_no_game = 0;
+    g_shim.has_disk_control = 0;
+    g_shim.has_disk_ext = 0;
+    memset(&g_shim.disk_cb, 0, sizeof(g_shim.disk_cb));
+    memset(g_shim.led_states, 0, sizeof(g_shim.led_states));
+    g_shim.led_seen_mask = 0;
 }
 
 SHIM_EXPORT void __cdecl shim_set_option(const char* key, const char* value) {
@@ -986,4 +1099,72 @@ SHIM_EXPORT int __cdecl shim_consume_message(char* dst_utf8, int max_bytes) {
     safe_copy(dst_utf8, max_bytes, g_shim.message_buf);
     g_shim.message_dirty = 0;
     return 1;
+}
+
+SHIM_EXPORT int __cdecl shim_supports_no_game(void) {
+    return g_shim.supports_no_game;
+}
+
+SHIM_EXPORT int __cdecl shim_disk_has_control(void) {
+    return g_shim.has_disk_control && g_shim.disk_cb.get_num_images && g_shim.disk_cb.set_eject_state;
+}
+
+SHIM_EXPORT int __cdecl shim_disk_get_eject_state(void) {
+    if (!g_shim.has_disk_control || !g_shim.disk_cb.get_eject_state) return 0;
+    return g_shim.disk_cb.get_eject_state() ? 1 : 0;
+}
+
+SHIM_EXPORT int __cdecl shim_disk_set_eject_state(int ejected) {
+    if (!g_shim.has_disk_control || !g_shim.disk_cb.set_eject_state) return 0;
+    return g_shim.disk_cb.set_eject_state(ejected != 0) ? 1 : 0;
+}
+
+SHIM_EXPORT unsigned __cdecl shim_disk_get_num_images(void) {
+    if (!g_shim.has_disk_control || !g_shim.disk_cb.get_num_images) return 0;
+    return g_shim.disk_cb.get_num_images();
+}
+
+SHIM_EXPORT unsigned __cdecl shim_disk_get_image_index(void) {
+    if (!g_shim.has_disk_control || !g_shim.disk_cb.get_image_index) return 0;
+    return g_shim.disk_cb.get_image_index();
+}
+
+SHIM_EXPORT int __cdecl shim_disk_set_image_index(unsigned index) {
+    if (!g_shim.has_disk_control || !g_shim.disk_cb.set_image_index) return 0;
+    return g_shim.disk_cb.set_image_index(index) ? 1 : 0;
+}
+
+SHIM_EXPORT int __cdecl shim_disk_add_image_index(void) {
+    if (!g_shim.has_disk_control || !g_shim.disk_cb.add_image_index) return 0;
+    return g_shim.disk_cb.add_image_index() ? 1 : 0;
+}
+
+SHIM_EXPORT int __cdecl shim_disk_replace_image_index(unsigned index, const char* path_utf8) {
+    if (!g_shim.has_disk_control || !g_shim.disk_cb.replace_image_index) return 0;
+    if (!path_utf8 || !path_utf8[0])
+        return g_shim.disk_cb.replace_image_index(index, NULL) ? 1 : 0;
+    retro_game_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.path = path_utf8;
+    return g_shim.disk_cb.replace_image_index(index, &info) ? 1 : 0;
+}
+
+SHIM_EXPORT int __cdecl shim_disk_get_image_label(unsigned index, char* dst_utf8, int max_bytes) {
+    if (!dst_utf8 || max_bytes <= 0) return 0;
+    dst_utf8[0] = '\0';
+    if (!g_shim.has_disk_control || !g_shim.has_disk_ext) return 0;
+    if (g_shim.disk_cb.get_image_label && g_shim.disk_cb.get_image_label(index, dst_utf8, (size_t)max_bytes) && dst_utf8[0])
+        return 1;
+    if (g_shim.disk_cb.get_image_path && g_shim.disk_cb.get_image_path(index, dst_utf8, (size_t)max_bytes) && dst_utf8[0])
+        return 1;
+    return 0;
+}
+
+SHIM_EXPORT uint32_t __cdecl shim_get_led_seen_mask(void) {
+    return g_shim.led_seen_mask;
+}
+
+SHIM_EXPORT int __cdecl shim_get_led_state(int led) {
+    if (led < 0 || led >= 16) return 0;
+    return g_shim.led_states[led];
 }

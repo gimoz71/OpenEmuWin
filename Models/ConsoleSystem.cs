@@ -1252,7 +1252,7 @@ public class ConsoleSystem
             OpenVgdbSystemNames = new[] { "Amiga", "Commodore Amiga" },
             AccentColor = "#E53935",
             IconGlyph = "AMI",
-            Extensions = new[] { ".lha", ".adf", ".hdf", ".ipf", ".dms", ".m3u" },
+            Extensions = new[] { ".lha", ".adf", ".hdf", ".ipf", ".dms", ".m3u", ".uae" },
             Hints = new[] { "amiga", "commodore amiga", "amiga 500", "amiga 1200", "puae", "whdload" },
             KeepArchive = true,
             IsHomeComputer = true,
@@ -1317,6 +1317,122 @@ public class ConsoleSystem
             BoxAspectRatio = 0.78,
             ControllerStyle = "snes",
             DefaultVideoFilter = VideoFilterMode.SmoothBilinear
+        },
+        new ConsoleSystem
+        {
+            Id = "msx",
+            Name = "MSX / MSX2",
+            ShortName = "MSX",
+            Manufacturer = "Microsoft / ASCII",
+            CoreName = "blueMSX",
+            CoreDllName = "bluemsx_libretro.dll",
+            CoreDownloadFile = "bluemsx_libretro.dll.zip",
+            CoreAssetsUrl = "https://buildbot.libretro.com/assets/system/blueMSX.zip",
+            CoreAssetsCheckPath = @"Machines\MSX2\config.ini",
+            ThumbnailSystemName = "Microsoft - MSX",
+            ThumbnailRepos = new[] { "Microsoft_-_MSX", "Microsoft_-_MSX2" },
+            OpenVgdbSystemNames = new[] { "MSX", "MSX2" },
+            AccentColor = "#1E88E5",
+            IconGlyph = "MSX",
+            Extensions = new[] { ".rom", ".mx1", ".mx2", ".dsk", ".cas", ".m3u" },
+            Hints = new[] { "msx", "msx2", "bluemsx" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "nes",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["bluemsx_msxtype"] = "Auto",
+                ["bluemsx_vdp_synctype"] = "Auto"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "zxspectrum",
+            Name = "Sinclair ZX Spectrum",
+            ShortName = "ZX Spectrum",
+            Manufacturer = "Sinclair Research",
+            CoreName = "FUSE",
+            CoreDllName = "fuse_libretro.dll",
+            CoreDownloadFile = "fuse_libretro.dll.zip",
+            ThumbnailSystemName = "Sinclair - ZX Spectrum",
+            ThumbnailRepos = new[] { "Sinclair_-_ZX_Spectrum" },
+            OpenVgdbSystemNames = new[] { "ZX Spectrum", "Sinclair ZX Spectrum" },
+            AccentColor = "#E53935",
+            IconGlyph = "ZX",
+            Extensions = new[] { ".tzx", ".tap", ".z80", ".sna", ".trd", ".dsk", ".m3u" },
+            Hints = new[] { "spectrum", "zx", "zxspectrum", "fuse" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["fuse_machine"] = "Spectrum 128K",
+                ["fuse_fast_load"] = "enabled"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "atarist",
+            Name = "Atari ST / STE",
+            ShortName = "Atari ST",
+            Manufacturer = "Atari",
+            CoreName = "Hatari",
+            CoreDllName = "hatari_libretro.dll",
+            CoreDownloadFile = "hatari_libretro.dll.zip",
+            ThumbnailSystemName = "Atari - ST",
+            ThumbnailRepos = new[] { "Atari_-_ST" },
+            OpenVgdbSystemNames = new[] { "Atari ST" },
+            AccentColor = "#00897B",
+            IconGlyph = "ST",
+            Extensions = new[] { ".st", ".msa", ".stx", ".dim", ".ipf", ".m3u" },
+            Hints = new[] { "atarist", "atari st", "hatari" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = true,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.74,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["hatari_machinetype"] = "st",
+                ["hatari_memory_size"] = "1024",
+                ["hatari_fast_floppy"] = "enabled",
+                ["hatari_drive_leds"] = "enabled"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "amstradcpc",
+            Name = "Amstrad CPC",
+            ShortName = "Amstrad CPC",
+            Manufacturer = "Amstrad",
+            CoreName = "Caprice32",
+            CoreDllName = "cap32_libretro.dll",
+            CoreDownloadFile = "cap32_libretro.dll.zip",
+            ThumbnailSystemName = "Amstrad - CPC",
+            ThumbnailRepos = new[] { "Amstrad_-_CPC" },
+            OpenVgdbSystemNames = new[] { "Amstrad CPC" },
+            AccentColor = "#8E24AA",
+            IconGlyph = "CPC",
+            Extensions = new[] { ".dsk", ".cdt", ".sna", ".cpr", ".m3u" },
+            Hints = new[] { "amstrad", "cpc", "amstradcpc", "cap32" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["cap32_model"] = "6128",
+                ["cap32_autorun"] = "enabled"
+            }
         }
     };
 

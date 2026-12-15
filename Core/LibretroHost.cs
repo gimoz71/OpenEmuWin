@@ -36,6 +36,7 @@ public sealed class LibretroHost : IDisposable
     private LibretroNative.RetroGetSystemInfoDelegate? _retroGetSystemInfo;
     private LibretroNative.RetroGetSystemAvInfoDelegate? _retroGetSystemAvInfo;
     private LibretroNative.RetroLoadGameDelegate? _retroLoadGame;
+    private LibretroNative.RetroLoadGamePtrDelegate? _retroLoadGamePtr;
     private LibretroNative.RetroSerializeSizeDelegate? _retroSerializeSize;
     private LibretroNative.RetroSerializeDelegate? _retroSerialize;
     private LibretroNative.RetroUnserializeDelegate? _retroUnserialize;
@@ -217,6 +218,122 @@ public sealed class LibretroHost : IDisposable
     {
         if (!_running || _retroSetControllerPortDevice == null) return;
         RunOnCoreThread(() => _retroSetControllerPortDevice?.Invoke(port, device));
+    }
+
+    public uint GetLedSnapshot(int[] statesOut)
+    {
+        if (!_running) return 0;
+        uint mask = LibretroShimLoader.GetLedSeenMask();
+        int len = Math.Min(statesOut.Length, 16);
+        for (int i = 0; i < len; i++)
+            statesOut[i] = LibretroShimLoader.GetLedState(i);
+        return mask;
+    }
+
+    public sealed record DiskStatus(bool HasControl, bool IsEjected, uint Count, uint CurrentIndex, List<string> Labels);
+
+    public DiskStatus GetDiskStatus()
+    {
+        if (!_running) return new DiskStatus(false, false, 0, 0, new());
+        DiskStatus result = new(false, false, 0, 0, new());
+        RunOnCoreThread(() =>
+        {
+            if (LibretroShimLoader.DiskHasControl() == 0) return;
+            bool ejected = LibretroShimLoader.DiskGetEjectState() != 0;
+            uint count = LibretroShimLoader.DiskGetNumImages();
+            uint cur = LibretroShimLoader.DiskGetImageIndex();
+            var labels = new List<string>((int)Math.Min(count, 64));
+            IntPtr buf = Marshal.AllocHGlobal(512);
+            try
+            {
+                for (uint i = 0; i < count && i < 64; i++)
+                {
+                    string lbl = "";
+                    if (LibretroShimLoader.DiskGetImageLabel(i, buf, 512) != 0)
+                    {
+                        lbl = Marshal.PtrToStringUTF8(buf) ?? "";
+                        if (lbl.Contains('\\') || lbl.Contains('/'))
+                            lbl = Path.GetFileName(lbl);
+                    }
+                    labels.Add(string.IsNullOrWhiteSpace(lbl) ? $"Disco {i + 1}" : lbl);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+            result = new DiskStatus(true, ejected, count, cur, labels);
+        });
+        return result;
+    }
+
+    public bool SetDiskEjected(bool ejected)
+    {
+        if (!_running) return false;
+        bool ok = false;
+        RunOnCoreThread(() =>
+        {
+            if (LibretroShimLoader.DiskHasControl() != 0)
+                ok = LibretroShimLoader.DiskSetEjectState(ejected ? 1 : 0) != 0;
+        });
+        return ok;
+    }
+
+    public bool SwitchDisk(uint index)
+    {
+        if (!_running) return false;
+        bool ok = false;
+        RunOnCoreThread(() =>
+        {
+            if (LibretroShimLoader.DiskHasControl() == 0) return;
+            bool wasEjected = LibretroShimLoader.DiskGetEjectState() != 0;
+            if (!wasEjected)
+                LibretroShimLoader.DiskSetEjectState(1);
+            ok = LibretroShimLoader.DiskSetImageIndex(index) != 0;
+            LibretroShimLoader.DiskSetEjectState(0);
+        });
+        return ok;
+    }
+
+    public bool InsertDiskFile(string filePath)
+    {
+        if (!_running || string.IsNullOrWhiteSpace(filePath)) return false;
+        bool ok = false;
+        RunOnCoreThread(() =>
+        {
+            if (LibretroShimLoader.DiskHasControl() == 0) return;
+            bool wasEjected = LibretroShimLoader.DiskGetEjectState() != 0;
+            if (!wasEjected)
+                LibretroShimLoader.DiskSetEjectState(1);
+
+            uint count = LibretroShimLoader.DiskGetNumImages();
+            uint targetIdx;
+            if (count == 0)
+            {
+                if (LibretroShimLoader.DiskAddImageIndex() == 0) return;
+                targetIdx = 0;
+            }
+            else
+            {
+                targetIdx = LibretroShimLoader.DiskGetImageIndex();
+                if (targetIdx >= count) targetIdx = 0;
+            }
+
+            IntPtr pathPtr = Marshal.StringToCoTaskMemUTF8(filePath);
+            try
+            {
+                if (LibretroShimLoader.DiskReplaceImageIndex(targetIdx, pathPtr) != 0)
+                {
+                    LibretroShimLoader.DiskSetImageIndex(targetIdx);
+                    ok = LibretroShimLoader.DiskSetEjectState(0) != 0 || true;
+                }
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(pathPtr);
+            }
+        });
+        return ok;
     }
     public void SetVideoFilter(VideoFilterMode mode) => _videoFilter = mode;
 
@@ -501,6 +618,7 @@ public sealed class LibretroHost : IDisposable
             _retroGetSystemInfo = GetFunc<LibretroNative.RetroGetSystemInfoDelegate>("retro_get_system_info");
             _retroGetSystemAvInfo = GetFunc<LibretroNative.RetroGetSystemAvInfoDelegate>("retro_get_system_av_info");
             _retroLoadGame = GetFunc<LibretroNative.RetroLoadGameDelegate>("retro_load_game");
+            _retroLoadGamePtr = GetFunc<LibretroNative.RetroLoadGamePtrDelegate>("retro_load_game");
             _retroSerializeSize = GetFunc<LibretroNative.RetroSerializeSizeDelegate>("retro_serialize_size");
             _retroSerialize = GetFunc<LibretroNative.RetroSerializeDelegate>("retro_serialize");
             _retroUnserialize = GetFunc<LibretroNative.RetroUnserializeDelegate>("retro_unserialize");
@@ -522,31 +640,42 @@ public sealed class LibretroHost : IDisposable
 
             _retroInit();
 
-            var gameInfo = new LibretroNative.RetroGameInfo();
-            IntPtr romPathPtr = Marshal.StringToCoTaskMemUTF8(romPath);
-            IntPtr romDataPtr = IntPtr.Zero;
-
-            try
+            if (string.IsNullOrWhiteSpace(romPath))
             {
-                gameInfo.Path = romPathPtr;
-                if (!sysInfo.NeedFullpath)
-                {
-                    byte[] romBytes = File.ReadAllBytes(romPath);
-                    romDataPtr = Marshal.AllocHGlobal(romBytes.Length);
-                    Marshal.Copy(romBytes, 0, romDataPtr, romBytes.Length);
-                    gameInfo.Data = romDataPtr;
-                    gameInfo.Size = (UIntPtr)romBytes.Length;
-                }
-
-                if (!_retroLoadGame(ref gameInfo))
-                    throw new InvalidOperationException("Il core non è riuscito a caricare la ROM selezionata.");
+                if (LibretroShimLoader.SupportsNoGame() == 0)
+                    throw new InvalidOperationException("Questo core richiede un file gioco/disco per avviarsi.");
+                if (!_retroLoadGamePtr(IntPtr.Zero))
+                    throw new InvalidOperationException("Il core non è riuscito ad avviarsi senza disco.");
                 _gameLoaded = true;
             }
-            finally
+            else
             {
-                Marshal.FreeCoTaskMem(romPathPtr);
-                if (romDataPtr != IntPtr.Zero)
-                    Marshal.FreeHGlobal(romDataPtr);
+                var gameInfo = new LibretroNative.RetroGameInfo();
+                IntPtr romPathPtr = Marshal.StringToCoTaskMemUTF8(romPath);
+                IntPtr romDataPtr = IntPtr.Zero;
+
+                try
+                {
+                    gameInfo.Path = romPathPtr;
+                    if (!sysInfo.NeedFullpath)
+                    {
+                        byte[] romBytes = File.ReadAllBytes(romPath);
+                        romDataPtr = Marshal.AllocHGlobal(romBytes.Length);
+                        Marshal.Copy(romBytes, 0, romDataPtr, romBytes.Length);
+                        gameInfo.Data = romDataPtr;
+                        gameInfo.Size = (UIntPtr)romBytes.Length;
+                    }
+
+                    if (!_retroLoadGame(ref gameInfo))
+                        throw new InvalidOperationException("Il core non è riuscito a caricare la ROM selezionata.");
+                    _gameLoaded = true;
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(romPathPtr);
+                    if (romDataPtr != IntPtr.Zero)
+                        Marshal.FreeHGlobal(romDataPtr);
+                }
             }
 
             LoadSram();
@@ -1691,6 +1820,7 @@ public sealed class LibretroHost : IDisposable
         _retroGetSystemInfo = null;
         _retroGetSystemAvInfo = null;
         _retroLoadGame = null;
+        _retroLoadGamePtr = null;
         _retroSerializeSize = null;
         _retroSerialize = null;
         _retroUnserialize = null;

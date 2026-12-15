@@ -1,0 +1,565 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using OpenEmuWin.Models;
+
+namespace OpenEmuWin.Views;
+
+public partial class HardwareConfigWindow : Window
+{
+    public sealed record OptionChoice(string Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private sealed record OptionSpec(string Key, string Title, string Hint, List<OptionChoice> Choices, bool IsPrimary = false);
+
+    private readonly ConsoleSystem _system;
+    private readonly GameEntry? _game;
+    private readonly bool _inGameRestart;
+    private readonly Dictionary<string, ComboBox> _combos = new(StringComparer.OrdinalIgnoreCase);
+    private bool _isUpdatingFilters;
+
+    public bool Saved { get; private set; }
+
+    public HardwareConfigWindow(ConsoleSystem system, GameEntry? game = null, bool inGameRestart = false)
+    {
+        InitializeComponent();
+        _system = system;
+        _game = game;
+        _inGameRestart = inGameRestart;
+
+        if (_game != null)
+        {
+            Title = $"Hardware — {_game.Title}";
+            TitleText.Text = _game.Title;
+            SubtitleText.Text = $"Override hardware per {_system.ShortName} (ha priorità sul default di sistema)";
+            ResetBtn.Content = "Usa default sistema";
+        }
+        else
+        {
+            Title = $"Hardware — {_system.Name}";
+            TitleText.Text = $"{_system.Name}";
+            SubtitleText.Text = "Configurazione hardware predefinita per tutti i programmi del sistema";
+            ResetBtn.Content = "Ripristina predefiniti";
+        }
+
+        if (_inGameRestart)
+            SaveBtn.Content = "Salva e riavvia";
+
+        BuildOptionsUi();
+        ApplyCompatibilityFilters();
+    }
+
+    private static List<OptionSpec> GetSpecsForSystem(string systemId) => systemId switch
+    {
+        "amiga" => new List<OptionSpec>
+        {
+            new("puae_model", "Modello Amiga", "Seleziona modello base, chipset (OCS/ECS/AGA) e Kickstart", new()
+            {
+                new("", "Predefinito (Auto)"),
+                new("A500OG", "Amiga 500 (OCS, KS 1.2, 512 KB Chip)"),
+                new("A500", "Amiga 500 (OCS, KS 1.3, 512K Chip + 512K Slow)"),
+                new("A500PLUS", "Amiga 500+ (ECS, KS 2.04, 1 MB Chip)"),
+                new("A600", "Amiga 600 (ECS, KS 3.1, 2 MB Chip)"),
+                new("A1200OG", "Amiga 1200 (AGA, KS 3.1, 2 MB Chip)"),
+                new("A1200", "Amiga 1200 (AGA, KS 3.1, 2 MB Chip + 8 MB Fast)"),
+                new("A4030", "Amiga 4000/030 (AGA, 2 MB Chip + 8 MB Fast)"),
+                new("A4040", "Amiga 4000/040 (AGA, 2 MB Chip + 8 MB Fast)"),
+            }, IsPrimary: true),
+            new("puae_cpu_model", "Processore (CPU)", "Filtrato automaticamente in base al modello Amiga scelto", new()
+            {
+                new("", "Predefinito (Auto)"),
+                new("68000", "Motorola 68000"),
+                new("68010", "Motorola 68010"),
+                new("68020", "Motorola 68020"),
+                new("68030", "Motorola 68030"),
+                new("68040", "Motorola 68040"),
+                new("68060", "Motorola 68060"),
+            }),
+            new("puae_chipmem_size", "Chip RAM", "Memoria grafica/sonora condivisa (filtrata per chipset OCS/ECS/AGA)", new()
+            {
+                new("", "Predefinito (da modello)"),
+                new("1", "512 KB (0.5 MB)"),
+                new("2", "1 MB"),
+                new("3", "1.5 MB"),
+                new("4", "2 MB"),
+            }),
+            new("puae_bogomem_size", "Slow / Bogo RAM", "Espansione memoria trapdoor ($C00000 — solo modelli OCS/500)", new()
+            {
+                new("", "Predefinito (da modello)"),
+                new("0", "Nessuna (0 KB)"),
+                new("2", "512 KB"),
+                new("4", "1 MB"),
+                new("6", "1.5 MB"),
+                new("7", "1.8 MB"),
+            }),
+            new("puae_fastmem_size", "Fast RAM (Zorro II)", "Espansione RAM veloce per giochi/app pesanti (es. Brilliance)", new()
+            {
+                new("", "Predefinito (da modello)"),
+                new("0", "Nessuna (0 MB)"),
+                new("1", "1 MB"),
+                new("2", "2 MB"),
+                new("4", "4 MB"),
+                new("8", "8 MB"),
+            }),
+        },
+        "dos" => new List<OptionSpec>
+        {
+            new("dosbox_pure_cpu_type", "Tipo CPU", "Alcuni giochi datati richiedono 386 (prefetch) o 486", new()
+            {
+                new("", "Predefinito (Auto)"),
+                new("386", "386 (Veloce)"),
+                new("386_slow", "386 (Compatibile)"),
+                new("386_prefetch", "386 (Prefetch)"),
+                new("486_slow", "486"),
+                new("pentium_slow", "Pentium"),
+            }, IsPrimary: true),
+            new("dosbox_pure_memory_size", "Memoria RAM (XMS / EMS)", "Quantità di RAM compatibile con la CPU selezionata", new()
+            {
+                new("", "Predefinito (16 MB)"),
+                new("none", "Disabilitata (solo 640 KB base)"),
+                new("4", "4 MB"),
+                new("8", "8 MB"),
+                new("16", "16 MB"),
+                new("24", "24 MB"),
+                new("32", "32 MB"),
+                new("64", "64 MB"),
+                new("128", "128 MB"),
+                new("256", "256 MB"),
+            }),
+            new("dosbox_pure_cycles", "Velocità / Cicli CPU", "Frequenza emulata per regolare la velocità dei giochi DOS", new()
+            {
+                new("", "Predefinito (Auto)"),
+                new("315", "8086 / IBM PC XT (~4.77 MHz)"),
+                new("1500", "286 / PC AT (~8 MHz)"),
+                new("5000", "386 SX (~16 MHz)"),
+                new("12000", "386 DX (~33 MHz)"),
+                new("28000", "486 DX2 (~66 MHz)"),
+                new("max", "Massima (Dynamic / Max)"),
+            }),
+        },
+        "c64" => new List<OptionSpec>
+        {
+            new("vice_ram_expansion_unit", "Espansione RAM (REU)", "Commodore 1700/1750/1764 RAM Expansion Unit", new()
+            {
+                new("", "Predefinito (Nessuna)"),
+                new("none", "Nessuna (64 KB base)"),
+                new("128kB", "128 KB (1700)"),
+                new("256kB", "256 KB (1764)"),
+                new("512kB", "512 KB (1750)"),
+                new("1024kB", "1 MB"),
+                new("2048kB", "2 MB"),
+                new("4096kB", "4 MB"),
+                new("16384kB", "16 MB"),
+            }),
+            new("vice_sid_model", "Chip Audio SID", "Modello di sintetizzatore sonoro Commodore", new()
+            {
+                new("", "Predefinito (Core)"),
+                new("6581", "MOS 6581 (C64 Originale)"),
+                new("8580", "MOS 8580 (C64C)"),
+                new("8580RD", "MOS 8580 + Digi Boost"),
+            }),
+        },
+        "msx" => new List<OptionSpec>
+        {
+            new("bluemsx_msxtype", "Modello MSX", "Seleziona la generazione di macchina emulata da blueMSX", new()
+            {
+                new("", "Predefinito (Auto)"),
+                new("MSX", "MSX (Standard 1983)"),
+                new("MSX2", "MSX2 (Grafica avanzata V9938)"),
+                new("MSX2+", "MSX2+ (Scrolling hardware V9958)"),
+                new("MSXturboR", "MSX turboR (R800 16-bit)"),
+            }, IsPrimary: true),
+            new("bluemsx_vdp_synctype", "Standard Video VDP", "Frequenza di scansione video", new()
+            {
+                new("", "Predefinito (Auto)"),
+                new("50Hz", "PAL (50 Hz — Europa)"),
+                new("60Hz", "NTSC (60 Hz — Giappone / US)"),
+            }),
+        },
+        "zxspectrum" => new List<OptionSpec>
+        {
+            new("fuse_machine", "Modello ZX Spectrum", "Seleziona modello, memoria (48K/128K) e lettore dischi (+3)", new()
+            {
+                new("", "Predefinito (Spectrum 128K)"),
+                new("Spectrum 48K", "ZX Spectrum 48K (Originale)"),
+                new("Spectrum 128K", "ZX Spectrum 128K (Audio AY)"),
+                new("Spectrum +2", "ZX Spectrum +2 (Datacorder integrato)"),
+                new("Spectrum +2A", "ZX Spectrum +2A"),
+                new("Spectrum +3", "ZX Spectrum +3 (Floppy 3\" integrato)"),
+                new("Pentagon 128K", "Pentagon 128K (Clone demos)"),
+            }, IsPrimary: true),
+            new("fuse_fast_load", "Caricamento rapido cassette", "Accelera il caricamento da file .tzx / .tap", new()
+            {
+                new("", "Predefinito (Attivo)"),
+                new("enabled", "Attivo (Veloce)"),
+                new("disabled", "Disattivo (Velocità reale nastro)"),
+            }),
+        },
+        "atarist" => new List<OptionSpec>
+        {
+            new("hatari_machinetype", "Modello Atari ST / STE", "Seleziona l'architettura hardware di base", new()
+            {
+                new("", "Predefinito (Atari ST)"),
+                new("st", "Atari ST (68000 @ 8 MHz)"),
+                new("megast", "Atari Mega ST (68000 @ 8 MHz, Blitter)"),
+                new("ste", "Atari STE (68000 @ 8 MHz, Blitter, Audio DMA)"),
+                new("megaste", "Atari Mega STE (68000 @ 16 MHz, Blitter)"),
+                new("tt", "Atari TT030 (68030 @ 32 MHz, TT-RAM)"),
+                new("falcon", "Atari Falcon 030 (68030 @ 16 MHz, DSP)"),
+            }, IsPrimary: true),
+            new("hatari_memory_size", "ST-RAM (Memoria principale)", "Quantità di RAM principale del sistema", new()
+            {
+                new("", "Predefinito (1 MB)"),
+                new("512", "512 KB (ST base)"),
+                new("1024", "1 MB (1040ST / STE standard)"),
+                new("2048", "2 MB"),
+                new("2560", "2.5 MB"),
+                new("4096", "4 MB (Max standard ST/STE)"),
+                new("8192", "8 MB"),
+                new("10240", "10 MB"),
+                new("14336", "14 MB (Max TT / Falcon)"),
+            }),
+            new("hatari_ttram_size", "TT-RAM (Fast RAM)", "Memoria veloce aggiuntiva per TT030 / Falcon", new()
+            {
+                new("", "Predefinito (0 MB)"),
+                new("0", "Nessuna (0 MB)"),
+                new("4", "4 MB"),
+                new("8", "8 MB"),
+                new("16", "16 MB"),
+                new("32", "32 MB"),
+                new("64", "64 MB"),
+                new("128", "128 MB"),
+                new("256", "256 MB"),
+            }),
+            new("hatari_cpu_level", "Processore (CPU)", "Famiglia Motorola 680x0 emulata", new()
+            {
+                new("", "Predefinito (da modello)"),
+                new("0", "Motorola 68000"),
+                new("1", "Motorola 68010"),
+                new("2", "Motorola 68020"),
+                new("3", "Motorola 68030"),
+                new("4", "Motorola 68040"),
+                new("6", "Motorola 68060"),
+            }),
+            new("hatari_cpu_clock", "Frequenza CPU", "Velocità di clock del processore", new()
+            {
+                new("", "Predefinito (da modello)"),
+                new("8", "8 MHz (Standard ST/STE)"),
+                new("16", "16 MHz (Mega STE / Falcon)"),
+                new("32", "32 MHz (TT030 / Turbo)"),
+            }),
+            new("hatari_blitter", "Chip Blitter (ST/STE)", "Accelerazione grafica hardware Blitter", new()
+            {
+                new("", "Predefinito (da modello)"),
+                new("disabled", "Disattivo (ST originale)"),
+                new("enabled", "Attivo (STE / Mega ST)"),
+            }),
+            new("hatari_monitor_type", "Tipo Monitor", "Uscita video Atari collegata", new()
+            {
+                new("", "Predefinito (RGB Colore)"),
+                new("rgb", "RGB Colore (SC1224 / TV)"),
+                new("mono", "Monocromatico Alta Ris. (SM124)"),
+                new("vga", "VGA (TT / Falcon)"),
+                new("tv", "TV Composito / RF"),
+            }),
+            new("hatari_fast_floppy", "Accesso Floppy veloce", "Accelera i tempi di lettura dei dischi .st / .msa", new()
+            {
+                new("", "Predefinito (Veloce)"),
+                new("enabled", "Veloce (Turbo)"),
+                new("disabled", "Reale (1x)"),
+            }),
+            new("hatari_drive_b_enable", "Secondo Drive Floppy (B:)", "Abilita il secondo lettore floppy", new()
+            {
+                new("", "Predefinito (Attivo)"),
+                new("enabled", "Attivo"),
+                new("disabled", "Disattivo (Solo Drive A:)"),
+            }),
+        },
+        "amstradcpc" => new List<OptionSpec>
+        {
+            new("cap32_model", "Modello Amstrad CPC", "Seleziona modello con cassette (464) o floppy 3\" (6128)", new()
+            {
+                new("", "Predefinito (CPC 6128)"),
+                new("464", "Amstrad CPC 464 (64 KB, Cassette)"),
+                new("664", "Amstrad CPC 664 (64 KB, Floppy 3\")"),
+                new("6128", "Amstrad CPC 6128 (128 KB, Floppy 3\")"),
+                new("6128+", "Amstrad 6128 Plus (4096 colori)"),
+            }, IsPrimary: true),
+            new("cap32_ram", "Espansione RAM", "Memoria totale disponibile per il CPC", new()
+            {
+                new("", "Predefinito (da modello)"),
+                new("64", "64 KB"),
+                new("128", "128 KB"),
+                new("256", "256 KB"),
+                new("576", "576 KB (DK'tronics)"),
+            }),
+        },
+        _ => new List<OptionSpec>()
+    };
+
+    private void BuildOptionsUi()
+    {
+        PrimarySectionPanel.Children.Clear();
+        SecondaryGrid.Children.Clear();
+        _combos.Clear();
+
+        var specs = GetSpecsForSystem(_system.Id);
+        var currentMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (_game != null && App.Library.Settings.GameHardwareOptions.TryGetValue(_game.Id, out var gMap))
+        {
+            foreach (var kv in gMap) currentMap[kv.Key] = kv.Value;
+        }
+        else if (_game == null && App.Library.Settings.SystemHardwareOptions.TryGetValue(_system.Id, out var sMap))
+        {
+            foreach (var kv in sMap) currentMap[kv.Key] = kv.Value;
+        }
+
+        var secondarySpecs = specs.Where(s => !s.IsPrimary).ToList();
+        DetailsHeaderText.Visibility = secondarySpecs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PrimarySectionPanel.Visibility = specs.Any(s => s.IsPrimary) ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var spec in specs)
+        {
+            var card = new Border
+            {
+                Background = new SolidColorBrush(spec.IsPrimary
+                    ? Color.FromRgb(0x1B, 0x24, 0x36)
+                    : Color.FromRgb(0x1E, 0x21, 0x2B)),
+                BorderBrush = new SolidColorBrush(spec.IsPrimary
+                    ? Color.FromRgb(0x3B, 0x6B, 0xB8)
+                    : Color.FromRgb(0x2F, 0x34, 0x44)),
+                BorderThickness = new Thickness(spec.IsPrimary ? 1.4 : 1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(13, 10, 13, 11),
+                Margin = spec.IsPrimary
+                    ? new Thickness(0)
+                    : new Thickness(0, 0, 8, 8)
+            };
+
+            var stack = new StackPanel();
+            if (spec.IsPrimary)
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "MACCHINA DI BASE",
+                    FontSize = 10,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x78, 0xB8, 0xFF)),
+                    Margin = new Thickness(0, 0, 0, 3)
+                });
+            }
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = spec.Title,
+                FontSize = spec.IsPrimary ? 14 : 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = spec.Hint,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0x9C, 0xAF)),
+                Margin = new Thickness(0, 2, 0, 8),
+                TextWrapping = TextWrapping.Wrap
+            });
+
+            var combo = new ComboBox
+            {
+                Height = spec.IsPrimary ? 32 : 29,
+                FontSize = 12,
+                Tag = spec.Choices,
+                SelectedValuePath = nameof(OptionChoice.Value),
+                ItemsSource = spec.Choices
+            };
+
+            string currentVal = currentMap.TryGetValue(spec.Key, out var v) ? v : "";
+            combo.SelectedValue = spec.Choices.Any(c => string.Equals(c.Value, currentVal, StringComparison.OrdinalIgnoreCase))
+                ? spec.Choices.First(c => string.Equals(c.Value, currentVal, StringComparison.OrdinalIgnoreCase)).Value
+                : "";
+
+            if (spec.Key is "puae_model" or "dosbox_pure_cpu_type")
+                combo.SelectionChanged += (_, _) => ApplyCompatibilityFilters();
+
+            stack.Children.Add(combo);
+            card.Child = stack;
+
+            if (spec.IsPrimary)
+                PrimarySectionPanel.Children.Add(card);
+            else
+                SecondaryGrid.Children.Add(card);
+
+            _combos[spec.Key] = combo;
+        }
+    }
+
+    private void ApplyCompatibilityFilters()
+    {
+        if (_isUpdatingFilters) return;
+        _isUpdatingFilters = true;
+        try
+        {
+            if (_system.Id == "amiga")
+            {
+                string model = _combos.TryGetValue("puae_model", out var mCb) ? (mCb.SelectedValue?.ToString() ?? "") : "";
+                FilterCombo("puae_cpu_model", val => IsAmigaCpuCompatible(model, val));
+                FilterCombo("puae_chipmem_size", val => IsAmigaChipMemCompatible(model, val));
+                FilterCombo("puae_bogomem_size", val => IsAmigaBogoMemCompatible(model, val));
+            }
+            else if (_system.Id == "dos")
+            {
+                string cpu = _combos.TryGetValue("dosbox_pure_cpu_type", out var cCb) ? (cCb.SelectedValue?.ToString() ?? "") : "";
+                FilterCombo("dosbox_pure_memory_size", val => IsDosRamCompatible(cpu, val));
+            }
+            else if (_system.Id == "atarist")
+            {
+                string model = _combos.TryGetValue("hatari_machinetype", out var mCb) ? (mCb.SelectedValue?.ToString() ?? "") : "";
+                FilterCombo("hatari_memory_size", val => IsAtariStRamCompatible(model, val));
+                FilterCombo("hatari_ttram_size", val => IsAtariTtRamCompatible(model, val));
+                FilterCombo("hatari_cpu_level", val => IsAtariCpuCompatible(model, val));
+                FilterCombo("hatari_cpu_clock", val => IsAtariClockCompatible(model, val));
+                FilterCombo("hatari_blitter", val => IsAtariBlitterCompatible(model, val));
+            }
+        }
+        finally
+        {
+            _isUpdatingFilters = false;
+        }
+    }
+
+    private void FilterCombo(string key, Func<string, bool> predicate)
+    {
+        if (!_combos.TryGetValue(key, out var combo) || combo.Tag is not List<OptionChoice> allChoices)
+            return;
+
+        string prev = combo.SelectedValue?.ToString() ?? "";
+        var filtered = allChoices.Where(c => string.IsNullOrEmpty(c.Value) || predicate(c.Value)).ToList();
+        combo.ItemsSource = filtered;
+
+        if (filtered.Any(c => string.Equals(c.Value, prev, StringComparison.OrdinalIgnoreCase)))
+            combo.SelectedValue = prev;
+        else
+            combo.SelectedValue = "";
+    }
+
+    private static bool IsAmigaCpuCompatible(string model, string cpu) => model switch
+    {
+        "A500OG" or "A500" => cpu is "68000" or "68010",
+        "A500PLUS" or "A600" => cpu is "68000" or "68010" or "68020",
+        "A1200OG" or "A1200" => cpu is "68020" or "68030" or "68040" or "68060",
+        "A4030" or "A4040" => cpu is "68030" or "68040" or "68060",
+        _ => true
+    };
+
+    private static bool IsAtariStRamCompatible(string model, string ramKb) => model switch
+    {
+        "st" or "megast" or "ste" or "megaste" => ramKb is "512" or "1024" or "2048" or "2560" or "4096",
+        "tt" or "falcon" => ramKb is "1024" or "2048" or "4096" or "8192" or "10240" or "14336",
+        _ => true
+    };
+
+    private static bool IsAtariTtRamCompatible(string model, string ttRamMb) => model switch
+    {
+        "tt" or "falcon" => true,
+        "st" or "megast" or "ste" or "megaste" => ttRamMb == "0",
+        _ => true
+    };
+
+    private static bool IsAtariCpuCompatible(string model, string cpuLevel) => model switch
+    {
+        "st" or "megast" or "ste" => cpuLevel is "0" or "1",
+        "megaste" => cpuLevel is "0" or "1" or "2",
+        "tt" or "falcon" => cpuLevel is "3" or "4" or "6",
+        _ => true
+    };
+
+    private static bool IsAtariClockCompatible(string model, string mhz) => model switch
+    {
+        "st" or "megast" or "ste" => mhz is "8" or "16",
+        "megaste" => mhz is "8" or "16",
+        "tt" or "falcon" => mhz is "16" or "32",
+        _ => true
+    };
+
+    private static bool IsAtariBlitterCompatible(string model, string blitter) => model switch
+    {
+        "ste" or "megaste" => blitter == "enabled",
+        "tt" or "falcon" => blitter == "disabled",
+        _ => true
+    };
+
+    private static bool IsAmigaChipMemCompatible(string model, string chip) => model switch
+    {
+        "A500OG" or "A500" => chip is "1" or "2",               // OCS: 512 KB - 1 MB max
+        "A500PLUS" or "A600" => chip is "2" or "3" or "4",      // ECS: 1 MB - 2 MB
+        "A1200OG" or "A1200" or "A4030" or "A4040" => chip == "4", // AGA: 2 MB
+        _ => true
+    };
+
+    private static bool IsAmigaBogoMemCompatible(string model, string bogo) => model switch
+    {
+        "A1200OG" or "A1200" or "A4030" or "A4040" or "A600" => bogo == "0", // Trapdoor Slow RAM non presente su A600/AGA
+        _ => true
+    };
+
+    private static bool IsDosRamCompatible(string cpu, string ram)
+    {
+        if (!int.TryParse(ram, out int mb)) return true; // "none" o ""
+        return cpu switch
+        {
+            "386" or "386_slow" or "386_prefetch" => mb <= 32,
+            "486_slow" => mb <= 128,
+            _ => true
+        };
+    }
+
+    private void SaveBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, combo) in _combos)
+        {
+            string val = combo.SelectedValue?.ToString() ?? "";
+            if (!string.IsNullOrEmpty(val))
+                dict[key] = val;
+        }
+
+        if (_game != null)
+        {
+            if (dict.Count > 0)
+                App.Library.Settings.GameHardwareOptions[_game.Id] = dict;
+            else
+                App.Library.Settings.GameHardwareOptions.Remove(_game.Id);
+        }
+        else
+        {
+            if (dict.Count > 0)
+                App.Library.Settings.SystemHardwareOptions[_system.Id] = dict;
+            else
+                App.Library.Settings.SystemHardwareOptions.Remove(_system.Id);
+        }
+
+        App.Library.Save();
+        Saved = true;
+        DialogResult = true;
+        Close();
+    }
+
+    private void ResetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var combo in _combos.Values)
+            combo.SelectedValue = "";
+        ApplyCompatibilityFilters();
+    }
+
+    private void CancelBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
+        Close();
+    }
+}

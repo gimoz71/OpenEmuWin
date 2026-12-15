@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.6.0] - 2026-12-15
+
+### Aggiunto
+- **Nuova categoria "Home Computer & Retro PC" (8 sistemi completi)** nella barra laterale, con icone hardware dedicate, schede enciclopedia in italiano e diagrammi controller interattivi:
+  - **Tier 1**: **Commodore Amiga** (`puae_libretro.dll`), **Commodore 64** (`vice_x64_libretro.dll`), **MS-DOS / Retro PC** (`dosbox_pure_libretro.dll`), **ScummVM** (`scummvm_libretro.dll`).
+  - **Tier 2**: **MSX / MSX2** (`bluemsx_libretro.dll` con download automatico risorse `blueMSX.zip` in `BIOS\`), **Sinclair ZX Spectrum** (`fuse_libretro.dll`), **Atari ST / STE** (`hatari_libretro.dll`), **Amstrad CPC** (`cap32_libretro.dll`).
+- **Tastiera PC Passthrough, Mouse Desktop & Avvio senza disco**:
+  - Modalità **Tastiera ON/OFF** (`Scroll Lock` / pulsante HUD) per inviare tutti i tasti direttamente al computer emulato senza attivare le scorciatoie dell'app.
+  - Gestione **Mouse Desktop** con aggancio automatico al click sul canvas e rilascio immediato con `Ctrl + Alt` / `Alt + Tab` per accedere sempre ai controlli HUD.
+  - Pulsante **Avvia senza disco** per accedere direttamente a BASIC, Kickstart/Workbench, AmigaDOS, MS-DOS o al launcher ScummVM.
+- **Gestione Dischi ibrida Amiga (`DF0:–DF3:` + `HD0:`) e Raggruppamento Multi-Disco**:
+  - Rilevamento e impilamento automatico dei set multi-dischetto in sottocartelle dedicate con playlist `.m3u` (con avvio dal primo disco).
+  - Popup **Dischi** con cambio rapido a caldo (`⚡`) su `DF0:` per set `.m3u`, configurazione completa dei 4 drive floppy (`DF0:`–`DF3:`) e dello slot Hard Disk **`HD0:`** (`.hdf`) con generazione automatica `.uae`.
+- **LED Hardware di Sistema in tempo reale (`RETRO_ENVIRONMENT_GET_LED_INTERFACE`)**:
+  - Pannello LED nell'angolo superiore destro durante l'emulazione (`PWR` con lampeggio/attenuazione, `DF0–DF3`, `HD`, `D8`, `TAPE`, `CD`) con toggle dedicato nell'HUD.
+- **Configurazione Hardware per Sistema e per Gioco (`HardwareConfigWindow`)**:
+  - Finestra gerarchica ridimensionabile (**Macchina di base** + parametri secondari a 2 colonne) accessibile dalla toolbar (`⚙ Hardware`) o dal menu contestuale di ogni programma.
+  - Filtri automatici di compatibilità per **Amiga** (modello → CPU/ChipRAM/SlowRAM), **MS-DOS** (CPU → RAM max) e **Atari ST/STE** (modello → ST-RAM/TT-RAM/CPU/Clock/Blitter), oltre ai profili per **C64**, **MSX**, **ZX Spectrum** e **Amstrad CPC**.
+- **Placeholder fisici & Gestione Copertine migliorata**:
+  - Copertine fallback realistiche per programmi homebrew/demoscene senza box art (floppy 3.5" blu Amiga, floppy 3.5" nero PC/ST/MSX, floppy 5.25" C64, cassette C64/Spectrum/CPC, CD-ROM DOS).
+  - Nuova voce **Rimuovi copertina** nel menu contestuale e filtraggio più rigoroso della descrizione web per evitare falsi positivi non videoludici.
+
 ## [1.5.0] - 2026-12-07
 
 ### Aggiunto
