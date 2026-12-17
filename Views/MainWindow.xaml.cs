@@ -2160,15 +2160,16 @@ public partial class MainWindow : Window
         }
 
         var missingBios = system.RequiredBios
-            .Where(b => !File.Exists(Path.Combine(App.Library.SystemBiosDir, b))).ToList();
+            .Where(b => !App.Library.BiosFileExists(system.Id, b)).ToList();
         if (missingBios.Count > 0)
         {
+            string sysBiosDir = App.Library.GetSystemBiosDir(system.Id);
             var ans = MessageBox.Show(this,
                 $"{system.Name} richiede questi file BIOS, non trovati:\n\n  {string.Join("\n  ", missingBios)}\n\n" +
-                $"Copiali nella cartella BIOS (devono avere esattamente questo nome).\nVuoi aprire la cartella ora?",
+                $"Copiali in:\n{sysBiosDir}\n(devono avere esattamente questo nome).\nVuoi aprire la cartella ora?",
                 "BIOS mancante", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (ans == MessageBoxResult.Yes)
-                Process.Start(new ProcessStartInfo("explorer.exe", App.Library.SystemBiosDir) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("explorer.exe", sysBiosDir) { UseShellExecute = true });
             return;
         }
 
@@ -2195,7 +2196,8 @@ public partial class MainWindow : Window
                 coreDll = App.Cores.GetCoreDllPath(activeCore);
             }
 
-            if (!App.Cores.AreCoreAssetsInstalled(system, App.Library.SystemBiosDir))
+            string sysBiosDir = App.Library.GetSystemBiosDir(system.Id);
+            if (!App.Cores.AreCoreAssetsInstalled(system, sysBiosDir))
             {
                 LoadingOverlay.Visibility = Visibility.Visible;
                 LoadingTitleText.Text = $"Risorse di sistema {system.Name}";
@@ -2207,7 +2209,7 @@ public partial class MainWindow : Window
                     LoadingProgress.Value = p.pct;
                     LoadingSubText.Text = p.msg;
                 });
-                await App.Cores.EnsureCoreAssetsInstalledAsync(system, App.Library.SystemBiosDir, assetProgress);
+                await App.Cores.EnsureCoreAssetsInstalledAsync(system, sysBiosDir, assetProgress);
             }
         }
         catch (Exception ex)

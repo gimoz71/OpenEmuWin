@@ -65,6 +65,10 @@ public class OverlayService
             return customPath;
 
         string sysDir = GetSystemOverlayDir(game.SystemId);
+        string portableName = DataTaxonomyService.SanitizePortableName(game.Title, game.Id);
+        string byTitle = Path.Combine(sysDir, $"{portableName}.png");
+        if (File.Exists(byTitle)) return byTitle;
+
         string byId = Path.Combine(sysDir, $"{game.Id}.png");
         if (File.Exists(byId)) return byId;
 
@@ -92,7 +96,7 @@ public class OverlayService
 
         string romBase = Path.GetFileNameWithoutExtension(game.RomPath);
         string sysDir = GetSystemOverlayDir(system.Id);
-        string targetPng = Path.Combine(sysDir, $"{game.Id}.png");
+        string targetPng = DataTaxonomyService.AllocateUniqueFilePath(sysDir, game.Title, ".png");
 
         if (system.Id == "vectrex")
         {
@@ -115,7 +119,8 @@ public class OverlayService
         string sysDir = GetSystemOverlayDir(game.SystemId);
         string ext = Path.GetExtension(sourceImagePath);
         if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
-        string target = Path.Combine(sysDir, $"{game.Id}_custom{ext}");
+        string? existing = settings.GameCustomOverlays.TryGetValue(game.Id, out var prev) ? prev : null;
+        string target = DataTaxonomyService.AllocateUniqueFilePath(sysDir, game.Title, ext, suffix: "_custom", currentOwnedPath: existing);
         File.Copy(sourceImagePath, target, overwrite: true);
         settings.GameCustomOverlays[game.Id] = target;
         settings.GameOverlayOverrides[game.Id] = true;
@@ -172,8 +177,9 @@ public class OverlayService
         if (string.IsNullOrWhiteSpace(romShortName)) return false;
         string cleanRom = romShortName.Trim().ToLowerInvariant();
 
-        string mameArtDir = Path.Combine(_biosDir, "mame", "artwork", cleanRom);
-        string m2003ArtDir = Path.Combine(_biosDir, "mame2003-plus", "artwork", cleanRom);
+        string arcadeBiosDir = DataTaxonomyService.GetSystemBiosDir(_biosDir, "arcade");
+        string mameArtDir = Path.Combine(arcadeBiosDir, "mame", "artwork", cleanRom);
+        string m2003ArtDir = Path.Combine(arcadeBiosDir, "mame2003-plus", "artwork", cleanRom);
         if (Directory.Exists(mameArtDir) && File.Exists(Path.Combine(mameArtDir, "default.lay")))
             return true;
 

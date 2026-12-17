@@ -473,7 +473,7 @@ public partial class ConsoleInfoWindow : Window
         // BIOS semantic badge
         bool hasReqBios = sys.RequiredBios.Length > 0;
         bool allBiosPresent = hasReqBios && App.Library != null &&
-                              sys.RequiredBios.All(b => File.Exists(Path.Combine(App.Library.SystemBiosDir, b)));
+                              sys.RequiredBios.All(b => App.Library.BiosFileExists(sys.Id, b));
 
         string biosBadgeText;
         Color biosBg, biosBorder, biosFg;

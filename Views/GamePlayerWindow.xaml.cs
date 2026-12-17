@@ -164,7 +164,8 @@ public partial class GamePlayerWindow : Window
                 coreDll = App.Cores.GetCoreDllPath(activeCore);
             }
 
-            if (!App.Cores.AreCoreAssetsInstalled(system, App.Library.SystemBiosDir))
+            string sysBiosDir = App.Library.GetSystemBiosDir(system.Id);
+            if (!App.Cores.AreCoreAssetsInstalled(system, sysBiosDir))
             {
                 LoadingOverlay.Visibility = Visibility.Visible;
                 LoadingTitleText.Text = $"Risorse di sistema {system.Name}";
@@ -175,7 +176,7 @@ public partial class GamePlayerWindow : Window
                     LoadingProgress.Value = p.pct;
                     LoadingSubText.Text = p.msg;
                 });
-                await App.Cores.EnsureCoreAssetsInstalledAsync(system, App.Library.SystemBiosDir, assetProgress);
+                await App.Cores.EnsureCoreAssetsInstalledAsync(system, sysBiosDir, assetProgress);
             }
         }
         catch (Exception ex)

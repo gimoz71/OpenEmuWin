@@ -248,7 +248,7 @@ public partial class GameCanvasView : UserControl
 
         var inputProfile = App.Library.Settings.GetControlsFor(system.Id);
         string sramPath = App.Library.GetSramPath(game);
-        string biosDir = App.Library.SystemBiosDir;
+        string biosDir = App.Library.GetSystemBiosDir(system.Id);
         string savesDir = App.Library.BatterySavesDir;
         double volume = App.Library.Settings.Volume;
         var filter = _currentFilter;

@@ -60,6 +60,8 @@ public partial class App : Application
         {
             Library = new LibraryService();
             Library.IsPlayerSubprocess = playMode;
+            if (!playMode)
+                Library.MigrateLegacyDataLayout();
             Cores = new CoreManager(Library.BaseDataDir);
 
             Window startWindow = playMode && !string.IsNullOrEmpty(gameId)

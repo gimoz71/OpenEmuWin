@@ -1186,7 +1186,7 @@ public partial class PreferencesWindow : Window
             if (sys.RequiredBios.Length > 0)
             {
                 bool allBiosPresent = sys.RequiredBios.All(b =>
-                    File.Exists(Path.Combine(App.Library.SystemBiosDir, b)));
+                    App.Library.BiosFileExists(sys.Id, b));
                 var biosBadge = new Border
                 {
                     Background = allBiosPresent

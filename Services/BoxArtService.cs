@@ -39,6 +39,12 @@ public class BoxArtService
     private readonly string _boxArtDir;
     private readonly string _cacheDir;
     private readonly string _treesDir;
+    private readonly ConcurrentDictionary<string, (string SystemId, string Title, string? CurrentPath)> _gameTargets = new(StringComparer.OrdinalIgnoreCase);
+
+    private void RegisterGameTarget(GameEntry game)
+    {
+        _gameTargets[game.Id] = (game.SystemId, game.Title, game.CoverArtPath);
+    }
 
     public OpenVgdbService OpenVgdb { get; }
     public RomIdentifierService RomIdentifier { get; }
@@ -140,11 +146,12 @@ public class BoxArtService
         if (system == null)
             return new BoxArtFetchResult(null, null);
 
+        RegisterGameTarget(game);
         if (!forceRefresh && !string.IsNullOrEmpty(game.CoverArtPath) && File.Exists(game.CoverArtPath))
             return new BoxArtFetchResult(game.CoverArtPath, game.CoverSource);
 
         if (forceRefresh)
-            DeleteExistingCovers(game.Id);
+            DeleteExistingCovers(game.Id, game.CoverArtPath);
 
         // Step 0: Identify ROM via CRC32 / No-Intro DAT / Header / OpenVGDB
         var identity = await RomIdentifier.IdentifyAsync(game, system, ct);
@@ -241,7 +248,8 @@ public class BoxArtService
 
     public void ClearBoxArt(GameEntry game)
     {
-        DeleteExistingCovers(game.Id);
+        RegisterGameTarget(game);
+        DeleteExistingCovers(game.Id, game.CoverArtPath);
         game.CoverArtPath = null;
         game.CoverSource = null;
         game.CoverFetchAttempted = true;
@@ -249,10 +257,12 @@ public class BoxArtService
 
     public string SetCustomBoxArt(GameEntry game, string sourceImagePath)
     {
-        DeleteExistingCovers(game.Id);
+        RegisterGameTarget(game);
+        DeleteExistingCovers(game.Id, game.CoverArtPath);
         string ext = Path.GetExtension(sourceImagePath);
         if (string.IsNullOrEmpty(ext)) ext = ".png";
-        string target = Path.Combine(_boxArtDir, $"{game.Id}_custom{ext}");
+        string sysDir = Path.Combine(_boxArtDir, DataTaxonomyService.SanitizePortableName(game.SystemId.ToLowerInvariant(), "unknown", 48));
+        string target = DataTaxonomyService.AllocateUniqueFilePath(sysDir, game.Title, ext, suffix: "_custom", currentOwnedPath: game.CoverArtPath);
         File.Copy(sourceImagePath, target, overwrite: true);
         game.CoverArtPath = target;
         game.CoverSource = "Custom";
@@ -260,8 +270,20 @@ public class BoxArtService
         return target;
     }
 
-    private void DeleteExistingCovers(string gameId)
+    private void DeleteExistingCovers(string gameId, string? currentCoverPath = null)
     {
+        if (!string.IsNullOrWhiteSpace(currentCoverPath))
+        {
+            try
+            {
+                string full = Path.GetFullPath(currentCoverPath);
+                string boxRoot = Path.GetFullPath(_boxArtDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (full.StartsWith(boxRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                    File.Delete(full);
+            }
+            catch { }
+        }
+
         foreach (var f in Directory.EnumerateFiles(_boxArtDir, $"{gameId}*"))
         {
             try { File.Delete(f); } catch { }
@@ -1081,7 +1103,17 @@ public class BoxArtService
         string? ext = DetectImageExtension(bytes);
         if (ext == null) return null;
 
-        string targetFile = Path.Combine(_boxArtDir, $"{gameId}{ext}");
+        string targetFile;
+        if (_gameTargets.TryGetValue(gameId, out var info))
+        {
+            string sysDir = Path.Combine(_boxArtDir, DataTaxonomyService.SanitizePortableName(info.SystemId.ToLowerInvariant(), "unknown", 48));
+            targetFile = DataTaxonomyService.AllocateUniqueFilePath(sysDir, info.Title, ext, suffix: "", currentOwnedPath: info.CurrentPath);
+        }
+        else
+        {
+            targetFile = Path.Combine(_boxArtDir, $"{gameId}{ext}");
+        }
+
         await File.WriteAllBytesAsync(targetFile, bytes);
         return targetFile;
     }
@@ -1389,7 +1421,8 @@ public class BoxArtService
 
     public async Task<string?> ApplyCoverFromUrlAsync(GameEntry game, string url, string sourceLabel, CancellationToken ct = default)
     {
-        DeleteExistingCovers(game.Id);
+        RegisterGameTarget(game);
+        DeleteExistingCovers(game.Id, game.CoverArtPath);
         var saved = await DownloadAndValidateImageAsync(game.Id, url, ct);
         if (saved == null) return null;
         game.CoverArtPath = saved;

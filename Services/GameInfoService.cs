@@ -100,7 +100,7 @@ public class GameInfoService
             string normFull = Path.GetFullPath(fullPath);
             string normMedia = Path.GetFullPath(_mediaDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (normFull.StartsWith(normMedia, StringComparison.OrdinalIgnoreCase))
-                return Path.GetFileName(normFull);
+                return normFull.Substring(normMedia.Length);
         }
         catch { }
         return fullPath;
@@ -110,7 +110,12 @@ public class GameInfoService
     {
         if (string.IsNullOrWhiteSpace(storedPath)) return "";
         if (!Path.IsPathRooted(storedPath))
+        {
+            string relCandidate = Path.Combine(_mediaDir, storedPath);
+            if (File.Exists(relCandidate))
+                return relCandidate;
             return Path.Combine(_mediaDir, Path.GetFileName(storedPath));
+        }
         if (File.Exists(storedPath))
             return storedPath;
         string candidate = Path.Combine(_mediaDir, Path.GetFileName(storedPath));
@@ -210,7 +215,7 @@ public class GameInfoService
         foreach (var item in libretroCandidates)
             AddUniqueImageCandidate(imageCandidates, item.Label, item.Url, item.Source);
 
-        var downloadedScreenshots = await DownloadSampleScreenshotsAsync(game.Id, imageCandidates, ct);
+        var downloadedScreenshots = await DownloadSampleScreenshotsAsync(game, imageCandidates, ct);
 
         // Merge metadata cleanly across sources
         var sources = new List<string>();
@@ -748,7 +753,7 @@ public class GameInfoService
     // -------------------------------------------------------------------------
 
     private async Task<List<GameInfoScreenshot>> DownloadSampleScreenshotsAsync(
-        string gameId,
+        GameEntry game,
         List<(string Label, string Url, string Source)> candidates,
         CancellationToken ct)
     {
@@ -756,7 +761,8 @@ public class GameInfoService
         if (candidates.Count == 0)
             return chosen;
 
-        Directory.CreateDirectory(_mediaDir);
+        string sysSubDir = Path.Combine(_mediaDir, DataTaxonomyService.SanitizePortableName(game.SystemId.ToLowerInvariant(), "unknown", 48));
+        Directory.CreateDirectory(sysSubDir);
         var labelCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (label, url, source) in candidates)
@@ -779,8 +785,11 @@ public class GameInfoService
                 if (ext == null) continue;
 
                 string safeLabel = Regex.Replace(label.ToLowerInvariant(), @"[^a-z0-9]", "");
-                string fileName = $"{gameId}_{chosen.Count + 1}_{safeLabel}{ext}";
-                string path = Path.Combine(_mediaDir, fileName);
+                string path = DataTaxonomyService.AllocateUniqueFilePath(
+                    sysSubDir,
+                    game.Title,
+                    ext,
+                    suffix: $"_{chosen.Count + 1}_{safeLabel}");
                 await File.WriteAllBytesAsync(path, bytes, ct);
 
                 labelCounts[label] = existing + 1;

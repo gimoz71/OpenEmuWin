@@ -52,6 +52,7 @@ public static class LibraryDiagnosticsService
 
         return Task.Run(() =>
         {
+            DataTaxonomyService.OrganizeBiosDirectory(biosDir);
             var items = new List<DiagnosticItem>();
             int biosOk = 0, biosMissing = 0, arcadeChecked = 0, arcadeIssues = 0, missingRoms = 0;
 
@@ -62,10 +63,10 @@ public static class LibraryDiagnosticsService
                 bool hasGames = games.Any(g => g.SystemId == sys.Id);
                 if (!hasGames && !enabled.Contains(sys.Id)) continue;
 
+                string sysBiosDir = DataTaxonomyService.GetSystemBiosDir(biosDir, sys.Id, create: false);
                 foreach (var bios in sys.RequiredBios)
                 {
-                    string p = Path.Combine(biosDir, bios);
-                    if (File.Exists(p))
+                    if (DataTaxonomyService.BiosFileExists(biosDir, sys.Id, bios))
                     {
                         biosOk++;
                     }
@@ -76,7 +77,7 @@ public static class LibraryDiagnosticsService
                             hasGames ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
                             $"BIOS {sys.ShortName}",
                             $"BIOS mancante: {bios}",
-                            $"Richiesto per {sys.Name}. Copia {bios} nella cartella BIOS ({biosDir})."));
+                            $"Richiesto per {sys.Name}. Copia {bios} in {sysBiosDir} (o nella cartella BIOS)."));
                     }
                 }
             }

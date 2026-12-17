@@ -116,6 +116,21 @@ public class LibraryService
         return true;
     }
 
+    public string GetSystemBiosDir(string? systemId, bool create = true) =>
+        DataTaxonomyService.GetSystemBiosDir(SystemBiosDir, systemId, create);
+
+    public bool BiosFileExists(string systemId, string fileName) =>
+        DataTaxonomyService.BiosFileExists(SystemBiosDir, systemId, fileName);
+
+    public string ResolveBiosFilePath(string systemId, string fileName) =>
+        DataTaxonomyService.ResolveBiosFilePath(SystemBiosDir, systemId, fileName);
+
+    public void MigrateLegacyDataLayout()
+    {
+        if (DataTaxonomyService.MigrateLegacyDataLayout(BaseDataDir, BatterySavesDir, Games.ToList(), Settings))
+            Save();
+    }
+
     public string SetCustomBoxArtAndNotify(GameEntry game, string localImagePath)
     {
         string saved = BoxArt.SetCustomBoxArt(game, localImagePath);
@@ -142,6 +157,7 @@ public class LibraryService
         Directory.CreateDirectory(ScreenshotsDir);
         Directory.CreateDirectory(SystemBiosDir);
         Directory.CreateDirectory(ManualsDir);
+        DataTaxonomyService.OrganizeBiosDirectory(SystemBiosDir);
 
         _libraryFile = Path.Combine(BaseDataDir, "library.json");
         _settingsFile = Path.Combine(BaseDataDir, "settings.json");
@@ -1670,7 +1686,7 @@ public class LibraryService
                 s = ConsoleSystem.DetectIsoBytes(header.AsSpan(0, headerLen));
                 if (s == null || !s.Extensions.Contains(e)) return;
 
-                string dest = BuildExtractPath(s, baseName, fileName);
+                string dest = BuildExtractPath(s, baseName, fileName, hasDiscSheet);
                 if (!File.Exists(dest))
                 {
                     using var dst = File.Create(dest);
@@ -1683,7 +1699,7 @@ public class LibraryService
 
             if (s == null || (!isDiscCompanion && !s.Extensions.Contains(e))) return;
 
-            string outPath = BuildExtractPath(s, baseName, fileName);
+            string outPath = BuildExtractPath(s, baseName, fileName, hasDiscSheet);
             if (!File.Exists(outPath))
             {
                 using var src = openStream();
@@ -1696,9 +1712,10 @@ public class LibraryService
                 result.Add((outPath, s));
         }
 
-        string BuildExtractPath(ConsoleSystem s, string arcBase, string fileName)
+        string BuildExtractPath(ConsoleSystem s, string arcBase, string fileName, bool keepSubdir)
         {
-            string dir = Path.Combine(RomsDir, "_extracted", s.Id, arcBase);
+            string sysRoot = Path.Combine(RomsDir, SanitizeFileName(s.Name));
+            string dir = keepSubdir ? Path.Combine(sysRoot, arcBase) : sysRoot;
             Directory.CreateDirectory(dir);
             return Path.Combine(dir, fileName);
         }
