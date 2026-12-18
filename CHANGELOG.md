@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.7.0] - 2026-12-18
+
+### Aggiunto
+- **Bezel Engine a 2 livelli (Arcade MAME, Console/Portatili 4K & Fallback Procedurale)**:
+  - Nuova architettura `GameViewportBox` / `GameOverlayImage` che applica gli shader CRT/RF/LCD esclusivamente all'area di gioco, lasciando le cornici esterne (`Cabinet` Arcade, TV CRT, console e portatili) completamente nitide e prive di scanline o curvatura.
+  - Parser layout MAME `.lay` (`v1`/`v2`) e BezelProject (`ArcadeBezels/`) con scansione alfa automatica dell'area schermo e isolamento degli artwork raster in `Overlays\arcade\mame\<rom>\`.
+  - Supporto a **40 cornici 4K fotorealistiche `Duimon`** (inclusi Vectrex `GCE_Vectrex_Zoomed` con calibrazione finestra schermo e pellicole colorate, e doppio schermo `Nintendo DS`), affiancato dal generatore procedurale offline ad alta risoluzione (`DeviceBezelService`).
+  - Separazione netta tra **Bezel dispositivo** (controllabile in **Preferenze → Comportamento di gioco** con opzioni *Mostra cornici / bezel dispositivo* e *Solo a schermo intero*, sempre al 100% di opacità) e **Overlay sopra lo schermo** nell'HUD (visibile solo sui sistemi compatibili e regolabile con slider trasparenza).
+- **Nuovo filtro GPU `Bicubico HD` (`Bicubic.fx` / `.ps`)**: upscaling **Catmull-Rom 16-tap (`4×4`)** in luce lineare con anti-ringing `2×2` per console 3D (`N64`, `PSX`, `PSP`, `GameCube`) e giochi VGA senza scanline.
+
+### Migliorato e Corretto
+- **Interpolazione GPU & Zero-Moiré su tutti i filtri**:
+  - `SyncShaderSizes()` in `GameCanvasView` trasmette ora `OutputSize` in **pixel fisici reali** (`TransformToDevice` + aggiornamento `OnDpiChanged` e `UseLayoutRounding`), allineando 1:1 Aperture Grille, Slot Mask 2D sfalsata e griglia LCD su display con scaling DPI (`125%`, `150%`, `200%`).
+  - Disattivato il pre-blur `Linear` di WPF sui filtri raster (`BitmapScalingMode.NearestNeighbor` sul buffer di ingresso) così ogni shader ricostruisce direttamente i texel originali in luce lineare (`c * c`).
+  - Aggiornati `CrtLottes.fx`, `CrtArcade.fx` e `CrtRfAntenna.fx` con ricostruzione orizzontale cubica Catmull-Rom anti-ringing, scanline Nyquist anti-moiré (`Sinc`) e media lineare delle coppie di righe per sorgenti interlacciate/raddoppiate (`>= 440` linee).
+  - Corretto il bug di clamping in `SharpBilinear.fx` e aggiunta gestione lineare ad alta risoluzione in `LcdHandheld.fx`.
+- **Centramento Bezel & Sostituzione Copertine**:
+  - Incapsulamento di `GameImage` in `GameViewportBox` per centrare e scalare con precisione qualsiasi aspect ratio dentro la finestra del bezel in modalità finestra e a schermo intero.
+  - Sostituzione manuale delle copertine resa deterministica (`CoverPickerWindow` / `BoxArtService` / `MainWindow`) con evizione della cache LRU per path, fallback byte di anteprima e transcodifica WebP → PNG.
+- **Tassonomia Dati Portatile & Pulizia Storage (`DataTaxonomyService`)**:
+  - Organizzazione automatica di `BIOS\<system>\` per piattaforma, nomenclatura portatile `<system>_<titolo>_<NN>.<ext>` con underscore per copertine/screenshot/salvataggi, consolidamento `Saves\`, rimozione di metadati macOS `._*`/`.DS_Store` e pulizia cartelle `_extracted`.
+
 ## [1.6.1] - 2026-12-15
 
 ### Aggiunto

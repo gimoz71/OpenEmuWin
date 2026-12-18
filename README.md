@@ -6,7 +6,7 @@ Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x
 
 ## Funzionalità principali
 
-- **Console, Arcade e Home Computer integrati** (incluse **8 piattaforme Home Computer & Retro PC** aggiunte nella v1.6) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**).
+- **Console, Arcade e Home Computer integrati** (incluse **8 piattaforme Home Computer & Retro PC** aggiunte nella v1.6) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**) e organizzazione portatile per sistema di `BIOS\`, `Saves\` e media.
 - **Splash Screen trasparente all'avvio** e **Navigazione completa da Controller** (XInput / USB DirectInput) in libreria e con menu rapido in-game (`Select + Start` / `L3 + R3`).
 - **Libreria visiva fedele a OpenEmu**:
   - Sidebar con tab paritari **`Console | Computer`**, filtro **"Solo popolati"** in alto e blocco **`LIBRERIA` + `COLLEZIONI`** sempre accessibile in basso.
@@ -14,8 +14,11 @@ Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x
   - Vista griglia con zoom dinamico, highlight animato della selezione e proporzioni reali delle copertine (con placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM) + vista elenco.
   - Riconoscimento giochi via OpenVGDB / database No-Intro, download automatico delle copertine da `libretro-thumbnails`, GameTDB, SteamGridDB e **selettore copertina online** multi-sorgente.
   - Importazione drag & drop, selettore file **+ Aggiungi ROM**, raggruppamento automatico set multi-disco in sottocartelle `.m3u`, scansione cartelle con barra live e supporto `.zip`/`.7z` + rilevamento ISO PS1 vs PSP.
-- **Shader GPU dedicati (`ps_3_0`) e Overlay**:
-  - **TV CRT** (`CRT Trinitron`), **Antenna RF** (`CRT Antenna RF` con slider Sintonia/Neve/Ghosting, predefinito per Atari 2600/5200/7800, Intellivision, ColecoVision, Odyssey²), **Arcade** (`CRT Arcade PVM` con rotazione TATE automatica), **Portatili LCD** (`LCD Portatile` anti-Moiré) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido` con persistenza fosfori e overlay a 2 livelli per Vectrex / Arcade vettoriali).
+- **Bezel Engine a 2 livelli (v1.7) & Overlay separati**:
+  - Cornici realistiche per Arcade (`BezelProject` / layout MAME `.lay`), 40 sistemi `Duimon` 4K (console CRT, portatili, doppio schermo NDS e `GCE_Vectrex_Zoomed`) e fallback procedurale offline ad alta risoluzione (`DeviceBezelService`).
+  - Rendering separato dell'area di gioco centrata (`GameViewportBox`) così i filtri CRT non vengono mai applicati ai bezel esterni; impostazioni dedicate in **Preferenze** (*Mostra cornici* / *Solo a schermo intero*) indipendenti dagli overlay sopra schermo (Vectrex, Odyssey², Vector Arcade, PNG custom).
+- **Shader GPU dedicati (`ps_3_0`) con pipeline anti-moiré e DPI fisico**:
+  - **TV CRT** (`CRT Trinitron`), **Antenna RF** (`CRT Antenna RF` con slider Sintonia/Neve/Ghosting), **Arcade** (`CRT Arcade PVM` Slot Mask + TATE), **Portatili LCD** (`LCD Portatile`), **Sharp Bilinear**, nuovo **Bicubico HD** (`Catmull-Rom 16-tap` lineare anti-ringing per grafica 3D) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido`).
 - **Supporto completo Home Computer & Retro PC (v1.6)**:
   - **Tastiera PC Passthrough** (`Scroll Lock` o pulsante HUD) e **Mouse Desktop** con rilascio rapido `Ctrl + Alt`.
   - **Avvio senza disco** (BASIC, AmigaDOS/Workbench, MS-DOS, launcher ScummVM).
