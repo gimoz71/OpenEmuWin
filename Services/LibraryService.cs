@@ -106,10 +106,15 @@ public class LibraryService
         BoxArt.SteamGridDbApiKey = Settings.SteamGridDbApiKey ?? "";
     }
 
-    public async Task<bool> ApplyCoverFromUrlAsync(GameEntry game, string url, string sourceLabel, CancellationToken ct = default)
+    public async Task<bool> ApplyCoverFromUrlAsync(
+        GameEntry game,
+        string url,
+        string sourceLabel,
+        byte[]? fallbackBytes = null,
+        CancellationToken ct = default)
     {
         SyncBoxArtSettings();
-        var saved = await BoxArt.ApplyCoverFromUrlAsync(game, url, sourceLabel, ct);
+        var saved = await BoxArt.ApplyCoverFromUrlAsync(game, url, sourceLabel, fallbackBytes, ct);
         if (saved == null) return false;
         Application.Current?.Dispatcher.Invoke(() => GameArtUpdated?.Invoke(game));
         Save();

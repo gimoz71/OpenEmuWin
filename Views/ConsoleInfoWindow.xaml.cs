@@ -620,6 +620,7 @@ public partial class ConsoleInfoWindow : Window
                 VideoFilterMode.CrtArcade => "CRT Arcade PVM",
                 VideoFilterMode.CrtRfAntenna => "TV CRT (Antenna RF)",
                 VideoFilterMode.SmoothBilinear => "480p / TV CRT",
+                VideoFilterMode.Bicubic => "Bicubico HD",
                 _ => "TV CRT"
             };
         pills.Add(displayPill);

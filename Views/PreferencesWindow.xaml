@@ -562,7 +562,16 @@
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
 
                             <CheckBox x:Name="CrtAudioCheck" Content="Audio Altoparlante TV CRT (filtro passa-banda caldo stile TV d'epoca)"
-                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,8"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="DeviceBezelsCheck" Content="Mostra bezel e cornici dispositivi (cabinati Arcade, TV CRT d'epoca e scocche portatili)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,0,0,6"
+                                      Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
+
+                            <CheckBox x:Name="BezelOnlyFullscreenCheck" Content="Mostra bezel/cornici solo a schermo intero (in finestra mantiene solo pellicole/overlay di gioco)"
+                                      Foreground="{StaticResource TextPrimaryBrush}" FontSize="12" Margin="24,0,0,0"
+                                      IsEnabled="{Binding IsChecked, ElementName=DeviceBezelsCheck}"
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
                         </StackPanel>
                     </Border>

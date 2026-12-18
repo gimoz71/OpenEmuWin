@@ -1,9 +1,17 @@
-// RF Coaxial Antenna TV CRT Shader (NTSC/PAL RF modulator: YIQ chroma bleed, dot crawl, multipath ghost, RF snow, tuning drift + CRT scanlines)
+// RF Coaxial Antenna TV CRT Shader (NTSC/PAL RF modulator: YIQ chroma bleed, dot crawl, multipath ghost, RF snow, tuning drift + Nyquist scanlines)
 sampler2D input : register(s0);
 float2 SourceSize : register(c0);
 float2 OutputSize : register(c1);
 float3 BeamSettings : register(c3); // x = TuningDrift [0..1], y = RfNoise [0..1], z = ChromaGhost [0..1]
 float FlickerPhase : register(c4);
+
+float Sinc(float x)
+{
+    float ax = abs(x);
+    if (ax < 0.001) return 1.0;
+    float px = 3.14159265 * ax;
+    return sin(px) / px;
+}
 
 float2 Warp(float2 uv)
 {
@@ -37,25 +45,42 @@ float3 YiqToRgb(float3 yiq)
     );
 }
 
-float3 SampleRfLine(float2 uv, float rowIdx, float scanH, float srcW, float tuning, float chromaGhost, float phase)
+float3 FetchRowGamma(float uX, float rowIdx, float srcW, float srcH, float doubleScan)
 {
-    float y = saturate((rowIdx + 0.5) / scanH);
-    float2 p = float2(uv.x, y);
+    float px = saturate(uX) * srcW - 0.5;
+    float i0 = floor(px);
+    float f = px - i0;
+    float u0 = (clamp(i0,       0.0, srcW - 1.0) + 0.5) / srcW;
+    float u1 = (clamp(i0 + 1.0, 0.0, srcW - 1.0) + 0.5) / srcW;
 
-    float3 cCenter = tex2D(input, p).rgb;
+    if (doubleScan > 0.5)
+    {
+        float y0 = (clamp(rowIdx * 2.0,       0.0, srcH - 1.0) + 0.5) / srcH;
+        float y1 = (clamp(rowIdx * 2.0 + 1.0, 0.0, srcH - 1.0) + 0.5) / srcH;
+        float3 c0 = lerp(tex2D(input, float2(u0, y0)).rgb, tex2D(input, float2(u1, y0)).rgb, f);
+        float3 c1 = lerp(tex2D(input, float2(u0, y1)).rgb, tex2D(input, float2(u1, y1)).rgb, f);
+        return (c0 + c1) * 0.5;
+    }
+    float v = (clamp(rowIdx, 0.0, srcH - 1.0) + 0.5) / srcH;
+    return lerp(tex2D(input, float2(u0, v)).rgb, tex2D(input, float2(u1, v)).rgb, f);
+}
+
+float3 SampleRfLine(float uX, float rowIdx, float srcW, float srcH, float doubleScan, float tuning, float chromaGhost, float phase)
+{
+    float3 cCenter = FetchRowGamma(uX, rowIdx, srcW, srcH, doubleScan);
     float3 yiq = RgbToYiq(cCenter);
 
     // 1. Chroma bleed (limited RF chroma bandwidth) + subtle dot-crawl modulation
     float bleedSpan = (1.35 + chromaGhost * 2.40 + tuning * 1.40) / srcW;
-    float3 yiqL = RgbToYiq(tex2D(input, float2(saturate(p.x - bleedSpan), p.y)).rgb);
-    float3 yiqR = RgbToYiq(tex2D(input, float2(saturate(p.x + bleedSpan), p.y)).rgb);
+    float3 yiqL = RgbToYiq(FetchRowGamma(uX - bleedSpan, rowIdx, srcW, srcH, doubleScan));
+    float3 yiqR = RgbToYiq(FetchRowGamma(uX + bleedSpan, rowIdx, srcW, srcH, doubleScan));
 
     float chromaMix = saturate(0.25 + chromaGhost * 0.65);
     yiq.yz = lerp(yiq.yz, (yiqL.yz + yiq.yz * 2.0 + yiqR.yz) * 0.25, chromaMix);
 
     // Luma/chroma crosstalk ("dot crawl" / rainbow fringe on sharp horizontal edges)
     float edgeH = abs(yiqL.x - yiqR.x);
-    float crawlOsc = sin(p.x * srcW * 3.14159 + rowIdx * 2.094 + phase * 5.2);
+    float crawlOsc = sin(saturate(uX) * srcW * 3.14159 + rowIdx * 2.094 + phase * 5.2);
     float crawlAmt = (0.04 + 0.18 * chromaGhost + 0.14 * tuning) * edgeH;
     yiq.y += crawlOsc * crawlAmt;
     yiq.z -= crawlOsc * crawlAmt * 0.7;
@@ -71,7 +96,7 @@ float3 SampleRfLine(float2 uv, float rowIdx, float scanH, float srcW, float tuni
     if (ghostAmt > 0.005)
     {
         float ghostOffset = (3.4 + tuning * 4.2) / srcW;
-        float3 gCol = tex2D(input, float2(saturate(p.x - ghostOffset), p.y)).rgb;
+        float3 gCol = FetchRowGamma(uX - ghostOffset, rowIdx, srcW, srcH, doubleScan);
         rgb = lerp(rgb, rgb + gCol * 0.55, ghostAmt);
     }
 
@@ -82,7 +107,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 {
     float2 src = max(SourceSize, float2(1.0, 1.0));
     float2 outSz = max(OutputSize, float2(1.0, 1.0));
-    float scanH = (src.y >= 440.0 && src.x >= src.y) ? src.y * 0.5 : src.y;
+    float doubleScan = (src.y >= 440.0 && src.x >= src.y) ? 1.0 : 0.0;
+    float scanH = (doubleScan > 0.5) ? src.y * 0.5 : src.y;
 
     float tuning = saturate(BeamSettings.x);
     float rfNoise = saturate(BeamSettings.y);
@@ -93,49 +119,46 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float2 edgeDist = min(pos, 1.0 - pos);
     float maskEdge = smoothstep(0.0, 0.006, edgeDist.x) * smoothstep(0.0, 0.008, edgeDist.y);
 
+    float py = pos.y * scanH;
+    float rowCenter = floor(py - 0.5);
+    float fy = (py - 0.5) - rowCenter;
+    float fwY = clamp(max(abs(ddy(py)), scanH / outSz.y), 0.04, 0.95);
+    float yScale = 1.0 / fwY;
+
     // Horizontal sync jitter & subtle RF hum-bar when mistuned
-    float lineSeed = floor(pos.y * scanH);
+    float lineSeed = floor(py);
     float lineHash = Hash12(float2(lineSeed, floor(phase * 12.0)));
     float hJitter = ((lineHash - 0.5) * 2.0) * (tuning * tuning * 2.4 / src.x);
     float humWave = sin(pos.y * 12.566 - phase * 2.3) * 0.5 + 0.5;
     float humBar = (humWave * humWave) * (tuning * 0.11 + rfNoise * 0.03);
 
-    float2 rfPos = float2(saturate(pos.x + hJitter), pos.y);
-    float py = rfPos.y * scanH;
-    float row = floor(py);
-    float dstY = -(frac(py) - 0.5);
+    float rfX = saturate(pos.x + hJitter);
+    float3 r0 = SampleRfLine(rfX, rowCenter,       src.x, src.y, doubleScan, tuning, chromaGhost, phase);
+    float3 r1 = FetchRowGamma(rfX, rowCenter + 1.0, src.x, src.y, doubleScan);
+    float3 col = lerp(r0 * r0, r1 * r1, smoothstep(0.15, 0.85, fy));
 
-    // 3-tap vertical CRT scanline integration with full RF modulation on center row
-    float3 b = SampleRfLine(rfPos, row, scanH, src.x, tuning, chromaGhost, phase);
-    float3 a = tex2D(input, float2(rfPos.x, saturate((row - 0.5) / scanH))).rgb;
-    float3 c = tex2D(input, float2(rfPos.x, saturate((row + 1.5) / scanH))).rgb;
+    // Nyquist pixel-box-integrated scanline carrier (eliminates curved Moire rings)
+    float scanStrength = smoothstep(1.8, 4.0, yScale);
+    float lum = dot(col, float3(0.299, 0.587, 0.114));
+    float bloom = lerp(0.42, 0.20, saturate(sqrt(lum)));
+    float scanPhase = 6.2831853 * (py - 0.5);
+    float s1 = Sinc(fwY);
+    float s2 = Sinc(2.0 * fwY) * smoothstep(3.4, 5.5, yScale);
+    float scanWave = 1.0 + scanStrength * bloom * (s1 * cos(scanPhase) + 0.18 * s2 * cos(2.0 * scanPhase));
+    col *= max(scanWave, 0.22);
 
-    a *= a;
-    b *= b;
-    c *= c;
-
-    float yScale = outSz.y / scanH;
-    float scanStrength = saturate((yScale - 1.2) / 1.5);
-    float lumB = dot(b, float3(0.299, 0.587, 0.114));
-    float scanHardness = lerp(-1.8, lerp(-8.2, -5.6, saturate(lumB)), scanStrength);
-
-    float wa = exp2(scanHardness * (dstY - 1.0) * (dstY - 1.0));
-    float wb = exp2(scanHardness * dstY * dstY);
-    float wc = exp2(scanHardness * (dstY + 1.0) * (dstY + 1.0));
-    float norm = max(wa + wb + wc, 0.001);
-    float3 col = (a * wa + b * wb + c * wc) / lerp(norm, 1.0, scanStrength * 0.35);
-
-    // Aperture Grille RGB triad
-    float gx = fmod(uv.x * outSz.x, 3.0);
-    float3 mask = float3(0.78, 0.78, 0.78);
-    if (gx < 1.0)      mask.r = 1.14;
-    else if (gx < 2.0) mask.g = 1.14;
-    else               mask.b = 1.14;
-    col *= lerp(float3(1.0, 1.0, 1.0), mask, scanStrength);
+    // Physical-pixel-locked Aperture Grille RGB triad
+    float pxCol = floor(uv.x * outSz.x + 0.001);
+    float gx = fmod(pxCol, 3.0);
+    float3 mask = float3(0.86, 0.86, 0.86);
+    if (gx < 0.5)      mask.r = 1.12;
+    else if (gx < 1.5) mask.g = 1.12;
+    else               mask.b = 1.12;
+    col *= lerp(float3(1.0, 1.0, 1.0), mask, smoothstep(1.6, 3.2, yScale) * 0.85);
 
     float2 vig = saturate(pos * (1.0 - pos) * 4.0);
     float vignette = sqrt(sqrt(max(vig.x * vig.y, 0.001)));
-    col = sqrt(saturate(col * vignette * lerp(1.04, 1.18, scanStrength)));
+    col = sqrt(saturate(col * vignette * lerp(1.01, 1.06, scanStrength)));
 
     // RF static snow & impulse streaks (applied in gamma space like analog TV noise)
     float totalNoise = saturate(rfNoise * 0.75 + tuning * tuning * 0.45);

@@ -49,6 +49,100 @@ public class OverlayService
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("OpenEmuWin/1.0 (+https://github.com/gimoz71/OpenEmuWin)");
     }
 
+    private static readonly Dictionary<string, string> DuimonSystemPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["atari2600"] = "No_Curvature/logo/2600.png",
+        ["atari5200"] = "No_Curvature/logo/5200.png",
+        ["atari7800"] = "No_Curvature/logo/7800.png",
+        ["intellivision"] = "No_Curvature/logo/Intellivision.png",
+        ["colecovision"] = "No_Curvature/logo/ColecoVision.png",
+        ["odyssey2"] = "No_Curvature/logo/Odyssey2.png",
+        ["nes"] = "No_Curvature/logo/NES.png",
+        ["fds"] = "No_Curvature/logo/Famicom.png",
+        ["snes"] = "No_Curvature/logo/SNES.png",
+        ["genesis"] = "No_Curvature/logo/Genesis.png",
+        ["sms"] = "No_Curvature/logo/SMS.png",
+        ["n64"] = "No_Curvature/logo/N64.png",
+        ["psx"] = "No_Curvature/logo/Playstation.png",
+        ["saturn"] = "No_Curvature/logo/Saturn.png",
+        ["dc"] = "No_Curvature/logo/Dreamcast.png",
+        ["gc"] = "No_Curvature/logo/Gamecube.png",
+        ["pce"] = "No_Curvature/logo/PC_Engine.png",
+        ["pcfx"] = "No_Curvature/logo/PC-FX.png",
+        ["3do"] = "No_Curvature/logo/3DO.png",
+        ["jaguar"] = "No_Curvature/logo/Jaguar.png",
+        ["amiga"] = "Logo/Amiga_A500_Plus/A500_Monitor.png",
+        ["c64"] = "Logo/Commodore_64C/64C_Monitor.png",
+        ["atarist"] = "Logo/Atari_ST/Atari_ST_Monitor.png",
+        ["msx"] = "No_Curvature/logo/MSX2.png",
+        ["zxspectrum"] = "Logo/Sinclair_ZX_Spectrum/ZX_Spectrum_Monitor.png",
+        ["amstradcpc"] = "Logo/Amstrad_CPC/CPC6128_Monitor.png",
+        ["dos"] = "Logo/DOSBox/DOSBox_Monitor.png",
+        ["gb"] = "Logo/Nintendo_Game_Boy/Gameboy_DMG01.png",
+        ["gba"] = "Logo/Nintendo_GBA/GBA.png",
+        ["gg"] = "Logo/SEGA_Game_Gear/Game_Gear.png",
+        ["lynx"] = "Logo/Atari_Lynx/Lynx.png",
+        ["ngp"] = "Logo/Neo_Geo_Pocket_Color/NGPC.png",
+        ["wswan"] = "Logo/Bandai_WonderSwan_Color/WSC.png",
+        ["nds"] = "Logo/Nintendo_NDS/NDS.png",
+        ["psp"] = "Logo/SONY_PSP/PSP.png",
+        ["virtualboy"] = "Logo/Nintendo_Virtual_Boy/Virtual_Boy.png",
+        ["vectrex"] = "Logo/GCE_Vectrex_Zoomed/Mega.png",
+
+        // Shared TV variants selectable from HUD
+        ["Duimon_TV_Wood"] = "Logo/TV/TV7_Wood.png",
+        ["Duimon_TV_Retro"] = "No_Curvature/logo/TV2.png",
+        ["Duimon_TV_Modern"] = "No_Curvature/logo/TV3.png"
+    };
+
+    public string? FindCachedSystemDuimonBezel(ConsoleSystem? system, string? overrideKey = null)
+    {
+        string? lookup = ResolveDuimonLookupKey(system, overrideKey);
+        if (lookup == null) return null;
+
+        string dir = Path.Combine(_overlaysDir, "_system");
+        string path = Path.Combine(dir, $"{DataTaxonomyService.SanitizePortableName(lookup, "bezel", 48)}.png");
+        return File.Exists(path) ? path : null;
+    }
+
+    public async Task<string?> EnsureSystemDuimonBezelAsync(
+        ConsoleSystem? system,
+        string? overrideKey = null,
+        CancellationToken ct = default)
+    {
+        string? lookup = ResolveDuimonLookupKey(system, overrideKey);
+        if (lookup == null || !DuimonSystemPaths.TryGetValue(lookup, out string? relPath))
+            return null;
+
+        string dir = Path.Combine(_overlaysDir, "_system");
+        Directory.CreateDirectory(dir);
+        string target = Path.Combine(dir, $"{DataTaxonomyService.SanitizePortableName(lookup, "bezel", 48)}.png");
+        if (File.Exists(target))
+            return target;
+
+        string url = $"https://raw.githubusercontent.com/Duimon/Retroarch-Overlays/master/{relPath}";
+        return await DownloadPngAsync(url, target, ct) ? target : null;
+    }
+
+    private static string? ResolveDuimonLookupKey(ConsoleSystem? system, string? overrideKey)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideKey) &&
+            !string.Equals(overrideKey, "Auto", StringComparison.OrdinalIgnoreCase))
+        {
+            if (DuimonSystemPaths.ContainsKey(overrideKey))
+                return overrideKey;
+            if (string.Equals(overrideKey, "Duimon_System", StringComparison.OrdinalIgnoreCase) &&
+                system != null && DuimonSystemPaths.ContainsKey(system.Id))
+                return system.Id;
+            return null;
+        }
+
+        if (system != null && DuimonSystemPaths.ContainsKey(system.Id))
+            return system.Id;
+
+        return null;
+    }
+
     public string GetSystemOverlayDir(string systemId)
     {
         string dir = Path.Combine(_overlaysDir, systemId);
@@ -90,20 +184,21 @@ public class OverlayService
         AppSettings? settings = null,
         bool? isVerticalGame = null)
     {
-        bool isVectrex = string.Equals(game.SystemId, "vectrex", StringComparison.OrdinalIgnoreCase);
-
         if (settings?.GameCustomOverlays != null &&
             settings.GameCustomOverlays.TryGetValue(game.Id, out var customPath) &&
             !string.IsNullOrWhiteSpace(customPath) &&
             File.Exists(customPath))
         {
-            return BezelLayoutParser.LoadForImage(customPath, forceScreenFilm: isVectrex, sourceName: "Custom");
+            return BezelLayoutParser.LoadForImage(customPath, forceScreenFilm: false, sourceName: "Custom");
         }
 
         string? cached = FindCachedOverlay(game, settings);
         if (cached != null)
         {
-            var layout = BezelLayoutParser.LoadForImage(cached, forceScreenFilm: isVectrex, sourceName: "Cache");
+            NormalizedRect? known = string.Equals(game.SystemId, "vectrex", StringComparison.OrdinalIgnoreCase)
+                ? BezelLayoutParser.GceVectrexZoomedScreenRect
+                : null;
+            var layout = BezelLayoutParser.LoadForImage(cached, forceScreenFilm: false, sourceName: "Cache", knownScreenRect: known);
             if (layout != null &&
                 isVerticalGame.HasValue &&
                 layout.Kind == BezelKind.CabinetBezel &&
@@ -160,6 +255,7 @@ public class OverlayService
         CancellationToken ct = default,
         bool? isVerticalGame = null)
     {
+        string? existing = FindCachedOverlay(game);
         if (!forceRefresh)
         {
             var resolved = ResolveBezelLayout(game, null, isVerticalGame);
@@ -169,7 +265,7 @@ public class OverlayService
 
         string romBase = Path.GetFileNameWithoutExtension(game.RomPath);
         string sysDir = GetSystemOverlayDir(system.Id);
-        string targetPng = DataTaxonomyService.AllocateUniqueFilePath(sysDir, game.Title, ".png");
+        string targetPng = DataTaxonomyService.AllocateUniqueFilePath(sysDir, game.Title, ".png", currentOwnedPath: existing);
 
         if (system.Id == "vectrex")
         {
@@ -206,6 +302,12 @@ public class OverlayService
                 return new OverlayFetchResult(bp, "The Bezel Project");
             }
         }
+        else
+        {
+            string? duimonPath = await EnsureSystemDuimonBezelAsync(system, null, ct);
+            if (duimonPath != null)
+                return new OverlayFetchResult(duimonPath, "Duimon 4K");
+        }
 
         return new OverlayFetchResult(null, null);
     }
@@ -234,6 +336,20 @@ public class OverlayService
         CancellationToken ct)
     {
         var candidates = BuildTitleCandidates(game.Title, romBase);
+
+        // 0. Duimon 4K GCE Vectrex Zoomed (console bezel zoomed for large play area + colored screen film)
+        var gceFiles = await GetCachedRepoDirFilesAsync(
+            "duimon_gce_vectrex_zoomed",
+            "https://api.github.com/repos/Duimon/Retroarch-Overlays/contents/Logo/GCE_Vectrex_Zoomed",
+            ct);
+        var gceNonNight = gceFiles.Where(f => !f.Contains("_Night", StringComparison.OrdinalIgnoreCase)).ToList();
+        string? gceHit = FindBestFileMatch(gceNonNight, candidates);
+        if (gceHit != null)
+        {
+            string url = $"https://raw.githubusercontent.com/Duimon/Retroarch-Overlays/master/Logo/GCE_Vectrex_Zoomed/{Uri.EscapeDataString(gceHit)}";
+            if (await DownloadPngAsync(url, targetPng, ct))
+                return new OverlayFetchResult(targetPng, "Duimon GCE Vectrex");
+        }
 
         // 1. Duimon Vectrex_Overlays (exact 3:4 screen-cropped tinted overlays)
         var duimonFiles = await GetCachedRepoDirFilesAsync(

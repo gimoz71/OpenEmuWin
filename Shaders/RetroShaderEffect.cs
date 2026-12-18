@@ -138,6 +138,7 @@ public class RetroShaderEffect : ShaderEffect
     public static RetroShaderEffect? CreateForMode(VideoFilterMode mode) => mode switch
     {
         VideoFilterMode.SmoothBilinear => new RetroShaderEffect("SharpBilinear"),
+        VideoFilterMode.Bicubic => new RetroShaderEffect("Bicubic"),
         VideoFilterMode.CrtScanlines => new RetroShaderEffect("CrtLottes"),
         VideoFilterMode.CrtArcade => new RetroShaderEffect("CrtArcade"),
         VideoFilterMode.LcdGrid => new RetroShaderEffect("LcdHandheld"),

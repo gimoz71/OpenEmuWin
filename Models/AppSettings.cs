@@ -261,6 +261,9 @@ public class AppSettings
 
     // Per-game Overlays (Vectrex films, Arcade artwork/bezels, Odyssey2 / custom PNGs)
     public bool AutoFetchOverlays { get; set; } = true;
+    public bool EnableDeviceBezels { get; set; } = true;
+    public bool BezelOnlyInFullscreen { get; set; } = false;
+    public Dictionary<string, string> GameDeviceBezelOverrides { get; set; } = new();
     public Dictionary<string, bool> GameOverlayOverrides { get; set; } = new();
     public Dictionary<string, double> GameOverlayOpacityOverrides { get; set; } = new();
     public Dictionary<string, string> GameCustomOverlays { get; set; } = new();

@@ -153,15 +153,16 @@ public partial class CoverPickerWindow : Window
                     await gate.WaitAsync(ct);
                     try
                     {
-                        var bmp = await DownloadPreviewBitmapAsync(cand.Url, ct);
-                        if (bmp == null || ct.IsCancellationRequested) return;
+                        var preview = await DownloadPreviewBitmapAsync(cand.Url, ct);
+                        if (preview == null || ct.IsCancellationRequested) return;
+                        _previewBytesByUrl[cand.Url] = preview.Value.Bytes;
 
                         int cur = Interlocked.Increment(ref loaded);
                         Dispatcher.BeginInvoke(() =>
                         {
                             if (ct.IsCancellationRequested) return;
                             EmptyStateText.Visibility = Visibility.Collapsed;
-                            var card = BuildCandidateCard(cand, bmp);
+                            var card = BuildCandidateCard(cand, preview.Value.Bitmap);
                             _renderedCards.Add((card, cand));
                             ResultsPanel.Children.Add(card);
                             if (_selectedIndex < 0) SelectCardIndex(0);
@@ -199,7 +200,9 @@ public partial class CoverPickerWindow : Window
         }
     }
 
-    private static async Task<BitmapImage?> DownloadPreviewBitmapAsync(string url, CancellationToken ct)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _previewBytesByUrl = new(StringComparer.OrdinalIgnoreCase);
+
+    private static async Task<(BitmapImage Bitmap, byte[] Bytes)?> DownloadPreviewBitmapAsync(string url, CancellationToken ct)
     {
         try
         {
@@ -218,7 +221,7 @@ public partial class CoverPickerWindow : Window
             bmp.EndInit();
             bmp.Freeze();
             if (bmp.PixelWidth < 80 || bmp.PixelHeight < 80) return null;
-            return bmp;
+            return (bmp, bytes);
         }
         catch
         {
@@ -301,7 +304,8 @@ public partial class CoverPickerWindow : Window
         StatusText.Text = $"Download copertina da {cand.SourceLabel}...";
         try
         {
-            bool ok = await App.Library.ApplyCoverFromUrlAsync(_game, cand.Url, cand.SourceLabel);
+            _previewBytesByUrl.TryGetValue(cand.Url, out var fallbackBytes);
+            bool ok = await App.Library.ApplyCoverFromUrlAsync(_game, cand.Url, cand.SourceLabel, fallbackBytes);
             if (ok)
             {
                 CoverChanged = true;

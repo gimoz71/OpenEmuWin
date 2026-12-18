@@ -354,6 +354,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!string.IsNullOrWhiteSpace(game.CoverArtPath))
+            EvictBitmapLruForPath(game.CoverArtPath);
+
         if (!_cardArtMap.TryGetValue(game.Id, out var slot))
             return;
 
@@ -3236,6 +3239,26 @@ public partial class MainWindow : Window
     private static readonly Dictionary<string, LinkedListNode<(string Key, BitmapImage Bmp)>> _bitmapLruMap = new(StringComparer.OrdinalIgnoreCase);
     private static readonly LinkedList<(string Key, BitmapImage Bmp)> _bitmapLruList = new();
     private static readonly object _bitmapLruLock = new();
+
+    private static void EvictBitmapLruForPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        string prefix = path + "|";
+        lock (_bitmapLruLock)
+        {
+            var toRemove = _bitmapLruMap.Keys
+                .Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            foreach (var k in toRemove)
+            {
+                if (_bitmapLruMap.TryGetValue(k, out var node))
+                {
+                    _bitmapLruList.Remove(node);
+                    _bitmapLruMap.Remove(k);
+                }
+            }
+        }
+    }
 
     private static BitmapImage? LoadBitmapSafe(string path, int maxDecodeWidth = 0)
     {

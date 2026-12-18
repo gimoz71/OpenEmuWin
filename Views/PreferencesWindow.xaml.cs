@@ -562,6 +562,8 @@ public partial class PreferencesWindow : Window
         FilteredScreenshotCheck.IsChecked = App.Library.Settings.CaptureFilteredScreenshots;
         CrtWarmupCheck.IsChecked = App.Library.Settings.EnableCrtWarmup;
         CrtAudioCheck.IsChecked = App.Library.Settings.CrtAudioFilter;
+        DeviceBezelsCheck.IsChecked = App.Library.Settings.EnableDeviceBezels;
+        BezelOnlyFullscreenCheck.IsChecked = App.Library.Settings.BezelOnlyInFullscreen;
     }
 
     private ConsoleSystem? GetSelectedGameplaySystem()
@@ -607,6 +609,7 @@ public partial class PreferencesWindow : Window
                 {
                     (VideoFilterMode.NearestPixel,   "Pixel Perfetto (Nearest Neighbor)"),
                     (VideoFilterMode.SmoothBilinear, "Sharp Bilinear (Pixel Nitidi)"),
+                    (VideoFilterMode.Bicubic,        "Bicubico HD (Catmull-Rom Morbido)"),
                     (VideoFilterMode.CrtScanlines,   "CRT Trinitron (Aperture Grille + Scanlines)"),
                     (VideoFilterMode.CrtArcade,      "CRT Arcade PVM (Slot Mask + Curvatura)"),
                     (VideoFilterMode.CrtRfAntenna,   "CRT Antenna RF (Cavo Coassiale + Disturbi)"),
@@ -836,6 +839,8 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.CaptureFilteredScreenshots = FilteredScreenshotCheck.IsChecked == true;
         App.Library.Settings.EnableCrtWarmup = CrtWarmupCheck.IsChecked == true;
         App.Library.Settings.CrtAudioFilter = CrtAudioCheck.IsChecked == true;
+        App.Library.Settings.EnableDeviceBezels = DeviceBezelsCheck.IsChecked == true;
+        App.Library.Settings.BezelOnlyInFullscreen = BezelOnlyFullscreenCheck.IsChecked == true;
         App.Library.Save();
         SettingsUpdated?.Invoke();
     }

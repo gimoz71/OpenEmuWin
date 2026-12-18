@@ -20,7 +20,13 @@ public static class BezelLayoutParser
     private readonly record struct CacheKey(string Path, long LastWriteTicks, bool ForceScreenFilm);
     private static readonly ConcurrentDictionary<CacheKey, BezelLayout> _cache = new();
 
-    public static BezelLayout? LoadForImage(string imagePath, bool forceScreenFilm = false, string? sourceName = null)
+    public static readonly NormalizedRect GceVectrexZoomedScreenRect = new(0.34115, 0.12361, 0.31745, 0.69074);
+
+    public static BezelLayout? LoadForImage(
+        string imagePath,
+        bool forceScreenFilm = false,
+        string? sourceName = null,
+        NormalizedRect? knownScreenRect = null)
     {
         if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             return null;
@@ -29,6 +35,17 @@ public static class BezelLayoutParser
         try { ticks = File.GetLastWriteTimeUtc(imagePath).Ticks; } catch { }
 
         var key = new CacheKey(Path.GetFullPath(imagePath), ticks, forceScreenFilm);
+        if (knownScreenRect is { IsValid: true } known)
+        {
+            var (w, h) = ReadImageDimensions(imagePath);
+            if (w > 0 && h > 0 && (double)w / h >= 1.5)
+            {
+                var knownLayout = new BezelLayout(imagePath, w, h, BezelKind.CabinetBezel, known, sourceName);
+                _cache[key] = knownLayout;
+                return knownLayout;
+            }
+        }
+
         if (_cache.TryGetValue(key, out var cached))
             return sourceName != null && cached.SourceName != sourceName
                 ? cached with { SourceName = sourceName }
@@ -188,51 +205,50 @@ public static class BezelLayoutParser
             byte[] pixels = new byte[stride * h];
             bgra.CopyPixels(pixels, stride, 0);
 
-            // Check center region alpha: a CabinetBezel has a transparent window (alpha < 24) at the center,
-            // while a ScreenFilm (or opaque image) does not.
+            // Check center region alpha: a CabinetBezel has a transparent or tinted-glass window
+            // surrounded by an opaque outer frame, or dual stacked windows (e.g. Nintendo DS).
             int cx = w / 2;
             int cy = h / 2;
-            const byte alphaThreshold = 24;
+            byte centerAlpha = GetAlpha(pixels, stride, cx, cy);
+            byte topAlpha = GetAlpha(pixels, stride, cx, (int)(h * 0.30));
+            byte botAlpha = GetAlpha(pixels, stride, cx, (int)(h * 0.70));
+            byte borderAlpha = GetAlpha(pixels, stride, Math.Min(w - 1, 16), Math.Min(h - 1, 16));
 
-            if (GetAlpha(pixels, stride, cx, cy) >= alphaThreshold)
+            bool isDualWindow = centerAlpha >= 180 && topAlpha < 24 && botAlpha < 24 && borderAlpha >= 200;
+            bool isTintedSingle = centerAlpha < 180 && borderAlpha >= 200;
+
+            if (!isDualWindow && !isTintedSingle)
                 return new BezelLayout(imagePath, w, h, BezelKind.ScreenFilm, NormalizedRect.Full, sourceName);
 
-            // Expand outward from center along horizontal & vertical crosshairs to locate the inner window,
-            // then refine bounding box across the inner window region (immune to outer transparent corners).
-            int left = cx;
-            while (left > 0 && GetAlpha(pixels, stride, left - 1, cy) < alphaThreshold) left--;
+            byte alphaThreshold = centerAlpha < 24 || isDualWindow ? (byte)24 : (byte)180;
 
-            int right = cx;
-            while (right < w - 1 && GetAlpha(pixels, stride, right + 1, cy) < alphaThreshold) right++;
-
-            int top = cy;
-            while (top > 0 && GetAlpha(pixels, stride, cx, top - 1) < alphaThreshold) top--;
-
-            int bottom = cy;
-            while (bottom < h - 1 && GetAlpha(pixels, stride, cx, bottom + 1) < alphaThreshold) bottom--;
-
-            // Refine vertical bounds across columns inside [left..right] (handles curved CRT corners)
-            int minX = left, maxX = right, minY = top, maxY = bottom;
-            int stepY = Math.Max(1, (bottom - top) / 64);
-            for (int y = top; y <= bottom; y += stepY)
+            int minX, maxX, minY, maxY;
+            if (isDualWindow)
             {
-                int lx = cx;
-                while (lx > 0 && GetAlpha(pixels, stride, lx - 1, y) < alphaThreshold) lx--;
-                int rx = cx;
-                while (rx < w - 1 && GetAlpha(pixels, stride, rx + 1, y) < alphaThreshold) rx++;
-                if (lx < minX) minX = lx;
-                if (rx > maxX) maxX = rx;
+                var topWin = ScanWindowAround(pixels, stride, w, h, cx, (int)(h * 0.30), alphaThreshold);
+                var botWin = ScanWindowAround(pixels, stride, w, h, cx, (int)(h * 0.70), alphaThreshold);
+                minX = Math.Min(topWin.MinX, botWin.MinX);
+                maxX = Math.Max(topWin.MaxX, botWin.MaxX);
+                minY = Math.Min(topWin.MinY, botWin.MinY);
+                maxY = Math.Max(topWin.MaxY, botWin.MaxY);
             }
-
-            int stepX = Math.Max(1, (right - left) / 64);
-            for (int x = left; x <= right; x += stepX)
+            else if (centerAlpha >= 24)
             {
-                int ty = cy;
-                while (ty > 0 && GetAlpha(pixels, stride, x, ty - 1) < alphaThreshold) ty--;
-                int by = cy;
-                while (by < h - 1 && GetAlpha(pixels, stride, x, by + 1) < alphaThreshold) by++;
-                if (ty < minY) minY = ty;
-                if (by > maxY) maxY = by;
+                // Semi-transparent tinted screen (e.g. GCE Vectrex) may contain opaque printed artwork
+                // inside the screen area: scan inward from the solid outer bezel edges instead of outward.
+                var win = ScanTintedWindowFromEdges(pixels, stride, w, h, alphaThreshold);
+                minX = win.MinX;
+                maxX = win.MaxX;
+                minY = win.MinY;
+                maxY = win.MaxY;
+            }
+            else
+            {
+                var win = ScanWindowAround(pixels, stride, w, h, cx, cy, alphaThreshold);
+                minX = win.MinX;
+                maxX = win.MaxX;
+                minY = win.MinY;
+                maxY = win.MaxY;
             }
 
             double nx = (double)minX / w;
@@ -255,6 +271,86 @@ public static class BezelLayoutParser
         {
             return null;
         }
+    }
+
+    private static (int MinX, int MaxX, int MinY, int MaxY) ScanTintedWindowFromEdges(
+        byte[] pixels, int stride, int w, int h, byte alphaThreshold)
+    {
+        int cx = w / 2;
+        int cy = h / 2;
+        int minX = cx, maxX = cx, minY = cy, maxY = cy;
+
+        // Scan horizontally across a wide vertical band to find the outer bezel's inner left/right edges
+        for (int dy = -h / 3; dy <= h / 3; dy += Math.Max(1, h / 36))
+        {
+            int y = Math.Clamp(cy + dy, 0, h - 1);
+            int lx = 0;
+            while (lx < cx && GetAlpha(pixels, stride, lx, y) >= alphaThreshold) lx++;
+            if (lx < minX) minX = lx;
+
+            int rx = w - 1;
+            while (rx > cx && GetAlpha(pixels, stride, rx, y) >= alphaThreshold) rx--;
+            if (rx > maxX) maxX = rx;
+        }
+
+        // Scan vertically across the inner horizontal span (avoiding top-center notch via multi-column min/max)
+        int span = Math.Max(1, maxX - minX);
+        int xStart = minX + span / 6;
+        int xEnd = maxX - span / 6;
+        int stepX = Math.Max(1, (xEnd - xStart) / 16);
+        for (int x = xStart; x <= xEnd; x += stepX)
+        {
+            int ty = 0;
+            while (ty < cy && GetAlpha(pixels, stride, x, ty) >= alphaThreshold) ty++;
+            if (ty < minY) minY = ty;
+
+            int by = h - 1;
+            while (by > cy && GetAlpha(pixels, stride, x, by) >= alphaThreshold) by--;
+            if (by > maxY) maxY = by;
+        }
+
+        return (minX, maxX, minY, maxY);
+    }
+
+    private static (int MinX, int MaxX, int MinY, int MaxY) ScanWindowAround(
+        byte[] pixels, int stride, int w, int h, int seedX, int seedY, byte alphaThreshold)
+    {
+        int left = seedX;
+        while (left > 0 && GetAlpha(pixels, stride, left - 1, seedY) < alphaThreshold) left--;
+
+        int right = seedX;
+        while (right < w - 1 && GetAlpha(pixels, stride, right + 1, seedY) < alphaThreshold) right++;
+
+        int top = seedY;
+        while (top > 0 && GetAlpha(pixels, stride, seedX, top - 1) < alphaThreshold) top--;
+
+        int bottom = seedY;
+        while (bottom < h - 1 && GetAlpha(pixels, stride, seedX, bottom + 1) < alphaThreshold) bottom--;
+
+        int minX = left, maxX = right, minY = top, maxY = bottom;
+        int stepY = Math.Max(1, (bottom - top) / 64);
+        for (int y = top; y <= bottom; y += stepY)
+        {
+            int lx = seedX;
+            while (lx > 0 && GetAlpha(pixels, stride, lx - 1, y) < alphaThreshold) lx--;
+            int rx = seedX;
+            while (rx < w - 1 && GetAlpha(pixels, stride, rx + 1, y) < alphaThreshold) rx++;
+            if (lx < minX) minX = lx;
+            if (rx > maxX) maxX = rx;
+        }
+
+        int stepX = Math.Max(1, (right - left) / 64);
+        for (int x = left; x <= right; x += stepX)
+        {
+            int ty = seedY;
+            while (ty > 0 && GetAlpha(pixels, stride, x, ty - 1) < alphaThreshold) ty--;
+            int by = seedY;
+            while (by < h - 1 && GetAlpha(pixels, stride, x, by + 1) < alphaThreshold) by++;
+            if (ty < minY) minY = ty;
+            if (by > maxY) maxY = by;
+        }
+
+        return (minX, maxX, minY, maxY);
     }
 
     private static byte GetAlpha(byte[] bgra, int stride, int x, int y) =>

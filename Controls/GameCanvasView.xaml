@@ -10,18 +10,22 @@
     <Grid Background="Black" MouseDown="GameViewport_MouseDown">
         <!-- Isolated render surface for GPU-filtered screenshots (excludes HUD, LEDs, Pause badge) -->
         <Grid x:Name="GameRenderSurface" Background="Black" SizeChanged="GameRenderSurface_SizeChanged">
-            <!-- Live 60 FPS Game Viewport (GPU ShaderEffect attached dynamically) -->
-            <Image x:Name="GameImage"
-                   Stretch="Uniform"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   RenderTransformOrigin="0.5,0.5"
-                   SizeChanged="GameImage_SizeChanged"
-                   RenderOptions.BitmapScalingMode="NearestNeighbor">
-                <Image.RenderTransform>
-                    <ScaleTransform x:Name="GameImageWarmupScale" ScaleX="1" ScaleY="1"/>
-                </Image.RenderTransform>
-            </Image>
+            <!-- Viewport box constrained to bezel inner cutout so GameImage always centers inside it -->
+            <Grid x:Name="GameViewportBox" UseLayoutRounding="True">
+                <!-- Live 60 FPS Game Viewport (GPU ShaderEffect attached dynamically) -->
+                <Image x:Name="GameImage"
+                       Stretch="Uniform"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       UseLayoutRounding="True"
+                       RenderTransformOrigin="0.5,0.5"
+                       SizeChanged="GameImage_SizeChanged"
+                       RenderOptions.BitmapScalingMode="NearestNeighbor">
+                    <Image.RenderTransform>
+                        <ScaleTransform x:Name="GameImageWarmupScale" ScaleX="1" ScaleY="1"/>
+                    </Image.RenderTransform>
+                </Image>
+            </Grid>
 
             <!-- GPU Game Overlay / Screen Film Layer (Vectrex, Arcade, Odyssey2, custom PNG) -->
             <Image x:Name="GameOverlayImage"

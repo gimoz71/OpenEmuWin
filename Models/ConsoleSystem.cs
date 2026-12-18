@@ -13,7 +13,8 @@ public enum VideoFilterMode
     CrtScanlines = 2,
     LcdGrid = 3,
     CrtArcade = 4,
-    CrtRfAntenna = 5
+    CrtRfAntenna = 5,
+    Bicubic = 6
 }
 
 public enum VectorDisplayStyle

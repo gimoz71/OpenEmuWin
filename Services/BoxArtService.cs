@@ -1097,11 +1097,39 @@ public class BoxArtService
         }
     }
 
+    private async Task<byte[]?> DownloadImageBytesAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+            if (bytes.Length < 800 || DetectImageExtension(bytes) == null)
+                return null;
+            return bytes;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private async Task<string?> SaveValidatedBytesAsync(string gameId, byte[] bytes)
     {
         if (bytes.Length < 800) return null;
         string? ext = DetectImageExtension(bytes);
         if (ext == null) return null;
+
+        // Transcode WebP to PNG so WPF BitmapImage decodes reliably on all Windows machines
+        if (string.Equals(ext, ".webp", StringComparison.OrdinalIgnoreCase))
+        {
+            byte[]? pngBytes = TryTranscodeToPng(bytes);
+            if (pngBytes != null)
+            {
+                bytes = pngBytes;
+                ext = ".png";
+            }
+        }
 
         string targetFile;
         if (_gameTargets.TryGetValue(gameId, out var info))
@@ -1116,6 +1144,28 @@ public class BoxArtService
 
         await File.WriteAllBytesAsync(targetFile, bytes);
         return targetFile;
+    }
+
+    private static byte[]? TryTranscodeToPng(byte[] rawBytes)
+    {
+        try
+        {
+            using var ms = new MemoryStream(rawBytes);
+            var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(
+                ms,
+                System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile,
+                System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            if (decoder.Frames.Count == 0) return null;
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(decoder.Frames[0]));
+            using var outMs = new MemoryStream();
+            encoder.Save(outMs);
+            return outMs.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1419,12 +1469,28 @@ public class BoxArtService
         return results;
     }
 
-    public async Task<string?> ApplyCoverFromUrlAsync(GameEntry game, string url, string sourceLabel, CancellationToken ct = default)
+    public async Task<string?> ApplyCoverFromUrlAsync(
+        GameEntry game,
+        string url,
+        string sourceLabel,
+        byte[]? fallbackBytes = null,
+        CancellationToken ct = default)
     {
+        byte[]? bytes = await DownloadImageBytesAsync(url, ct);
+        if (bytes == null && fallbackBytes != null && fallbackBytes.Length >= 800 && DetectImageExtension(fallbackBytes) != null)
+            bytes = fallbackBytes;
+
+        if (bytes == null)
+            return null;
+
         RegisterGameTarget(game);
         DeleteExistingCovers(game.Id, game.CoverArtPath);
-        var saved = await DownloadAndValidateImageAsync(game.Id, url, ct);
+        // Clear CurrentPath in target registration after deletion so AllocateUniqueFilePath picks the clean target
+        _gameTargets[game.Id] = (game.SystemId, game.Title, null);
+
+        var saved = await SaveValidatedBytesAsync(game.Id, bytes);
         if (saved == null) return null;
+
         game.CoverArtPath = saved;
         game.CoverSource = sourceLabel;
         game.CoverFetchAttempted = true;

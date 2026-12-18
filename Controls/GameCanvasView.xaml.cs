@@ -64,6 +64,7 @@ public partial class GameCanvasView : UserControl
     private IReadOnlyDictionary<string, string>? _currentCoreOptions;
     private bool _isReloadingInPlace;
     private bool _muted;
+    private bool _isFullscreen;
     private bool _hudHovered;
     private bool _hudVisible = true;
     private VideoFilterMode _currentFilter;
@@ -81,7 +82,9 @@ public partial class GameCanvasView : UserControl
     private double _rfPhase;
     private string? _activeOverlayPath;
     private BezelLayout? _activeBezelLayout;
+    private BitmapSource? _activeDeviceBezelImage;
     private bool _overlayFullViewport;
+    private bool _suppressBezelFrameInWindow;
     private bool _syncingOverlayUi;
     private ImageBrush? _backdropBrush;
     private bool _hasInternalMameBackdrop;
@@ -170,6 +173,12 @@ public partial class GameCanvasView : UserControl
         _ledTimer.Tick += (_, _) => TickSystemLeds();
 
         Unloaded += (_, _) => ReleaseCursorCapture();
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        SyncShaderSizes();
     }
 
     public async Task<EmulatorCoreInfo> StartWithFallbackAsync(
@@ -323,7 +332,8 @@ public partial class GameCanvasView : UserControl
         _pcKeyboardActive = isComputer;
         _host.PcKeyboardMode = _pcKeyboardActive;
         UpdatePcKeyboardVisuals();
-        bool supportsOverlay = system.Id is "vectrex" or "odyssey2" or "arcade" ||
+        bool supportsOverlay = system.Id is "vectrex" or "odyssey2" ||
+                               (isArcade && _detectedArcadeVectorKind != ArcadeVectorKind.None) ||
                                App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id);
         OverlayBtn.Visibility = supportsOverlay ? Visibility.Visible : Visibility.Collapsed;
 
@@ -599,6 +609,7 @@ public partial class GameCanvasView : UserControl
         GameOverlayImage.Visibility = Visibility.Collapsed;
         _activeBezelLayout = null;
         _activeOverlayPath = null;
+        _activeDeviceBezelImage = null;
         ResetGameImageLayout();
         _activeOverlayPath = null;
         _overlayFullViewport = false;
@@ -805,10 +816,19 @@ public partial class GameCanvasView : UserControl
     private void SyncShaderSizes()
     {
         if (_activeShader == null) return;
+        double dpiX = 1.0, dpiY = 1.0;
+        var ps = PresentationSource.FromVisual(this);
+        if (ps?.CompositionTarget != null)
+        {
+            dpiX = ps.CompositionTarget.TransformToDevice.M11;
+            dpiY = ps.CompositionTarget.TransformToDevice.M22;
+        }
         double srcW = _bitmap?.PixelWidth > 0 ? _bitmap.PixelWidth : 256;
         double srcH = _bitmap?.PixelHeight > 0 ? _bitmap.PixelHeight : 224;
-        double outW = GameImage.ActualWidth > 1 ? GameImage.ActualWidth : Math.Max(ActualWidth, 800);
-        double outH = GameImage.ActualHeight > 1 ? GameImage.ActualHeight : Math.Max(ActualHeight, 600);
+        double dipW = GameImage.ActualWidth > 1 ? GameImage.ActualWidth : Math.Max(ActualWidth, 800);
+        double dipH = GameImage.ActualHeight > 1 ? GameImage.ActualHeight : Math.Max(ActualHeight, 600);
+        double outW = Math.Max(1.0, Math.Round(dipW * dpiX));
+        double outH = Math.Max(1.0, Math.Round(dipH * dpiY));
         _activeShader.SourceSize = new Point(srcW, srcH);
         _activeShader.OutputSize = new Point(outW, outH);
     }
@@ -818,6 +838,12 @@ public partial class GameCanvasView : UserControl
 
     private void ResetGameImageLayout()
     {
+        GameViewportBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+        GameViewportBox.VerticalAlignment = VerticalAlignment.Stretch;
+        GameViewportBox.Margin = new Thickness(0);
+        GameViewportBox.ClearValue(WidthProperty);
+        GameViewportBox.ClearValue(HeightProperty);
+
         GameImage.HorizontalAlignment = HorizontalAlignment.Center;
         GameImage.VerticalAlignment = VerticalAlignment.Center;
         GameImage.Margin = new Thickness(0);
@@ -834,7 +860,7 @@ public partial class GameCanvasView : UserControl
             return;
         }
 
-        if (_activeBezelLayout is { Kind: BezelKind.CabinetBezel } bezel)
+        if (_activeBezelLayout is { Kind: BezelKind.CabinetBezel } bezel && !_suppressBezelFrameInWindow)
         {
             double availW = GameRenderSurface.ActualWidth > 1 ? GameRenderSurface.ActualWidth : ActualWidth;
             double availH = GameRenderSurface.ActualHeight > 1 ? GameRenderSurface.ActualHeight : ActualHeight;
@@ -867,11 +893,17 @@ public partial class GameCanvasView : UserControl
             double winW = Math.Max(1, bezel.ScreenRect.Width * bezelW);
             double winH = Math.Max(1, bezel.ScreenRect.Height * bezelH);
 
-            GameImage.HorizontalAlignment = HorizontalAlignment.Left;
-            GameImage.VerticalAlignment = VerticalAlignment.Top;
-            GameImage.Margin = new Thickness(winLeft, winTop, 0, 0);
-            GameImage.Width = winW;
-            GameImage.Height = winH;
+            GameViewportBox.HorizontalAlignment = HorizontalAlignment.Left;
+            GameViewportBox.VerticalAlignment = VerticalAlignment.Top;
+            GameViewportBox.Margin = new Thickness(winLeft, winTop, 0, 0);
+            GameViewportBox.Width = winW;
+            GameViewportBox.Height = winH;
+
+            GameImage.HorizontalAlignment = HorizontalAlignment.Center;
+            GameImage.VerticalAlignment = VerticalAlignment.Center;
+            GameImage.Margin = new Thickness(0);
+            GameImage.ClearValue(WidthProperty);
+            GameImage.ClearValue(HeightProperty);
             GameImage.Stretch = App.Library.Settings.MaintainAspectRatio ? Stretch.Uniform : Stretch.Fill;
             SyncShaderSizes();
             return;
@@ -1458,6 +1490,7 @@ public partial class GameCanvasView : UserControl
         {
             (VideoFilterMode.NearestPixel,   "Pixel Perfetto",     "Scalatura grezza senza sfocature"),
             (VideoFilterMode.SmoothBilinear, "Sharp Bilinear",     "Pixel nitidi anti-sfarfallio (GPU)"),
+            (VideoFilterMode.Bicubic,        "Bicubico HD",        "Upscaling morbido Catmull-Rom 16-tap"),
             (VideoFilterMode.CrtScanlines,   "CRT Trinitron",      "Scanlines Gaussiane + Aperture Grille"),
             (VideoFilterMode.CrtArcade,      "CRT Arcade PVM",     "Slot Mask + Curvatura + Bloom"),
             (VideoFilterMode.CrtRfAntenna,   "CRT Antenna RF",     "Cavo coassiale + Neve + Ghosting"),
@@ -1969,6 +2002,7 @@ public partial class GameCanvasView : UserControl
         {
             VideoFilterMode.NearestPixel => "Pixel",
             VideoFilterMode.SmoothBilinear => "Sharp",
+            VideoFilterMode.Bicubic => "Bicubico",
             VideoFilterMode.CrtScanlines => "CRT",
             VideoFilterMode.CrtArcade => "PVM",
             VideoFilterMode.CrtRfAntenna => "RF",
@@ -1976,9 +2010,9 @@ public partial class GameCanvasView : UserControl
             _ => "Pixel"
         };
 
-        // Use linear sampling for GPU shaders that evaluate sub-texel distances/bloom cleanly, NearestNeighbor for raw Pixel
-        RenderOptions.SetBitmapScalingMode(GameImage,
-            _currentFilter == VideoFilterMode.NearestPixel ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.Linear);
+        // Keep WPF input surface unblurred (NearestNeighbor) for raster shaders so s0 preserves exact texel values
+        // and each ps_3_0 shader performs its own linear-light subpixel/cubic/CRT reconstruction cleanly.
+        RenderOptions.SetBitmapScalingMode(GameImage, BitmapScalingMode.NearestNeighbor);
 
         try
         {
@@ -2214,13 +2248,19 @@ public partial class GameCanvasView : UserControl
 
     public void SetFullscreenVisualState(bool isFullscreen)
     {
+        _isFullscreen = isFullscreen;
         if (FullscreenLabel != null)
             FullscreenLabel.Text = isFullscreen ? "Finestra" : "Schermo";
         if (FullscreenBtn != null)
             FullscreenBtn.ToolTip = isFullscreen
                 ? "Esci da schermo intero (F11 / Alt+Invio)"
                 : "Schermo intero (F11 / Alt+Invio)";
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateCursorCaptureState);
+        ApplyOverlayVisualState();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            SyncOverlayImageBounds();
+            UpdateCursorCaptureState();
+        });
     }
 
     private void Fullscreen_Click(object sender, RoutedEventArgs e)
@@ -2506,6 +2546,7 @@ public partial class GameCanvasView : UserControl
         bool? isVert = _bitmapAspect > 0.1 ? _bitmapAspect < 0.95 : (bool?)null;
         _activeBezelLayout = App.Library.Overlays.ResolveBezelLayout(game, App.Library.Settings, isVert);
         _activeOverlayPath = _activeBezelLayout?.ImagePath;
+        _activeDeviceBezelImage = null;
 
         bool canAutoFetch = App.Library.Settings.AutoFetchOverlays &&
                             (system.Id == "vectrex" ||
@@ -2523,6 +2564,40 @@ public partial class GameCanvasView : UserControl
             }
             catch { }
         }
+
+        // Fallback to Duimon 4K photorealistic system/TV bezel (or procedural 3D frame if offline)
+        if (_activeOverlayPath == null && _detectedArcadeVectorKind == ArcadeVectorKind.None && App.Library.Settings.EnableDeviceBezels)
+        {
+            string? duimonPath = App.Library.Overlays.FindCachedSystemDuimonBezel(system);
+            if (duimonPath == null && App.Library.Settings.AutoFetchOverlays)
+            {
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    duimonPath = await App.Library.Overlays.EnsureSystemDuimonBezelAsync(system, null, cts.Token);
+                }
+                catch { }
+            }
+
+            if (duimonPath != null)
+            {
+                _activeOverlayPath = duimonPath;
+                NormalizedRect? known = string.Equals(system.Id, "vectrex", StringComparison.OrdinalIgnoreCase)
+                    ? BezelLayoutParser.GceVectrexZoomedScreenRect
+                    : null;
+                _activeBezelLayout = BezelLayoutParser.LoadForImage(duimonPath, forceScreenFilm: false, sourceName: "Duimon 4K", knownScreenRect: known);
+            }
+            else
+            {
+                var devBezel = DeviceBezelService.GetOrRender(system);
+                if (devBezel != null)
+                {
+                    _activeBezelLayout = devBezel.Layout;
+                    _activeDeviceBezelImage = devBezel.Image;
+                }
+            }
+        }
+
         ApplyOverlayVisualState();
     }
 
@@ -2590,35 +2665,88 @@ public partial class GameCanvasView : UserControl
         if (game == null || sys == null) return;
 
         bool hasExternal = !string.IsNullOrWhiteSpace(_activeOverlayPath) && File.Exists(_activeOverlayPath);
+        bool hasDeviceBezel = !hasExternal && _activeDeviceBezelImage != null && _activeBezelLayout != null;
         if (hasExternal && (_activeBezelLayout == null || !string.Equals(_activeBezelLayout.ImagePath, _activeOverlayPath, StringComparison.OrdinalIgnoreCase)))
-            _activeBezelLayout = BezelLayoutParser.LoadForImage(_activeOverlayPath!, forceScreenFilm: sys.Id == "vectrex");
+        {
+            NormalizedRect? known = string.Equals(sys.Id, "vectrex", StringComparison.OrdinalIgnoreCase) &&
+                                    !App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id)
+                ? BezelLayoutParser.GceVectrexZoomedScreenRect
+                : null;
+            _activeBezelLayout = BezelLayoutParser.LoadForImage(_activeOverlayPath!, forceScreenFilm: false, knownScreenRect: known);
+        }
 
         bool isCabinetBezel = _activeBezelLayout?.Kind == BezelKind.CabinetBezel;
-        bool defaultOn = (hasExternal && (sys.Id == "vectrex" || sys.Id == "odyssey2" || isCabinetBezel || App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id)))
-                         || _hasInternalMameBackdrop;
-        bool enabled = App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovEn) ? ovEn : defaultOn;
-        double defaultOp = (_hasInternalMameBackdrop && !hasExternal) || isCabinetBezel ? 1.0 : 0.85;
-        double opacity = App.Library.Settings.GameOverlayOpacityOverrides.TryGetValue(game.Id, out double ovOp)
-            ? Math.Clamp(ovOp, 0.10, 1.0)
-            : defaultOp;
+        bool isVectrexWithFilm = sys.Id == "vectrex" && hasExternal;
+        bool showBezelFrame = App.Library.Settings.EnableDeviceBezels &&
+                              (!App.Library.Settings.BezelOnlyInFullscreen || _isFullscreen);
+        bool cropVectrexFilmOnly = isVectrexWithFilm && isCabinetBezel && !showBezelFrame;
+        _suppressBezelFrameInWindow = cropVectrexFilmOnly;
 
-        if (enabled && hasExternal)
+        bool isPlainScreenFilm = (hasExternal || hasDeviceBezel) && !isCabinetBezel;
+        bool hasScreenOverlay = isVectrexWithFilm || isPlainScreenFilm || _hasInternalMameBackdrop;
+
+        bool defaultOverlayOn = (hasExternal && (sys.Id == "vectrex" || sys.Id == "odyssey2" || isPlainScreenFilm))
+                                || _hasInternalMameBackdrop;
+        bool overlayEnabled = App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovEn) ? ovEn : defaultOverlayOn;
+
+        bool isBezelFrame = isCabinetBezel && !cropVectrexFilmOnly;
+        bool showAnyImage = isBezelFrame
+            ? showBezelFrame
+            : (hasScreenOverlay && overlayEnabled);
+
+        bool supportsFilmOpacity = isPlainScreenFilm || isVectrexWithFilm || _hasInternalMameBackdrop;
+        double defaultOp = (_hasInternalMameBackdrop && !hasExternal) ? 1.0 : 0.85;
+        double opacity = !supportsFilmOpacity
+            ? 1.0
+            : (App.Library.Settings.GameOverlayOpacityOverrides.TryGetValue(game.Id, out double ovOp)
+                ? Math.Clamp(ovOp, 0.10, 1.0)
+                : defaultOp);
+
+        if (showAnyImage && (hasExternal || hasDeviceBezel))
         {
             try
             {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.UriSource = new Uri(_activeOverlayPath!, UriKind.Absolute);
-                bmp.EndInit();
-                bmp.Freeze();
+                BitmapSource bmp;
+                if (hasExternal)
+                {
+                    var fileBmp = new BitmapImage();
+                    fileBmp.BeginInit();
+                    fileBmp.CacheOption = BitmapCacheOption.OnLoad;
+                    fileBmp.DecodePixelWidth = 1920;
+                    fileBmp.UriSource = new Uri(_activeOverlayPath!, UriKind.Absolute);
+                    fileBmp.EndInit();
+                    fileBmp.Freeze();
+                    bmp = fileBmp;
+                }
+                else
+                {
+                    bmp = _activeDeviceBezelImage!;
+                }
+
+                if (cropVectrexFilmOnly && _activeBezelLayout != null)
+                {
+                    int rx = Math.Clamp((int)Math.Round(_activeBezelLayout.ScreenRect.X * bmp.PixelWidth), 0, Math.Max(0, bmp.PixelWidth - 2));
+                    int ry = Math.Clamp((int)Math.Round(_activeBezelLayout.ScreenRect.Y * bmp.PixelHeight), 0, Math.Max(0, bmp.PixelHeight - 2));
+                    int rw = Math.Clamp((int)Math.Round(_activeBezelLayout.ScreenRect.Width * bmp.PixelWidth), 1, bmp.PixelWidth - rx);
+                    int rh = Math.Clamp((int)Math.Round(_activeBezelLayout.ScreenRect.Height * bmp.PixelHeight), 1, bmp.PixelHeight - ry);
+                    var cropped = new CroppedBitmap(bmp, new Int32Rect(rx, ry, rw, rh));
+                    cropped.Freeze();
+                    bmp = cropped;
+                }
+                else if (isBezelFrame && isVectrexWithFilm && _activeBezelLayout != null)
+                {
+                    // Outer bezel stays 100% solid; inner colored film respects overlayEnabled + opacity slider
+                    double innerOp = overlayEnabled ? opacity : 0.0;
+                    if (innerOp < 0.995)
+                        bmp = ApplyInnerScreenOpacity(bmp, _activeBezelLayout.ScreenRect, innerOp);
+                }
 
                 double overlayAspect = bmp.PixelHeight > 0 ? bmp.PixelWidth / (double)bmp.PixelHeight : 1.0;
                 double gameAspect = _bitmapAspect > 0.1 ? _bitmapAspect : (sys.Id == "vectrex" ? 0.75 : 1.333);
-                _overlayFullViewport = !isCabinetBezel && Math.Abs(overlayAspect - gameAspect) > 0.25 && overlayAspect >= 1.5;
+                _overlayFullViewport = !isCabinetBezel && !cropVectrexFilmOnly && Math.Abs(overlayAspect - gameAspect) > 0.25 && overlayAspect >= 1.5;
 
                 GameOverlayImage.Source = bmp;
-                GameOverlayImage.Opacity = opacity;
+                GameOverlayImage.Opacity = isBezelFrame ? 1.0 : opacity;
                 GameOverlayImage.Visibility = Visibility.Visible;
                 SyncOverlayImageBounds();
             }
@@ -2640,7 +2768,7 @@ public partial class GameCanvasView : UserControl
 
         if (OverlayBtnLabel != null)
         {
-            bool active = GameOverlayImage.Visibility == Visibility.Visible || (_hasInternalMameBackdrop && enabled);
+            bool active = (hasScreenOverlay && overlayEnabled) || (_hasInternalMameBackdrop && overlayEnabled);
             OverlayBtnLabel.Foreground = new SolidColorBrush(active
                 ? Color.FromRgb(105, 195, 255)
                 : Color.FromRgb(212, 216, 226));
@@ -2653,18 +2781,17 @@ public partial class GameCanvasView : UserControl
                 _detectedArcadeVectorKind != ArcadeVectorKind.None &&
                 !hasExternal &&
                 App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovFlag) && !ovFlag;
-            bool hasAnyOverlay = hasExternal || _hasInternalMameBackdrop;
-            bool canToggleOverlay = hasAnyOverlay || isMameOverlayDisabledByOverride;
+            bool canToggleOverlay = hasScreenOverlay || isMameOverlayDisabledByOverride;
 
             if (OverlayEnabledCheck != null)
             {
-                OverlayEnabledCheck.IsChecked = hasAnyOverlay && enabled;
+                OverlayEnabledCheck.IsChecked = hasScreenOverlay && overlayEnabled;
                 OverlayEnabledCheck.IsEnabled = canToggleOverlay;
             }
             if (OverlayOpacitySlider != null)
             {
                 OverlayOpacitySlider.Value = Math.Round(opacity * 100.0);
-                OverlayOpacitySlider.IsEnabled = hasAnyOverlay && enabled;
+                OverlayOpacitySlider.IsEnabled = hasScreenOverlay && overlayEnabled && supportsFilmOpacity;
             }
             if (OverlayOpacityText != null)
                 OverlayOpacityText.Text = $"{Math.Round(opacity * 100.0):0}%";
@@ -2672,12 +2799,14 @@ public partial class GameCanvasView : UserControl
             {
                 OverlayStatusText.Text = hasExternal
                     ? $"File: {Path.GetFileName(_activeOverlayPath)}"
-                    : (_hasInternalMameBackdrop
-                        ? "Overlay MAME integrato (separato dagli effetti Vector CRT)"
-                        : (isMameOverlayDisabledByOverride
-                            ? "Overlay MAME disattivato (vettori puri — riattiva qui sopra)"
-                            : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)"));
-                OverlayStatusText.Foreground = new SolidColorBrush((hasExternal || _hasInternalMameBackdrop)
+                    : (hasDeviceBezel
+                        ? $"Bezel dispositivo: {_activeBezelLayout?.SourceName ?? "Automatico"} (gestito da Preferenze)"
+                        : (_hasInternalMameBackdrop
+                            ? "Overlay MAME integrato (separato dagli effetti Vector CRT)"
+                            : (isMameOverlayDisabledByOverride
+                                ? "Overlay MAME disattivato (vettori puri — riattiva qui sopra)"
+                                : "Nessun overlay trovato (puoi cercarlo online o scegliere un PNG)")));
+                OverlayStatusText.Foreground = new SolidColorBrush((hasExternal || hasDeviceBezel || _hasInternalMameBackdrop)
                     ? Color.FromRgb(120, 184, 255)
                     : Color.FromRgb(142, 147, 158));
             }
@@ -2727,9 +2856,50 @@ public partial class GameCanvasView : UserControl
         if (_syncingOverlayUi || _currentGame == null) return;
         double op = Math.Clamp(e.NewValue / 100.0, 0.10, 1.0);
         App.Library.Settings.GameOverlayOpacityOverrides[_currentGame.Id] = op;
-        GameOverlayImage.Opacity = op;
+        bool isBezelFrame = _activeBezelLayout?.Kind == BezelKind.CabinetBezel && !_suppressBezelFrameInWindow;
+        if (isBezelFrame && _currentSystem?.Id == "vectrex")
+            ApplyOverlayVisualState();
+        else if (!isBezelFrame)
+            GameOverlayImage.Opacity = op;
         SyncShaderBackdrop();
         App.Library.ScheduleSave();
+    }
+
+    private static BitmapSource ApplyInnerScreenOpacity(BitmapSource source, NormalizedRect screenRect, double opacity)
+    {
+        int w = source.PixelWidth;
+        int h = source.PixelHeight;
+        if (w <= 0 || h <= 0) return source;
+
+        BitmapSource pbgra = source.Format == PixelFormats.Pbgra32
+            ? source
+            : new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0);
+
+        int stride = w * 4;
+        byte[] pixels = new byte[stride * h];
+        pbgra.CopyPixels(pixels, stride, 0);
+
+        int x0 = Math.Clamp((int)Math.Round(screenRect.X * w), 0, w - 1);
+        int y0 = Math.Clamp((int)Math.Round(screenRect.Y * h), 0, h - 1);
+        int x1 = Math.Clamp((int)Math.Round((screenRect.X + screenRect.Width) * w), x0, w);
+        int y1 = Math.Clamp((int)Math.Round((screenRect.Y + screenRect.Height) * h), y0, h);
+
+        for (int y = y0; y < y1; y++)
+        {
+            int row = y * stride;
+            for (int x = x0; x < x1; x++)
+            {
+                int idx = row + x * 4;
+                pixels[idx] = (byte)(pixels[idx] * opacity);
+                pixels[idx + 1] = (byte)(pixels[idx + 1] * opacity);
+                pixels[idx + 2] = (byte)(pixels[idx + 2] * opacity);
+                pixels[idx + 3] = (byte)(pixels[idx + 3] * opacity);
+            }
+        }
+
+        var result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+        result.Freeze();
+        return result;
     }
 
     private async void OverlayFetchOnline_Click(object sender, RoutedEventArgs e)
@@ -2740,10 +2910,14 @@ public partial class GameCanvasView : UserControl
         {
             bool? isVert = _bitmapAspect > 0.1 ? _bitmapAspect < 0.95 : (bool?)null;
             var res = await App.Library.Overlays.EnsureOverlayForGameAsync(_currentGame, _currentSystem, forceRefresh: true, isVerticalGame: isVert);
+            if (res.LocalImagePath != null)
+                App.Library.Settings.GameCustomOverlays.Remove(_currentGame.Id);
+
             _activeBezelLayout = App.Library.Overlays.ResolveBezelLayout(_currentGame, App.Library.Settings, isVert);
             _activeOverlayPath = _activeBezelLayout?.ImagePath ?? res.LocalImagePath;
             if (_activeOverlayPath != null)
             {
+                _activeDeviceBezelImage = null;
                 App.Library.Settings.GameOverlayOverrides[_currentGame.Id] = true;
                 App.Library.Save();
                 ApplyOverlayVisualState();
@@ -2889,6 +3063,7 @@ public partial class GameCanvasView : UserControl
             {
                 VideoFilterMode.NearestPixel,
                 VideoFilterMode.SmoothBilinear,
+                VideoFilterMode.Bicubic,
                 VideoFilterMode.CrtScanlines,
                 VideoFilterMode.CrtArcade,
                 VideoFilterMode.CrtRfAntenna,
