@@ -1855,15 +1855,16 @@ public partial class MainWindow : Window
         var refetchArt = new MenuItem { Header = "Scarica nuovamente copertina" };
         refetchArt.Click += async (_, _) =>
         {
-            game.CoverArtPath = null;
-            game.CoverSource = null;
+            string? oldPath = game.CoverArtPath;
+            if (!string.IsNullOrWhiteSpace(oldPath))
+                EvictBitmapLruForPath(oldPath);
+
             var res = await App.Library.BoxArt.FetchBoxArtAsync(game, forceRefresh: true);
             game.CoverFetchAttempted = true;
-            if (res.LocalPath != null)
-            {
-                game.CoverArtPath = res.LocalPath;
-                game.CoverSource = res.SourceName;
-            }
+            game.CoverArtPath = res.LocalPath;
+            game.CoverSource = res.SourceName;
+            if (!string.IsNullOrWhiteSpace(res.LocalPath))
+                EvictBitmapLruForPath(res.LocalPath);
             App.Library.Save();
             RefreshCurrentView();
         };
@@ -3296,12 +3297,13 @@ public partial class MainWindow : Window
                 catch { }
             }
 
+            using var imgStream = new MemoryStream(File.ReadAllBytes(path));
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             if (decodeWidth > 0)
                 bmp.DecodePixelWidth = decodeWidth;
-            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.StreamSource = imgStream;
             bmp.EndInit();
             bmp.Freeze();
 

@@ -25,7 +25,7 @@
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,10">
                     <TextBlock x:Name="TitleHeaderText" Text="Scegli copertina online" FontSize="15" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="SubtitleText" Text="Ricerca su Libretro CDN, OpenVGDB, Arcade Italia, GameTDB, SteamGridDB e Web"
+                    <TextBlock x:Name="SubtitleText" Text="Ricerca su Libretro, TheGamesDB, LaunchBox, Arcade Italia, GameTDB, Wikipedia e Web"
                                FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
 
@@ -34,12 +34,18 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="QueryBox" Grid.Column="0" Style="{StaticResource SearchBoxStyle}" Height="32"
                              Padding="10,5" Margin="0,0,8,0" KeyDown="QueryBox_KeyDown"/>
-                    <Button x:Name="SearchBtn" Grid.Column="1" Content="Cerca" Style="{StaticResource AccentButtonStyle}"
+                    <CheckBox x:Name="FilterSystemCheck" Grid.Column="1" Content="Solo console" IsChecked="True"
+                              Foreground="{StaticResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center"
+                              Margin="2,0,10,0"
+                              ToolTip="Limita la ricerca alla console del gioco; deseleziona per cercare liberamente su tutto il web"
+                              Checked="FilterSystem_Changed" Unchecked="FilterSystem_Changed"/>
+                    <Button x:Name="SearchBtn" Grid.Column="2" Content="Cerca" Style="{StaticResource AccentButtonStyle}"
                             Height="32" Padding="16,0" Margin="0,0,8,0" Click="Search_Click"/>
-                    <Button Grid.Column="2" Content="File locale..." Style="{StaticResource ToolbarButtonStyle}"
+                    <Button Grid.Column="3" Content="File locale..." Style="{StaticResource ToolbarButtonStyle}"
                             Height="32" Padding="12,0" Click="PickLocalFile_Click"/>
                 </Grid>
             </Grid>

@@ -22,8 +22,9 @@ public partial class CoverPickerWindow : Window
     private CancellationTokenSource? _searchCts;
     private bool _applying;
     private GamepadUiNavigator? _gamepadNav;
-    private readonly List<(Border Card, CoverCandidate Candidate)> _renderedCards = new();
+    private readonly List<(int Order, Border Card, CoverCandidate Candidate)> _renderedCards = new();
     private int _selectedIndex = -1;
+    private bool _isLoaded;
 
     public bool CoverChanged { get; private set; }
 
@@ -35,10 +36,11 @@ public partial class CoverPickerWindow : Window
         var sys = ConsoleSystem.GetById(game.SystemId);
         TitleHeaderText.Text = $"Scegli copertina — {game.Title}";
         SubtitleText.Text = $"{sys?.Name ?? game.SystemId} • Clicca su un'anteprima per applicarla subito";
-        QueryBox.Text = game.Title;
+        QueryBox.Text = BoxArtService.CleanSearchQuery(game.Title);
 
         Loaded += async (_, _) =>
         {
+            _isLoaded = true;
             _gamepadNav = new GamepadUiNavigator(this);
             _gamepadNav.ActionTriggered += OnGamepadAction;
             _gamepadNav.Start();
@@ -97,6 +99,13 @@ public partial class CoverPickerWindow : Window
             _renderedCards[index].Card.BringIntoView();
     }
 
+    private async void FilterSystem_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded) return;
+        string q = QueryBox.Text.Trim();
+        await RunSearchAsync(string.IsNullOrWhiteSpace(q) ? null : q);
+    }
+
     private async void Search_Click(object sender, RoutedEventArgs e)
     {
         string q = QueryBox.Text.Trim();
@@ -121,6 +130,7 @@ public partial class CoverPickerWindow : Window
 
         ResultsPanel.Children.Clear();
         _renderedCards.Clear();
+        _previewBytesByUrl.Clear();
         _selectedIndex = -1;
         EmptyStateText.Text = "Ricerca copertine su database e Web in corso...";
         EmptyStateText.Visibility = Visibility.Visible;
@@ -128,44 +138,58 @@ public partial class CoverPickerWindow : Window
         SearchBtn.IsEnabled = false;
         StatusText.Text = "Ricerca in corso...";
 
+        bool filterBySystem = FilterSystemCheck.IsChecked != false;
+
         try
         {
             App.Library.SyncBoxArtSettings();
-            var candidates = await App.Library.BoxArt.SearchCoverCandidatesAsync(_game, customQuery, ct);
+            var candidates = await App.Library.BoxArt.SearchCoverCandidatesAsync(_game, customQuery, ct, filterBySystem);
             if (ct.IsCancellationRequested) return;
 
             if (candidates.Count == 0)
             {
-                EmptyStateText.Text = "Nessuna copertina trovata. Prova con un titolo leggermente diverso oppure scegli un file locale.";
+                EmptyStateText.Text = "Nessuna copertina trovata. Prova a disattivare 'Solo console', usare un titolo più breve oppure scegliere un file locale.";
                 StatusText.Text = "0 risultati";
                 return;
             }
 
             StatusText.Text = $"Caricamento anteprime ({candidates.Count} candidate)...";
             int loaded = 0;
-            using var gate = new SemaphoreSlim(6);
+            using var gate = new SemaphoreSlim(8);
 
             var tasks = new List<Task>();
-            foreach (var cand in candidates)
+            for (int idx = 0; idx < candidates.Count; idx++)
             {
+                int order = idx;
+                var cand = candidates[idx];
                 tasks.Add(Task.Run(async () =>
                 {
                     await gate.WaitAsync(ct);
                     try
                     {
-                        var preview = await DownloadPreviewBitmapAsync(cand.Url, ct);
+                        var preview = await DownloadPreviewBitmapAsync(cand, ct);
                         if (preview == null || ct.IsCancellationRequested) return;
                         _previewBytesByUrl[cand.Url] = preview.Value.Bytes;
 
                         int cur = Interlocked.Increment(ref loaded);
-                        Dispatcher.BeginInvoke(() =>
+                        _ = Dispatcher.BeginInvoke(() =>
                         {
                             if (ct.IsCancellationRequested) return;
                             EmptyStateText.Visibility = Visibility.Collapsed;
                             var card = BuildCandidateCard(cand, preview.Value.Bitmap);
-                            _renderedCards.Add((card, cand));
-                            ResultsPanel.Children.Add(card);
-                            if (_selectedIndex < 0) SelectCardIndex(0);
+
+                            // Insert in priority order so curated covers & top web matches stay at top
+                            int insertAt = 0;
+                            while (insertAt < _renderedCards.Count && _renderedCards[insertAt].Order < order)
+                                insertAt++;
+
+                            _renderedCards.Insert(insertAt, (order, card, cand));
+                            ResultsPanel.Children.Insert(insertAt, card);
+                            if (_selectedIndex < 0)
+                                SelectCardIndex(0);
+                            else if (insertAt <= _selectedIndex)
+                                _selectedIndex++;
+
                             StatusText.Text = $"{cur} copertine pronte — clicca per applicare";
                         });
                     }
@@ -180,7 +204,7 @@ public partial class CoverPickerWindow : Window
             await Task.WhenAll(tasks);
             if (!ct.IsCancellationRequested && loaded == 0)
             {
-                EmptyStateText.Text = "Nessuna immagine valida scaricabile trovata. Prova a modificare la ricerca.";
+                EmptyStateText.Text = "Nessuna immagine valida scaricabile trovata. Prova a modificare la ricerca o disattivare 'Solo console'.";
                 EmptyStateText.Visibility = Visibility.Visible;
                 StatusText.Text = "0 immagini valide";
             }
@@ -202,14 +226,15 @@ public partial class CoverPickerWindow : Window
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _previewBytesByUrl = new(StringComparer.OrdinalIgnoreCase);
 
-    private static async Task<(BitmapImage Bitmap, byte[] Bytes)?> DownloadPreviewBitmapAsync(string url, CancellationToken ct)
+    private static async Task<(BitmapImage Bitmap, byte[] Bytes)?> DownloadPreviewBitmapAsync(CoverCandidate cand, CancellationToken ct)
     {
         try
         {
-            using var resp = await App.Library.BoxArt.SharedHttp.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
-            byte[] bytes = await resp.Content.ReadAsByteArrayAsync(ct);
-            if (bytes.Length < 800 || BoxArtService.DetectValidImageExtension(bytes) == null)
+            string primaryPreview = !string.IsNullOrWhiteSpace(cand.PreviewUrl) ? cand.PreviewUrl : cand.Url;
+            byte[]? bytes = await App.Library.BoxArt.DownloadImageBytesWithFallbackAsync(primaryPreview, cand.FallbackUrl, ct);
+            if (bytes == null && !string.Equals(primaryPreview, cand.Url, StringComparison.OrdinalIgnoreCase))
+                bytes = await App.Library.BoxArt.DownloadImageBytesWithFallbackAsync(cand.Url, cand.FallbackUrl, ct);
+            if (bytes == null || bytes.Length < 800 || BoxArtService.DetectValidImageExtension(bytes) == null)
                 return null;
 
             using var ms = new MemoryStream(bytes);
@@ -305,7 +330,7 @@ public partial class CoverPickerWindow : Window
         try
         {
             _previewBytesByUrl.TryGetValue(cand.Url, out var fallbackBytes);
-            bool ok = await App.Library.ApplyCoverFromUrlAsync(_game, cand.Url, cand.SourceLabel, fallbackBytes);
+            bool ok = await App.Library.ApplyCoverFromUrlAsync(_game, cand.Url, cand.SourceLabel, fallbackBytes, fallbackUrl: cand.FallbackUrl);
             if (ok)
             {
                 CoverChanged = true;

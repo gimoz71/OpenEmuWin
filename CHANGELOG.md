@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.7.1] - 2026-12-18
+
+### Aggiunto
+- **Nuove sorgenti copertine senza API key (`BoxArtService`)**:
+  - **TheGamesDB** con filtro piattaforma su tutti i sistemi, anteprime rapide `/thumb/` e salvataggio HD `/original/` (fallback automatico `/large/` → `/thumb/`).
+  - **LaunchBox GamesDB** con filtro piattaforma, gestione titoli combinati (` / `) ed esclusione di screenshot `<= 4 KB` nello scraping automatico.
+  - **Internet Archive** come fallback software per home computer e sistemi pre-1990.
+- **Filtro `Solo console` in `CoverPickerWindow`**: checkbox accanto alla barra di ricerca per passare al volo dalla ricerca mirata sulla console corrente alla ricerca libera multi-piattaforma/web.
+
+### Migliorato e Corretto
+- **Fix `thumbnails.libretro.com` (404)**: `BuildRawGitHubUrl` punta ora a `raw.githubusercontent.com/libretro-thumbnails/...`, con cache alberi locale estesa a 90 giorni e protetta da sovrascritture vuote (`_libretroCdnUnavailable`).
+- **Wikipedia `pilicense=any`**: riabilitato il recupero delle copertine ufficiali fair-use, con nomi piattaforma leggibili ed esclusione di loghi, liste e foto hardware; rimossa la ricerca rumorosa su Wikimedia Commons e saltati gli host `gamefaqs` bloccati (403) in OpenVGDB.
+- **Ricerca Web potenziata**: client dedicato `_webHttp` con header browser/`Referer`, parsing JSON completo dell'attributo Bing `m="..."`, doppia query parallela, scoring su titolo/dominio/parole chiave, verifica stretta dei token titolo in modalità automatica e **fallback automatico su `turl`** (CDN Bing) per host anti-hotlink (`mobygames.com`, `lemon64.com`).
+- **Matching titoli migliorato**: pulizia automatica (`CleanSearchQuery`) di `..`, `~`, numeri catalogo senza trattino, suffissi `_side`/`_disk`/`rev`/`vX.Y`, crediti `by Author` e sottotitoli `: ` / ` - `.
+- **Ordinamento e cache copertine**: risultati del selettore online inseriti in ordine di rilevanza invece dell'ordine casuale di arrivo HTTP; `LoadBitmapSafe` in `MainWindow` e `GameInfoWindow` ora carica da `MemoryStream` (senza `UriSource` né `IgnoreImageCache`) per aggiornare subito le copertine sostituite allo stesso percorso file senza errori di decodifica; corretta anche l'evizione cache in *Scarica nuovamente copertina*.
+
 ## [1.7.0] - 2026-12-18
 
 ### Aggiunto

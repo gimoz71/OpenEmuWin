@@ -576,10 +576,11 @@ public partial class GameInfoWindow : Window
     {
         try
         {
+            using var imgStream = new MemoryStream(File.ReadAllBytes(path));
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.StreamSource = imgStream;
             bmp.EndInit();
             bmp.Freeze();
             return bmp;

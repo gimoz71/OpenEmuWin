@@ -111,10 +111,11 @@ public class LibraryService
         string url,
         string sourceLabel,
         byte[]? fallbackBytes = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? fallbackUrl = null)
     {
         SyncBoxArtSettings();
-        var saved = await BoxArt.ApplyCoverFromUrlAsync(game, url, sourceLabel, fallbackBytes, ct);
+        var saved = await BoxArt.ApplyCoverFromUrlAsync(game, url, sourceLabel, fallbackBytes, ct, fallbackUrl);
         if (saved == null) return false;
         Application.Current?.Dispatcher.Invoke(() => GameArtUpdated?.Invoke(game));
         Save();
