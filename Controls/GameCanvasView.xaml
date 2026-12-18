@@ -9,7 +9,7 @@
              PreviewKeyUp="UserControl_PreviewKeyUp">
     <Grid Background="Black" MouseDown="GameViewport_MouseDown">
         <!-- Isolated render surface for GPU-filtered screenshots (excludes HUD, LEDs, Pause badge) -->
-        <Grid x:Name="GameRenderSurface" Background="Black">
+        <Grid x:Name="GameRenderSurface" Background="Black" SizeChanged="GameRenderSurface_SizeChanged">
             <!-- Live 60 FPS Game Viewport (GPU ShaderEffect attached dynamically) -->
             <Image x:Name="GameImage"
                    Stretch="Uniform"

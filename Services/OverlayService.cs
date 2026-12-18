@@ -81,17 +81,90 @@ public class OverlayService
         return null;
     }
 
+    /// <summary>
+    /// Resolves the <see cref="BezelLayout"/> for a game (custom PNG, cached PNG, or MAME <c>.lay</c> artwork).
+    /// Returns null if no overlay exists or if an auto-fetched cabinet bezel mismatches the game's TATE orientation.
+    /// </summary>
+    public BezelLayout? ResolveBezelLayout(
+        GameEntry game,
+        AppSettings? settings = null,
+        bool? isVerticalGame = null)
+    {
+        bool isVectrex = string.Equals(game.SystemId, "vectrex", StringComparison.OrdinalIgnoreCase);
+
+        if (settings?.GameCustomOverlays != null &&
+            settings.GameCustomOverlays.TryGetValue(game.Id, out var customPath) &&
+            !string.IsNullOrWhiteSpace(customPath) &&
+            File.Exists(customPath))
+        {
+            return BezelLayoutParser.LoadForImage(customPath, forceScreenFilm: isVectrex, sourceName: "Custom");
+        }
+
+        string? cached = FindCachedOverlay(game, settings);
+        if (cached != null)
+        {
+            var layout = BezelLayoutParser.LoadForImage(cached, forceScreenFilm: isVectrex, sourceName: "Cache");
+            if (layout != null &&
+                isVerticalGame.HasValue &&
+                layout.Kind == BezelKind.CabinetBezel &&
+                layout.IsVerticalScreen != isVerticalGame.Value)
+            {
+                return null;
+            }
+            if (layout != null)
+                return layout;
+        }
+
+        if (string.Equals(game.SystemId, "arcade", StringComparison.OrdinalIgnoreCase))
+        {
+            string cleanRom = Path.GetFileNameWithoutExtension(game.RomPath).Trim().ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(cleanRom))
+            {
+                string overlaysMameDir = Path.Combine(GetSystemOverlayDir("arcade"), "mame", cleanRom);
+                string arcadeBiosDir = DataTaxonomyService.GetSystemBiosDir(_biosDir, "arcade", create: false);
+                string biosMameDir = Path.Combine(arcadeBiosDir, "mame", "artwork", cleanRom);
+                string biosM2003Dir = Path.Combine(arcadeBiosDir, "mame2003-plus", "artwork", cleanRom);
+
+                // For raster games, migrate any MAME artwork out of BIOS\arcade\...\artwork
+                // into Overlays\arcade\mame\<rom> so MAME cores never render it into the game framebuffer.
+                if (isVerticalGame.HasValue || Directory.Exists(biosMameDir))
+                {
+                    MigrateMameDirToOverlays(biosMameDir, overlaysMameDir);
+                    MigrateMameDirToOverlays(biosM2003Dir, overlaysMameDir);
+                }
+
+                foreach (string artDir in new[] { overlaysMameDir, biosMameDir, biosM2003Dir })
+                {
+                    var layout = BezelLayoutParser.TryLoadFromMameArtworkDir(artDir, "MAME Artwork");
+                    if (layout != null)
+                    {
+                        if (isVerticalGame.HasValue &&
+                            layout.Kind == BezelKind.CabinetBezel &&
+                            layout.IsVerticalScreen != isVerticalGame.Value)
+                        {
+                            continue;
+                        }
+                        return layout;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     public async Task<OverlayFetchResult> EnsureOverlayForGameAsync(
         GameEntry game,
         ConsoleSystem system,
         bool forceRefresh = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool? isVerticalGame = null)
     {
         if (!forceRefresh)
         {
-            string? existing = FindCachedOverlay(game);
-            if (existing != null)
-                return new OverlayFetchResult(existing, "Cache");
+            var resolved = ResolveBezelLayout(game, null, isVerticalGame);
+            if (resolved != null)
+                return new OverlayFetchResult(resolved.ImagePath, resolved.SourceName ?? "Cache");
         }
 
         string romBase = Path.GetFileNameWithoutExtension(game.RomPath);
@@ -106,9 +179,32 @@ public class OverlayService
         }
         else if (system.Id == "arcade")
         {
-            // MAME realistic cabinet bezels (BIOS\mame\artwork) are deferred to the v1.7 Bezel Engine
-            // so MAME never bakes 1080p cabinet frames into native 240p/288p raster CRT framebuffers.
-            return new OverlayFetchResult(null, null);
+            string cleanRom = romBase.Trim().ToLowerInvariant();
+            string overlaysMameDir = Path.Combine(sysDir, "mame", cleanRom);
+            if (await TryInstallMameArtworkAsync(romBase, overlaysMameDir, ct))
+            {
+                var mameLayout = BezelLayoutParser.TryLoadFromMameArtworkDir(overlaysMameDir, "MAME Artwork");
+                if (mameLayout != null &&
+                    (!isVerticalGame.HasValue || mameLayout.Kind != BezelKind.CabinetBezel || mameLayout.IsVerticalScreen == isVerticalGame.Value))
+                {
+                    return new OverlayFetchResult(mameLayout.ImagePath, "MAME Artwork", InstalledMameArtwork: true);
+                }
+            }
+
+            string? bp = await TryFetchTheBezelProjectMameAsync(romBase, targetPng, ct);
+            if (bp != null)
+            {
+                var bpLayout = BezelLayoutParser.LoadForImage(bp, forceScreenFilm: false, sourceName: "The Bezel Project");
+                if (bpLayout != null &&
+                    isVerticalGame.HasValue &&
+                    bpLayout.Kind == BezelKind.CabinetBezel &&
+                    bpLayout.IsVerticalScreen != isVerticalGame.Value)
+                {
+                    try { File.Delete(bp); } catch { }
+                    return new OverlayFetchResult(null, null);
+                }
+                return new OverlayFetchResult(bp, "The Bezel Project");
+            }
         }
 
         return new OverlayFetchResult(null, null);
@@ -172,15 +268,32 @@ public class OverlayService
     // Arcade: MAME Artwork (.lay + .png into BIOS\mame\artwork) + BezelProject
     // -------------------------------------------------------------------------
 
-    private async Task<bool> TryInstallMameArtworkAsync(string romShortName, CancellationToken ct)
+    private static void MigrateMameDirToOverlays(string srcDir, string dstDir)
+    {
+        if (!Directory.Exists(srcDir)) return;
+        try
+        {
+            Directory.CreateDirectory(dstDir);
+            foreach (string file in Directory.EnumerateFiles(srcDir))
+            {
+                string dst = Path.Combine(dstDir, Path.GetFileName(file));
+                if (!File.Exists(dst))
+                    File.Move(file, dst);
+                else
+                    File.Delete(file);
+            }
+            if (!Directory.EnumerateFileSystemEntries(srcDir).Any())
+                Directory.Delete(srcDir, recursive: false);
+        }
+        catch { }
+    }
+
+    private async Task<bool> TryInstallMameArtworkAsync(string romShortName, string targetArtDir, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(romShortName)) return false;
         string cleanRom = romShortName.Trim().ToLowerInvariant();
 
-        string arcadeBiosDir = DataTaxonomyService.GetSystemBiosDir(_biosDir, "arcade");
-        string mameArtDir = Path.Combine(arcadeBiosDir, "mame", "artwork", cleanRom);
-        string m2003ArtDir = Path.Combine(arcadeBiosDir, "mame2003-plus", "artwork", cleanRom);
-        if (Directory.Exists(mameArtDir) && File.Exists(Path.Combine(mameArtDir, "default.lay")))
+        if (Directory.Exists(targetArtDir) && File.Exists(Path.Combine(targetArtDir, "default.lay")))
             return true;
 
         if (_githubApiRateLimited) return false;
@@ -200,8 +313,7 @@ public class OverlayService
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return false;
 
-            Directory.CreateDirectory(mameArtDir);
-            Directory.CreateDirectory(m2003ArtDir);
+            Directory.CreateDirectory(targetArtDir);
             int downloaded = 0;
             foreach (var item in doc.RootElement.EnumerateArray())
             {
@@ -213,8 +325,7 @@ public class OverlayService
 
                 byte[] bytes = await _http.GetByteArrayAsync(dlUrl, ct);
                 if (bytes.Length == 0) continue;
-                await File.WriteAllBytesAsync(Path.Combine(mameArtDir, name), bytes, ct);
-                await File.WriteAllBytesAsync(Path.Combine(m2003ArtDir, name), bytes, ct);
+                await File.WriteAllBytesAsync(Path.Combine(targetArtDir, name), bytes, ct);
                 downloaded++;
             }
             return downloaded > 0;
@@ -229,7 +340,7 @@ public class OverlayService
     {
         if (string.IsNullOrWhiteSpace(romShortName)) return null;
         string cleanRom = romShortName.Trim().ToLowerInvariant();
-        string url = $"https://raw.githubusercontent.com/thebezelproject/bezelproject-MAME/master/retroarch/overlay/GameBezels/MAME/{Uri.EscapeDataString(cleanRom)}.png";
+        string url = $"https://raw.githubusercontent.com/thebezelproject/bezelproject-MAME/master/retroarch/overlay/ArcadeBezels/{Uri.EscapeDataString(cleanRom)}.png";
         return await DownloadPngAsync(url, targetPng, ct) ? targetPng : null;
     }
 

@@ -17,6 +17,7 @@ using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using OpenEmuWin.Core;
 using OpenEmuWin.Models;
+using OpenEmuWin.Services;
 using OpenEmuWin.Shaders;
 
 namespace OpenEmuWin.Controls;
@@ -79,6 +80,7 @@ public partial class GameCanvasView : UserControl
     private double _rfChromaGhost = AppSettings.DefaultRfChromaGhost;
     private double _rfPhase;
     private string? _activeOverlayPath;
+    private BezelLayout? _activeBezelLayout;
     private bool _overlayFullViewport;
     private bool _syncingOverlayUi;
     private ImageBrush? _backdropBrush;
@@ -293,10 +295,19 @@ public partial class GameCanvasView : UserControl
                 options["mame2003-plus_display_artwork"] = mameOverlayOff ? "disabled" : "enabled";
             }
         }
-        else if (isArcade && coreFileName.Contains("mame2003", StringComparison.OrdinalIgnoreCase))
+        else if (isArcade)
         {
-            // Keep raster Arcade games at pure native resolution (240p/288p) without baked MAME cabinet bezels
-            options["mame2003-plus_display_artwork"] = "disabled";
+            // Keep raster Arcade games at pure native resolution (240p/288p) without baked MAME cabinet bezels;
+            // the v1.7 2-layer Bezel Engine renders the bezel separately in GameOverlayImage above GameImage.
+            if (isMameCurrent)
+            {
+                EnsureMameCurrentNoArtworkConfig(biosDir);
+                options["mame_read_config"] = "enabled";
+            }
+            else if (coreFileName.Contains("mame2003", StringComparison.OrdinalIgnoreCase))
+            {
+                options["mame2003-plus_display_artwork"] = "disabled";
+            }
         }
         _host.EnableArcadeKeyboardNavigation = isArcade && !isFbneo;
         ArcadeMenuBtn.Visibility = isArcade ? Visibility.Visible : Visibility.Collapsed;
@@ -312,8 +323,7 @@ public partial class GameCanvasView : UserControl
         _pcKeyboardActive = isComputer;
         _host.PcKeyboardMode = _pcKeyboardActive;
         UpdatePcKeyboardVisuals();
-        bool supportsOverlay = system.Id is "vectrex" or "odyssey2" ||
-                               (isArcade && _detectedArcadeVectorKind != ArcadeVectorKind.None) ||
+        bool supportsOverlay = system.Id is "vectrex" or "odyssey2" or "arcade" ||
                                App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id);
         OverlayBtn.Visibility = supportsOverlay ? Visibility.Visible : Visibility.Collapsed;
 
@@ -587,6 +597,9 @@ public partial class GameCanvasView : UserControl
         GameImage.Effect = null;
         GameOverlayImage.Source = null;
         GameOverlayImage.Visibility = Visibility.Collapsed;
+        _activeBezelLayout = null;
+        _activeOverlayPath = null;
+        ResetGameImageLayout();
         _activeOverlayPath = null;
         _overlayFullViewport = false;
         _activeShader = null;
@@ -695,7 +708,28 @@ public partial class GameCanvasView : UserControl
                 _bitmap = _bitmapRing[0];
                 _bitmapAspect = targetAspect;
                 GameImage.Source = _bitmap;
-                SyncShaderSizes();
+                if (_activeBezelLayout is { Kind: BezelKind.CabinetBezel } &&
+                    _currentSystem?.Id == "arcade" &&
+                    _detectedArcadeVectorKind == ArcadeVectorKind.None &&
+                    _currentGame != null &&
+                    !string.Equals(_activeBezelLayout.SourceName, "Custom", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool isVert = _bitmapAspect < 0.95;
+                    if (_activeBezelLayout.IsVerticalScreen != isVert)
+                    {
+                        _activeBezelLayout = App.Library.Overlays.ResolveBezelLayout(_currentGame, App.Library.Settings, isVert);
+                        _activeOverlayPath = _activeBezelLayout?.ImagePath;
+                        ApplyOverlayVisualState();
+                    }
+                    else
+                    {
+                        SyncOverlayImageBounds();
+                    }
+                }
+                else
+                {
+                    SyncShaderSizes();
+                }
             }
 
             int slot1 = (_bitmapRingIndex + 1) % _bitmapRing.Length;
@@ -779,9 +813,72 @@ public partial class GameCanvasView : UserControl
         _activeShader.OutputSize = new Point(outW, outH);
     }
 
+    private void GameRenderSurface_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        SyncOverlayImageBounds();
+
+    private void ResetGameImageLayout()
+    {
+        GameImage.HorizontalAlignment = HorizontalAlignment.Center;
+        GameImage.VerticalAlignment = VerticalAlignment.Center;
+        GameImage.Margin = new Thickness(0);
+        GameImage.ClearValue(WidthProperty);
+        GameImage.ClearValue(HeightProperty);
+        GameImage.Stretch = App.Library.Settings.MaintainAspectRatio ? Stretch.Uniform : Stretch.Fill;
+    }
+
     private void SyncOverlayImageBounds()
     {
-        if (GameOverlayImage.Visibility != Visibility.Visible || GameOverlayImage.Source == null) return;
+        if (GameOverlayImage.Visibility != Visibility.Visible || GameOverlayImage.Source == null)
+        {
+            ResetGameImageLayout();
+            return;
+        }
+
+        if (_activeBezelLayout is { Kind: BezelKind.CabinetBezel } bezel)
+        {
+            double availW = GameRenderSurface.ActualWidth > 1 ? GameRenderSurface.ActualWidth : ActualWidth;
+            double availH = GameRenderSurface.ActualHeight > 1 ? GameRenderSurface.ActualHeight : ActualHeight;
+            if (availW <= 1 || availH <= 1) return;
+
+            double bezelAspect = bezel.BezelAspectRatio;
+            double bezelW, bezelH;
+            if (availW / availH > bezelAspect)
+            {
+                bezelH = availH;
+                bezelW = bezelH * bezelAspect;
+            }
+            else
+            {
+                bezelW = availW;
+                bezelH = bezelW / bezelAspect;
+            }
+
+            double bezelLeft = (availW - bezelW) * 0.5;
+            double bezelTop = (availH - bezelH) * 0.5;
+
+            GameOverlayImage.Stretch = Stretch.Uniform;
+            GameOverlayImage.Width = bezelW;
+            GameOverlayImage.Height = bezelH;
+            GameOverlayImage.HorizontalAlignment = HorizontalAlignment.Center;
+            GameOverlayImage.VerticalAlignment = VerticalAlignment.Center;
+
+            double winLeft = bezelLeft + bezel.ScreenRect.X * bezelW;
+            double winTop = bezelTop + bezel.ScreenRect.Y * bezelH;
+            double winW = Math.Max(1, bezel.ScreenRect.Width * bezelW);
+            double winH = Math.Max(1, bezel.ScreenRect.Height * bezelH);
+
+            GameImage.HorizontalAlignment = HorizontalAlignment.Left;
+            GameImage.VerticalAlignment = VerticalAlignment.Top;
+            GameImage.Margin = new Thickness(winLeft, winTop, 0, 0);
+            GameImage.Width = winW;
+            GameImage.Height = winH;
+            GameImage.Stretch = App.Library.Settings.MaintainAspectRatio ? Stretch.Uniform : Stretch.Fill;
+            SyncShaderSizes();
+            return;
+        }
+
+        ResetGameImageLayout();
+
         if (_overlayFullViewport)
         {
             GameOverlayImage.Stretch = Stretch.Uniform;
@@ -1690,6 +1787,18 @@ public partial class GameCanvasView : UserControl
         App.Library.ScheduleSave();
     }
 
+    private static void EnsureMameCurrentNoArtworkConfig(string biosDir)
+    {
+        try
+        {
+            string iniDir = Path.Combine(biosDir, "mame", "ini");
+            Directory.CreateDirectory(iniDir);
+            File.WriteAllText(Path.Combine(iniDir, "mame.ini"),
+                "use_bezels 0\nuse_overlays 0\nuse_backdrops 0\nuse_cpanel 0\nuse_marquee 0\n");
+        }
+        catch { }
+    }
+
     private static void EnsureMameCurrentScreenOnlyConfig(string biosDir)
     {
         try
@@ -2394,15 +2503,23 @@ public partial class GameCanvasView : UserControl
 
     private async Task LoadAndPrepareOverlayForCurrentGameAsync(GameEntry game, ConsoleSystem system)
     {
-        _activeOverlayPath = App.Library.Overlays.FindCachedOverlay(game, App.Library.Settings);
-        if (_activeOverlayPath == null && App.Library.Settings.AutoFetchOverlays &&
-            (system.Id == "vectrex" || system.Id == "odyssey2"))
+        bool? isVert = _bitmapAspect > 0.1 ? _bitmapAspect < 0.95 : (bool?)null;
+        _activeBezelLayout = App.Library.Overlays.ResolveBezelLayout(game, App.Library.Settings, isVert);
+        _activeOverlayPath = _activeBezelLayout?.ImagePath;
+
+        bool canAutoFetch = App.Library.Settings.AutoFetchOverlays &&
+                            (system.Id == "vectrex" ||
+                             system.Id == "odyssey2" ||
+                             (system.Id == "arcade" && _detectedArcadeVectorKind == ArcadeVectorKind.None));
+
+        if (_activeOverlayPath == null && canAutoFetch)
         {
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-                var res = await App.Library.Overlays.EnsureOverlayForGameAsync(game, system, forceRefresh: false, cts.Token);
+                var res = await App.Library.Overlays.EnsureOverlayForGameAsync(game, system, forceRefresh: false, cts.Token, isVert);
                 _activeOverlayPath = res.LocalImagePath;
+                _activeBezelLayout = App.Library.Overlays.ResolveBezelLayout(game, App.Library.Settings, isVert);
             }
             catch { }
         }
@@ -2473,10 +2590,14 @@ public partial class GameCanvasView : UserControl
         if (game == null || sys == null) return;
 
         bool hasExternal = !string.IsNullOrWhiteSpace(_activeOverlayPath) && File.Exists(_activeOverlayPath);
-        bool defaultOn = (hasExternal && (sys.Id == "vectrex" || sys.Id == "odyssey2" || App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id)))
+        if (hasExternal && (_activeBezelLayout == null || !string.Equals(_activeBezelLayout.ImagePath, _activeOverlayPath, StringComparison.OrdinalIgnoreCase)))
+            _activeBezelLayout = BezelLayoutParser.LoadForImage(_activeOverlayPath!, forceScreenFilm: sys.Id == "vectrex");
+
+        bool isCabinetBezel = _activeBezelLayout?.Kind == BezelKind.CabinetBezel;
+        bool defaultOn = (hasExternal && (sys.Id == "vectrex" || sys.Id == "odyssey2" || isCabinetBezel || App.Library.Settings.GameCustomOverlays.ContainsKey(game.Id)))
                          || _hasInternalMameBackdrop;
         bool enabled = App.Library.Settings.GameOverlayOverrides.TryGetValue(game.Id, out bool ovEn) ? ovEn : defaultOn;
-        double defaultOp = (_hasInternalMameBackdrop && !hasExternal) ? 1.0 : 0.85;
+        double defaultOp = (_hasInternalMameBackdrop && !hasExternal) || isCabinetBezel ? 1.0 : 0.85;
         double opacity = App.Library.Settings.GameOverlayOpacityOverrides.TryGetValue(game.Id, out double ovOp)
             ? Math.Clamp(ovOp, 0.10, 1.0)
             : defaultOp;
@@ -2494,7 +2615,7 @@ public partial class GameCanvasView : UserControl
 
                 double overlayAspect = bmp.PixelHeight > 0 ? bmp.PixelWidth / (double)bmp.PixelHeight : 1.0;
                 double gameAspect = _bitmapAspect > 0.1 ? _bitmapAspect : (sys.Id == "vectrex" ? 0.75 : 1.333);
-                _overlayFullViewport = Math.Abs(overlayAspect - gameAspect) > 0.25 && overlayAspect >= 1.5;
+                _overlayFullViewport = !isCabinetBezel && Math.Abs(overlayAspect - gameAspect) > 0.25 && overlayAspect >= 1.5;
 
                 GameOverlayImage.Source = bmp;
                 GameOverlayImage.Opacity = opacity;
@@ -2505,12 +2626,14 @@ public partial class GameCanvasView : UserControl
             {
                 GameOverlayImage.Source = null;
                 GameOverlayImage.Visibility = Visibility.Collapsed;
+                ResetGameImageLayout();
             }
         }
         else
         {
             GameOverlayImage.Source = null;
             GameOverlayImage.Visibility = Visibility.Collapsed;
+            ResetGameImageLayout();
         }
 
         SyncShaderBackdrop();
@@ -2615,8 +2738,10 @@ public partial class GameCanvasView : UserControl
         ShowToast("Ricerca overlay online...");
         try
         {
-            var res = await App.Library.Overlays.EnsureOverlayForGameAsync(_currentGame, _currentSystem, forceRefresh: true);
-            _activeOverlayPath = res.LocalImagePath;
+            bool? isVert = _bitmapAspect > 0.1 ? _bitmapAspect < 0.95 : (bool?)null;
+            var res = await App.Library.Overlays.EnsureOverlayForGameAsync(_currentGame, _currentSystem, forceRefresh: true, isVerticalGame: isVert);
+            _activeBezelLayout = App.Library.Overlays.ResolveBezelLayout(_currentGame, App.Library.Settings, isVert);
+            _activeOverlayPath = _activeBezelLayout?.ImagePath ?? res.LocalImagePath;
             if (_activeOverlayPath != null)
             {
                 App.Library.Settings.GameOverlayOverrides[_currentGame.Id] = true;
@@ -2651,6 +2776,7 @@ public partial class GameCanvasView : UserControl
         if (dlg.ShowDialog() == true)
         {
             _activeOverlayPath = App.Library.Overlays.SetCustomOverlay(_currentGame, dlg.FileName, App.Library.Settings);
+            _activeBezelLayout = App.Library.Overlays.ResolveBezelLayout(_currentGame, App.Library.Settings);
             App.Library.Save();
             ApplyOverlayVisualState();
             ShowToast("Overlay personalizzato applicato");
