@@ -10,6 +10,7 @@
 - **Metadati offline bulk (`OpenVgdbService.LookupBulkLightMetadata`)**: arricchimento istantaneo di *Anno*, *Sviluppatore* e hint *Multiplayer* da `Cache\openvgdb.sqlite` (zero chiamate di rete) e lettura dei `Cache\GameInfo\*.json` indipendente da `CacheVersion`.
 
 ### Migliorato e Corretto
+- Riabilitati i bezel esterni dei cabinati (`MAME Artwork` / `The Bezel Project`) e il fallback cornice dispositivo anche per gli arcade vettoriali (*Battlezone*, *Star Wars*, *ESB*, ecc.), mantenendo invariata la separazione da `VectorCrt.fx` e dagli overlay interni di MAME.
 - Rimosso l'ultimo file orfano legacy Wikimedia/Krita (`BoxArt\intellivision\Silent_Hill.png`) dalla libreria portatile.
 
 ## [1.7.1] - 2026-12-18

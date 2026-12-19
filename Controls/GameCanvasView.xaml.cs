@@ -721,7 +721,6 @@ public partial class GameCanvasView : UserControl
                 GameImage.Source = _bitmap;
                 if (_activeBezelLayout is { Kind: BezelKind.CabinetBezel } &&
                     _currentSystem?.Id == "arcade" &&
-                    _detectedArcadeVectorKind == ArcadeVectorKind.None &&
                     _currentGame != null &&
                     !string.Equals(_activeBezelLayout.SourceName, "Custom", StringComparison.OrdinalIgnoreCase))
                 {
@@ -2551,7 +2550,7 @@ public partial class GameCanvasView : UserControl
         bool canAutoFetch = App.Library.Settings.AutoFetchOverlays &&
                             (system.Id == "vectrex" ||
                              system.Id == "odyssey2" ||
-                             (system.Id == "arcade" && _detectedArcadeVectorKind == ArcadeVectorKind.None));
+                             system.Id == "arcade");
 
         if (_activeOverlayPath == null && canAutoFetch)
         {
@@ -2566,7 +2565,7 @@ public partial class GameCanvasView : UserControl
         }
 
         // Fallback to Duimon 4K photorealistic system/TV bezel (or procedural 3D frame if offline)
-        if (_activeOverlayPath == null && _detectedArcadeVectorKind == ArcadeVectorKind.None && App.Library.Settings.EnableDeviceBezels)
+        if (_activeOverlayPath == null && App.Library.Settings.EnableDeviceBezels)
         {
             string? duimonPath = App.Library.Overlays.FindCachedSystemDuimonBezel(system);
             if (duimonPath == null && App.Library.Settings.AutoFetchOverlays)
