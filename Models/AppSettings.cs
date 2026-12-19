@@ -155,6 +155,8 @@ public class AppSettings
     public string GridSortColumn { get; set; } = "title";
     public bool GridSortDesc { get; set; } = false;
     public bool ShowOnlyPopulatedSystems { get; set; } = false;
+    public bool GroupGameVariants { get; set; } = true;
+    public string LibraryViewMode { get; set; } = "grid";
     public const string DefaultArcadeVectorResolution = "1280x960";
 
     public static readonly (string Value, string Label)[] ArcadeVectorResolutionChoices =

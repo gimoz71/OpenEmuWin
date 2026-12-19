@@ -89,8 +89,33 @@
                             <ComboBoxItem Content="Ordina: A → Z" Tag="title:asc"/>
                             <ComboBoxItem Content="Ordina: Z → A" Tag="title:desc"/>
                             <ComboBoxItem Content="Ordina: Sistema" Tag="system:asc"/>
+                            <ComboBoxItem Content="Ordina: Anno" Tag="year:asc"/>
                             <ComboBoxItem Content="Ordina: Recenti" Tag="lastplayed:desc"/>
                         </ComboBox>
+
+                        <!-- Parent / Clone Region Variant Grouping Toggle -->
+                        <ToggleButton x:Name="GroupVariantsBtn" Height="26" Margin="8,0,0,0" Padding="8,0" VerticalAlignment="Center"
+                                      FocusVisualStyle="{x:Null}" Cursor="Hand"
+                                      Checked="GroupVariantsBtn_Changed" Unchecked="GroupVariantsBtn_Changed"
+                                      ToolTip="Raggruppa duplicati e varianti regione (Parent / Clone)">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border x:Name="bd" Background="#1B1D22" CornerRadius="6" BorderBrush="#343740" BorderThickness="1" Padding="8,0">
+                                        <TextBlock x:Name="lbl" Text="⧉ Varianti" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="#2A4D82"/>
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="#5595E8"/>
+                                            <Setter TargetName="lbl" Property="Foreground" Value="#FFFFFF"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
                     </StackPanel>
 
                     <!-- Center: Section Title + Console Info + Count -->
@@ -147,6 +172,11 @@
                                        Foreground="{StaticResource TextMutedBrush}" FontSize="12"
                                        VerticalAlignment="Center" Margin="12,0,0,0" IsHitTestVisible="False"/>
                         </Grid>
+
+                        <Button x:Name="BackupZipBtn" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,6,0" VerticalAlignment="Center"
+                                ToolTip="Backup rapido configurazione e salvataggi (.zip)" Click="BackupLibrary_Click">
+                            <TextBlock Text="📦" FontSize="12.5"/>
+                        </Button>
 
                         <Button Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" VerticalAlignment="Center"
                                 ToolTip="Preferenze (Controlli, Core, Shader, Libreria)" Click="OpenPreferences_Click">
@@ -267,7 +297,7 @@
 
                         <!-- Fixed Bottom Library & Collections Block -->
                         <Border Grid.Row="2" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,1,0,0">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="270" Padding="0,8,0,6">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="320" Padding="0,8,0,6">
                                 <StackPanel>
                                     <TextBlock Text="LIBRERIA" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}"
                                                Margin="16,0,0,5"/>
@@ -311,6 +341,11 @@
                                             <TextBlock Text="Screenshot"/>
                                         </StackPanel>
                                     </RadioButton>
+
+                                    <!-- SMART COLLECTIONS -->
+                                    <TextBlock Text="COLLEZIONI INTELLIGENTI" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}"
+                                               Margin="16,10,0,4"/>
+                                    <StackPanel x:Name="SmartCollectionsSidebarPanel"/>
 
                                     <!-- COLLECTIONS Header -->
                                     <Grid Margin="16,10,12,4">
@@ -370,20 +405,30 @@
                             <controls:ElasticGridPanel x:Name="GamesWrapPanel" Background="Transparent" ItemWidth="190" MinHorizontalGap="20" VerticalGap="24"/>
                         </ScrollViewer>
 
-                        <!-- 2. Games List View -->
+                        <!-- 2. Games List / Details View -->
                         <ListView x:Name="GamesListView" Visibility="Collapsed"
                                   Background="Transparent" BorderThickness="0"
                                   Foreground="{StaticResource TextPrimaryBrush}"
                                   GridViewColumnHeader.Click="GamesListHeader_Click"
                                   MouseDoubleClick="GamesListView_MouseDoubleClick"
-                                  Padding="12">
+                                  ContextMenuOpening="GamesListView_ContextMenuOpening"
+                                  Padding="10">
+                            <ListView.ContextMenu>
+                                <ContextMenu/>
+                            </ListView.ContextMenu>
                             <ListView.View>
                                 <GridView>
-                                    <GridViewColumn x:Name="ColTitle" Header="Titolo ▲" Width="320" DisplayMemberBinding="{Binding Title}"/>
-                                    <GridViewColumn x:Name="ColSystem" Header="Console" Width="180" DisplayMemberBinding="{Binding SystemName}"/>
-                                    <GridViewColumn x:Name="ColLastPlayed" Header="Ultimo avvio" Width="150" DisplayMemberBinding="{Binding LastPlayedDisplay}"/>
-                                    <GridViewColumn x:Name="ColPlayCount" Header="Partite" Width="80" DisplayMemberBinding="{Binding PlayCount}"/>
-                                    <GridViewColumn x:Name="ColPlayTime" Header="Tempo" Width="90" DisplayMemberBinding="{Binding PlayTimeDisplay}"/>
+                                    <GridViewColumn x:Name="ColCover" Header="Cop." Width="44" DisplayMemberBinding="{Binding CoverStatus}"/>
+                                    <GridViewColumn x:Name="ColTitle" Header="Titolo ▲" Width="270" DisplayMemberBinding="{Binding TitleDisplay}"/>
+                                    <GridViewColumn x:Name="ColVariants" Header="Ver." Width="50" DisplayMemberBinding="{Binding VariantCountDisplay}"/>
+                                    <GridViewColumn x:Name="ColSystem" Header="Sistema" Width="145" DisplayMemberBinding="{Binding SystemName}"/>
+                                    <GridViewColumn x:Name="ColYear" Header="Anno" Width="60" DisplayMemberBinding="{Binding YearDisplay}"/>
+                                    <GridViewColumn x:Name="ColDeveloper" Header="Sviluppatore" Width="145" DisplayMemberBinding="{Binding DeveloperDisplay}"/>
+                                    <GridViewColumn x:Name="ColCore" Header="Core" Width="120" DisplayMemberBinding="{Binding CoreDisplay}"/>
+                                    <GridViewColumn x:Name="ColBios" Header="BIOS" Width="68" DisplayMemberBinding="{Binding BiosStatus}"/>
+                                    <GridViewColumn x:Name="ColLastPlayed" Header="Ultimo avvio" Width="125" DisplayMemberBinding="{Binding LastPlayedDisplay}"/>
+                                    <GridViewColumn x:Name="ColPlayCount" Header="Partite" Width="58" DisplayMemberBinding="{Binding PlayCount}"/>
+                                    <GridViewColumn x:Name="ColPlayTime" Header="Tempo" Width="68" DisplayMemberBinding="{Binding PlayTimeDisplay}"/>
                                 </GridView>
                             </ListView.View>
                         </ListView>

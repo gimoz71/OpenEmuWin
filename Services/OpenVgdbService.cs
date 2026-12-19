@@ -412,6 +412,164 @@ public class OpenVgdbService
             : null;
     }
 
+    /// <summary>
+    /// Fast offline bulk metadata lookup (Year, Developer, PlayersHint) from an already-downloaded
+    /// openvgdb.sqlite without triggering any network access.
+    /// </summary>
+    public Dictionary<string, (string? Year, string? Developer, string? PlayersHint)> LookupBulkLightMetadata(
+        IEnumerable<GameEntry> games)
+    {
+        var result = new Dictionary<string, (string? Year, string? Developer, string? PlayersHint)>(StringComparer.Ordinal);
+        if (!File.Exists(_sqlitePath) || new FileInfo(_sqlitePath).Length < 1_000_000)
+            return result;
+
+        try
+        {
+            if (_systemIdMap.Count == 0)
+                LoadSystemIds();
+
+            var gameList = games.ToList();
+            if (gameList.Count == 0) return result;
+
+            // Collect needed OpenVGDB system IDs
+            var neededSysIds = new HashSet<int>();
+            var sysToVgdbIds = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var g in gameList)
+            {
+                if (!sysToVgdbIds.ContainsKey(g.SystemId) && _systemIdMap.TryGetValue(g.SystemId, out var ids) && ids.Count > 0)
+                {
+                    sysToVgdbIds[g.SystemId] = ids;
+                    foreach (var id in ids) neededSysIds.Add(id);
+                }
+            }
+
+            if (neededSysIds.Count == 0) return result;
+
+            using var conn = OpenReadOnlyConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $@"
+                SELECT r.systemID, UPPER(IFNULL(r.romHashCRC, '')), rel.releaseTitleName,
+                       rel.releaseDate, rel.releaseDeveloper, rel.releaseDescription
+                FROM ROMs r
+                JOIN RELEASES rel ON r.romID = rel.romID
+                WHERE r.systemID IN ({string.Join(",", neededSysIds)})
+                  AND ((rel.releaseDate IS NOT NULL AND trim(rel.releaseDate) != '')
+                    OR (rel.releaseDeveloper IS NOT NULL AND trim(rel.releaseDeveloper) != ''))";
+
+            var byCrc = new Dictionary<string, (string? Year, string? Dev, string? Players)>(StringComparer.OrdinalIgnoreCase);
+            var bySysTitle = new Dictionary<(int, string), (string? Year, string? Dev, string? Players)>();
+
+            using (var reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    int sysId = reader.GetInt32(0);
+                    string crc = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
+                    string title = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
+                    string date = reader.IsDBNull(3) ? "" : reader.GetString(3).Trim();
+                    string dev = reader.IsDBNull(4) ? "" : reader.GetString(4).Trim();
+                    string desc = reader.IsDBNull(5) ? "" : reader.GetString(5);
+
+                    string? year = null;
+                    if (!string.IsNullOrEmpty(date))
+                    {
+                        var ym = Regex.Match(date, @"\b(19[6-9]\d|20[0-2]\d)\b");
+                        if (ym.Success) year = ym.Groups[1].Value;
+                    }
+                    string? devVal = string.IsNullOrWhiteSpace(dev) ? null : dev;
+                    string? playersHint = DetectMultiplayerHint(desc);
+
+                    if (year == null && devVal == null && playersHint == null) continue;
+
+                    if (crc.Length >= 6 && crc != "00000000")
+                    {
+                        if (!byCrc.TryGetValue(crc, out var cur))
+                            byCrc[crc] = (year, devVal, playersHint);
+                        else if (cur.Year == null && year != null || cur.Dev == null && devVal != null || cur.Players == null && playersHint != null)
+                            byCrc[crc] = (cur.Year ?? year, cur.Dev ?? devVal, cur.Players ?? playersHint);
+                    }
+
+                    if (title.Length >= 2)
+                    {
+                        string norm = NormalizeTitleKey(title);
+                        if (norm.Length >= 2)
+                        {
+                            var key = (sysId, norm);
+                            if (!bySysTitle.TryGetValue(key, out var cur))
+                                bySysTitle[key] = (year, devVal, playersHint);
+                            else if (cur.Year == null && year != null || cur.Dev == null && devVal != null || cur.Players == null && playersHint != null)
+                                bySysTitle[key] = (cur.Year ?? year, cur.Dev ?? devVal, cur.Players ?? playersHint);
+                        }
+                    }
+                }
+            }
+
+            foreach (var g in gameList)
+            {
+                string? year = null, dev = null, players = null;
+                if (!string.IsNullOrWhiteSpace(g.Crc32) && g.Crc32 != "00000000" &&
+                    byCrc.TryGetValue(g.Crc32.Trim().ToUpperInvariant(), out var crcHit))
+                {
+                    year = crcHit.Year;
+                    dev = crcHit.Dev;
+                    players = crcHit.Players;
+                }
+
+                if ((year == null || dev == null || players == null) &&
+                    sysToVgdbIds.TryGetValue(g.SystemId, out var ids))
+                {
+                    string norm = NormalizeTitleKey(g.Title);
+                    if (norm.Length >= 2)
+                    {
+                        foreach (var id in ids)
+                        {
+                            if (bySysTitle.TryGetValue((id, norm), out var tHit))
+                            {
+                                year ??= tHit.Year;
+                                dev ??= tHit.Dev;
+                                players ??= tHit.Players;
+                                if (year != null && dev != null && players != null) break;
+                            }
+                        }
+                    }
+                }
+
+                if (year != null || dev != null || players != null)
+                    result[g.Id] = (year, dev, players);
+            }
+        }
+        catch
+        {
+            // Resilient offline fallback
+        }
+
+        return result;
+    }
+
+    private static string NormalizeTitleKey(string raw)
+    {
+        string stripped = Regex.Replace(raw ?? "", @"\s*[\(\[][^\)\]]*[\)\]]", " ");
+        return Regex.Replace(stripped.ToLowerInvariant(), @"[^a-z0-9]+", "").Trim();
+    }
+
+    private static string? DetectMultiplayerHint(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description)) return null;
+        string lower = description.ToLowerInvariant();
+        if (lower.Contains("multiplayer") || lower.Contains("multi-player") ||
+            lower.Contains("two players") || lower.Contains("two-player") ||
+            lower.Contains("2 players") || lower.Contains("2-player") ||
+            lower.Contains("four players") || lower.Contains("4 players") ||
+            lower.Contains("4-player") || lower.Contains("co-op") ||
+            lower.Contains("cooperative") || lower.Contains("head-to-head") ||
+            lower.Contains("versus mode") || lower.Contains("split-screen") ||
+            lower.Contains("split screen"))
+        {
+            return "2+";
+        }
+        return null;
+    }
+
     private static bool IsCloseTitleMatch(string query, string candidate)
     {
         string q = Regex.Replace(query, @"[^a-zA-Z0-9]", "").ToLowerInvariant();

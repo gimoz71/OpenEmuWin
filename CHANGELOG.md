@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.8.0] - 2026-12-19
+
+### Aggiunto
+- **Vista "Lista / Dettagli" arricchita** (`MainWindow`): colonne ordinabili **Cop.**, **Titolo**, **Ver.**, **Sistema**, **Anno**, **Sviluppatore**, **Core**, **BIOS**, **Ultimo avvio**, **Partite** e **Tempo**; stesso menu contestuale su tasto destro e persistenza in `AppSettings.LibraryViewMode`. Aggiunto inoltre `Ordina: Anno` nella toolbar.
+- **Raggruppamento duplicati & varianti regione (Parent / Clone)** (`GameVariantService`): riconoscimento e raggruppamento di tag regione/lingua/revisione/dump con preservazione dei set multi-disco (`Disc`/`Disk`/`Side`), toggle **`⧉ Varianti`** in toolbar (`AppSettings.GroupGameVariants`), badge **`⧉ N`** sulle card e sottomenu **`Versioni / Varianti (N)`** nel menu contestuale.
+- **Collezioni intelligenti (Smart Collections)**: nuova sezione dinamica in sidebar (*Mai giocati*, *Senza copertina*, *Multiplayer*, *Anni '70*, *Anni '80*, *Anni '90*, *Anni 2000+*, *Completati*, *Con varianti*) con flag `GameEntry.IsCompleted` e voce **`✓ Segna come Completato`**.
+- **Export / Backup rapido `.zip`** (`LibraryBackupService`): pulsante **`📦 Backup`** in toolbar che crea un archivio portatile con `settings.json`, `library.json`, `Battery Saves\`, `Save States\` e `backup_manifest.json`.
+- **Metadati offline bulk (`OpenVgdbService.LookupBulkLightMetadata`)**: arricchimento istantaneo di *Anno*, *Sviluppatore* e hint *Multiplayer* da `Cache\openvgdb.sqlite` (zero chiamate di rete) e lettura dei `Cache\GameInfo\*.json` indipendente da `CacheVersion`.
+
+### Migliorato e Corretto
+- Rimosso l'ultimo file orfano legacy Wikimedia/Krita (`BoxArt\intellivision\Silent_Hill.png`) dalla libreria portatile.
+
 ## [1.7.1] - 2026-12-18
 
 ### Aggiunto

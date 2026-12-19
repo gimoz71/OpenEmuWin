@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -13,6 +13,7 @@ public class GameEntry : INotifyPropertyChanged
     private int _playCount;
     private long _totalPlaySeconds;
     private bool _isFavorite;
+    private bool _isCompleted;
     private string? _manualPath;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -77,6 +78,12 @@ public class GameEntry : INotifyPropertyChanged
     {
         get => _isFavorite;
         set { _isFavorite = value; OnPropertyChanged(); }
+    }
+
+    public bool IsCompleted
+    {
+        get => _isCompleted;
+        set { _isCompleted = value; OnPropertyChanged(); }
     }
 
     public static string FormatPlayDuration(long seconds)

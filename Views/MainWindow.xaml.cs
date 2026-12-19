@@ -40,8 +40,29 @@ public partial class MainWindow : Window
     public bool HasActiveGameWindows => _runningGameProcesses.Values.Any(p => { try { return !p.HasExited; } catch { return false; } });
     private WindowState _prevWindowState;
     private List<GameEntry> _currentDisplayedGames = new();
+    private Dictionary<string, GameVariantGroup> _variantLookup = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string? Year, string? Developer, string? Players, DateTime LastWriteUtc)> _metaCache = new(StringComparer.Ordinal);
+    private Dictionary<string, (string? Year, string? Developer, string? PlayersHint)>? _openVgdbMetaCache;
     private string _listSortColumn = "title";
     private bool _listSortDescending;
+
+    private sealed class GameListRow
+    {
+        public GameEntry Game { get; init; } = null!;
+        public string CoverStatus { get; init; } = "—";
+        public string TitleDisplay { get; init; } = "";
+        public string VariantCountDisplay { get; init; } = "";
+        public int VariantCount { get; init; } = 1;
+        public string SystemName { get; init; } = "";
+        public string YearDisplay { get; init; } = "";
+        public int YearSort { get; init; }
+        public string DeveloperDisplay { get; init; } = "";
+        public string CoreDisplay { get; init; } = "";
+        public string BiosStatus { get; init; } = "—";
+        public string LastPlayedDisplay { get; init; } = "";
+        public int PlayCount { get; init; }
+        public string PlayTimeDisplay { get; init; } = "";
+    }
     private GameEntry? _inspectedGame;
     private GameInfoData? _inspectedGameData;
     private ConsoleInfoWindow? _consoleInfoWindow;
@@ -168,6 +189,10 @@ public partial class MainWindow : Window
         SyncGridSortComboSelection();
         if (PopulatedOnlyBtn != null)
             PopulatedOnlyBtn.IsChecked = App.Library.Settings.ShowOnlyPopulatedSystems;
+        if (GroupVariantsBtn != null)
+            GroupVariantsBtn.IsChecked = App.Library.Settings.GroupGameVariants;
+        if (string.Equals(App.Library.Settings.LibraryViewMode, "list", StringComparison.OrdinalIgnoreCase) && ListViewBtn != null)
+            ListViewBtn.IsChecked = true;
 
         GameCanvas.StopRequested += OnGameStopRequested;
         GameCanvas.FullscreenToggleRequested += ToggleFullscreen;
@@ -769,6 +794,9 @@ public partial class MainWindow : Window
         if (!hasComputers && TabConsolesBtn.IsChecked != true)
             TabConsolesBtn.IsChecked = true;
 
+        _variantLookup = GameVariantService.BuildLookup(App.Library.Games, App.Library.Settings.CoverRegionPriority);
+        RebuildSmartCollectionsSidebar();
+
         CollectionsSidebarPanel.Children.Clear();
         foreach (var col in App.Library.Collections)
         {
@@ -941,6 +969,13 @@ public partial class MainWindow : Window
             }
             games = games.Where(g => g.SystemId == sysId);
         }
+        else if (_currentNavMode.StartsWith("smart:", StringComparison.Ordinal))
+        {
+            HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
+            string smartId = _currentNavMode.Substring("smart:".Length);
+            HeaderTitleText.Text = GetSmartCollectionTitle(smartId);
+            games = FilterBySmartCollection(games, smartId);
+        }
         else if (_currentNavMode.StartsWith("collection:"))
         {
             HeaderConsoleInfoBtn.Visibility = Visibility.Collapsed;
@@ -962,13 +997,29 @@ public partial class MainWindow : Window
                 g.SystemName.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
+        _variantLookup = GameVariantService.BuildLookup(App.Library.Games, App.Library.Settings.CoverRegionPriority);
+
+        bool groupVariants = App.Library.Settings.GroupGameVariants && _currentNavMode != "recent";
+        IEnumerable<GameEntry> displayedSource = games;
+        int totalRawCount = 0;
+        if (groupVariants)
+        {
+            var rawList = games.ToList();
+            totalRawCount = rawList.Count;
+            displayedSource = GameVariantService.GroupGames(rawList, App.Library.Settings.CoverRegionPriority)
+                .Select(grp => grp.Primary);
+        }
+
         bool recentDefault = _currentNavMode == "recent" && _listSortColumn == "title" && !_listSortDescending;
         List<GameEntry> list = recentDefault
-            ? games.OrderByDescending(g => g.LastPlayed).ToList()
-            : SortGames(games, _listSortColumn, _listSortDescending);
+            ? displayedSource.OrderByDescending(g => g.LastPlayed).ToList()
+            : SortGames(displayedSource, _listSortColumn, _listSortDescending);
 
         _currentDisplayedGames = list;
-        HeaderCountText.Text = list.Count == 1 ? "1 gioco" : $"{list.Count} giochi";
+        if (groupVariants && totalRawCount > list.Count)
+            HeaderCountText.Text = $"{list.Count} giochi ({totalRawCount} ROM)";
+        else
+            HeaderCountText.Text = list.Count == 1 ? "1 gioco" : $"{list.Count} giochi";
         UpdateListSortHeaders();
 
         if (list.Count == 0)
@@ -978,6 +1029,8 @@ public partial class MainWindow : Window
                 ShowEmptyState("Nessun gioco nei Preferiti", "Clicca con il tasto destro su un gioco o usa il pulsante ☆ nella scheda dettagli per aggiungerlo ai Preferiti.");
             else if (_currentNavMode == "recent")
                 ShowEmptyState("Nessun gioco avviato di recente", "Avvia un gioco dalla libreria per vederlo qui.");
+            else if (_currentNavMode.StartsWith("smart:", StringComparison.Ordinal))
+                ShowEmptyState("Nessun gioco corrisponde al filtro", "Questa collezione intelligente si aggiorna automaticamente in base alla libreria e ai metadati scaricati.");
             else
                 ShowEmptyState("Trascina qui le tue ROM",
                     "Supporta 32 console (cartucce, CD/DVD, Arcade/MAME) e archivi .zip / .7z.\nOpenEmuWin scarica automaticamente copertine e core.");
@@ -987,7 +1040,9 @@ public partial class MainWindow : Window
         if (ListViewBtn.IsChecked == true)
         {
             GamesListView.Visibility = Visibility.Visible;
-            GamesListView.ItemsSource = list;
+            var rows = list.Select(BuildGameListRow).ToList();
+            rows = SortGameListRows(rows, _listSortColumn, _listSortDescending, recentDefault);
+            GamesListView.ItemsSource = rows;
         }
         else
         {
@@ -1003,10 +1058,12 @@ public partial class MainWindow : Window
         EmptyStatePanel.Visibility = Visibility.Visible;
     }
 
-    private static List<GameEntry> SortGames(IEnumerable<GameEntry> games, string column, bool desc) => (column, desc) switch
+    private List<GameEntry> SortGames(IEnumerable<GameEntry> games, string column, bool desc) => (column, desc) switch
     {
         ("system", false) => games.OrderBy(g => g.SystemName, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Title).ToList(),
         ("system", true) => games.OrderByDescending(g => g.SystemName, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Title).ToList(),
+        ("year", false) => games.OrderBy(g => { int y = ParseYear(GetCachedMetaSummary(g).Year); return y == 0 ? 9999 : y; }).ThenBy(g => g.Title).ToList(),
+        ("year", true) => games.OrderByDescending(g => ParseYear(GetCachedMetaSummary(g).Year)).ThenBy(g => g.Title).ToList(),
         ("lastplayed", false) => games.OrderBy(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Title).ToList(),
         ("lastplayed", true) => games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Title).ToList(),
         ("playcount", false) => games.OrderBy(g => g.PlayCount).ThenBy(g => g.Title).ToList(),
@@ -1017,13 +1074,239 @@ public partial class MainWindow : Window
         _ => games.OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase).ToList()
     };
 
+    private static List<GameListRow> SortGameListRows(List<GameListRow> rows, string column, bool desc, bool recentDefault)
+    {
+        if (recentDefault) return rows;
+        return (column, desc) switch
+        {
+            ("cover", false) => rows.OrderByDescending(r => r.Game.HasCoverArt).ThenBy(r => r.TitleDisplay).ToList(),
+            ("cover", true) => rows.OrderBy(r => r.Game.HasCoverArt).ThenBy(r => r.TitleDisplay).ToList(),
+            ("variants", false) => rows.OrderBy(r => r.VariantCount).ThenBy(r => r.TitleDisplay).ToList(),
+            ("variants", true) => rows.OrderByDescending(r => r.VariantCount).ThenBy(r => r.TitleDisplay).ToList(),
+            ("year", false) => rows.OrderBy(r => r.YearSort == 0 ? 9999 : r.YearSort).ThenBy(r => r.TitleDisplay).ToList(),
+            ("year", true) => rows.OrderByDescending(r => r.YearSort).ThenBy(r => r.TitleDisplay).ToList(),
+            ("developer", false) => rows.OrderBy(r => string.IsNullOrEmpty(r.DeveloperDisplay) ? "zzz" : r.DeveloperDisplay, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.TitleDisplay).ToList(),
+            ("developer", true) => rows.OrderByDescending(r => r.DeveloperDisplay, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.TitleDisplay).ToList(),
+            ("core", false) => rows.OrderBy(r => r.CoreDisplay, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.TitleDisplay).ToList(),
+            ("core", true) => rows.OrderByDescending(r => r.CoreDisplay, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.TitleDisplay).ToList(),
+            ("bios", false) => rows.OrderBy(r => r.BiosStatus, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.TitleDisplay).ToList(),
+            ("bios", true) => rows.OrderByDescending(r => r.BiosStatus, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.TitleDisplay).ToList(),
+            _ => rows
+        };
+    }
+
+    private GameListRow BuildGameListRow(GameEntry g)
+    {
+        var meta = GetCachedMetaSummary(g);
+        var sys = ConsoleSystem.GetById(g.SystemId);
+        string coreName = "—";
+        if (sys != null)
+        {
+            if (App.Library.Settings.GameCoreOverrides.TryGetValue(g.Id, out var ov) && !string.IsNullOrWhiteSpace(ov))
+                coreName = sys.AvailableCores.FirstOrDefault(c => string.Equals(c.Id, ov, StringComparison.OrdinalIgnoreCase))?.Name ?? ov;
+            else
+                coreName = sys.GetEffectiveCore(App.Library.Settings).Name;
+        }
+
+        string biosStatus = "—";
+        if (sys?.RequiredBios is { Length: > 0 } reqBios)
+        {
+            bool allPresent = reqBios.All(b => App.Library.BiosFileExists(sys.Id, b));
+            biosStatus = allPresent ? "OK" : "Manca";
+        }
+
+        int varCount = _variantLookup.TryGetValue(g.Id, out var grp) ? grp.Variants.Count : 1;
+        string title = (g.IsCompleted ? "✓ " : "") + g.Title;
+        int yearNum = ParseYear(meta.Year);
+
+        return new GameListRow
+        {
+            Game = g,
+            CoverStatus = g.HasCoverArt ? "✓" : "—",
+            TitleDisplay = title,
+            VariantCount = varCount,
+            VariantCountDisplay = varCount > 1 ? $"{varCount}" : "",
+            SystemName = g.SystemName,
+            YearDisplay = yearNum > 0 ? yearNum.ToString() : "",
+            YearSort = yearNum,
+            DeveloperDisplay = meta.Developer ?? "",
+            CoreDisplay = coreName,
+            BiosStatus = biosStatus,
+            LastPlayedDisplay = g.LastPlayedDisplay,
+            PlayCount = g.PlayCount,
+            PlayTimeDisplay = g.PlayTimeDisplay
+        };
+    }
+
+    private (string? Year, string? Developer, string? Players) GetCachedMetaSummary(GameEntry game)
+    {
+        string? year = null, dev = null, players = null;
+
+        string path = Path.Combine(App.Library.BaseDataDir, "Cache", "GameInfo", $"{game.Id}.json");
+        if (File.Exists(path))
+        {
+            DateTime mtime = File.GetLastWriteTimeUtc(path);
+            if (_metaCache.TryGetValue(game.Id, out var hit) && hit.LastWriteUtc == mtime)
+            {
+                year = hit.Year;
+                dev = hit.Developer;
+                players = hit.Players;
+            }
+            else
+            {
+                try
+                {
+                    // Read Year / Developer / Players directly regardless of GameInfo CacheVersion
+                    // so older v1 cached entries remain immediately useful for Smart Collections and List View.
+                    using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("Year", out var yEl) && yEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                        year = yEl.GetString();
+                    if (root.TryGetProperty("Developer", out var dEl) && dEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                        dev = dEl.GetString();
+                    if (root.TryGetProperty("Players", out var pEl) && pEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                        players = pEl.GetString();
+                }
+                catch { }
+                _metaCache[game.Id] = (year, dev, players, mtime);
+            }
+        }
+
+        // Offline fallback to local OpenVGDB SQLite database for un-opened games
+        if (string.IsNullOrWhiteSpace(year) || string.IsNullOrWhiteSpace(dev) || string.IsNullOrWhiteSpace(players))
+        {
+            EnsureOpenVgdbMetaCache();
+            if (_openVgdbMetaCache != null && _openVgdbMetaCache.TryGetValue(game.Id, out var vgdb))
+            {
+                if (string.IsNullOrWhiteSpace(year)) year = vgdb.Year;
+                if (string.IsNullOrWhiteSpace(dev)) dev = vgdb.Developer;
+                if (string.IsNullOrWhiteSpace(players)) players = vgdb.PlayersHint;
+            }
+        }
+
+        return (year, dev, players);
+    }
+
+    private void EnsureOpenVgdbMetaCache()
+    {
+        if (_openVgdbMetaCache != null) return;
+        _openVgdbMetaCache = App.Library.BoxArt.OpenVgdb.LookupBulkLightMetadata(App.Library.Games);
+    }
+
+    private static int ParseYear(string? yearStr)
+    {
+        if (string.IsNullOrWhiteSpace(yearStr)) return 0;
+        var m = System.Text.RegularExpressions.Regex.Match(yearStr, @"\b(19[6-9]\d|20[0-2]\d)\b");
+        return m.Success && int.TryParse(m.Groups[1].Value, out int y) ? y : 0;
+    }
+
+    private static bool IsMultiplayerString(string? players)
+    {
+        if (string.IsNullOrWhiteSpace(players)) return false;
+        string lower = players.ToLowerInvariant();
+        if (lower.Contains("co-op") || lower.Contains("coop") || lower.Contains("multi") || lower.Contains("versus"))
+            return true;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(lower, @"\d+"))
+        {
+            if (int.TryParse(m.Value, out int n) && n >= 2)
+                return true;
+        }
+        return false;
+    }
+
+    private static readonly (string Id, string Icon, string Label)[] SmartCollectionDefs =
+    {
+        ("unplayed", "○", "Mai giocati"),
+        ("nocover", "🖼", "Senza copertina"),
+        ("multiplayer", "👥", "Multiplayer"),
+        ("70s", "🕹", "Anni '70"),
+        ("80s", "📼", "Anni '80"),
+        ("90s", "💿", "Anni '90"),
+        ("2000s", "✨", "Anni 2000+"),
+        ("completed", "✓", "Completati"),
+        ("variants", "⧉", "Con varianti"),
+    };
+
+    private static string GetSmartCollectionTitle(string id) =>
+        SmartCollectionDefs.FirstOrDefault(d => d.Id == id).Label ?? "Collezione";
+
+    private IEnumerable<GameEntry> FilterBySmartCollection(IEnumerable<GameEntry> games, string smartId) => smartId switch
+    {
+        "unplayed" => games.Where(g => g.PlayCount == 0),
+        "nocover" => games.Where(g => !g.HasCoverArt),
+        "multiplayer" => games.Where(g => IsMultiplayerString(GetCachedMetaSummary(g).Players)),
+        "70s" => games.Where(g => { int y = ParseYear(GetCachedMetaSummary(g).Year); return y >= 1970 && y <= 1979; }),
+        "80s" => games.Where(g => { int y = ParseYear(GetCachedMetaSummary(g).Year); return y >= 1980 && y <= 1989; }),
+        "90s" => games.Where(g => { int y = ParseYear(GetCachedMetaSummary(g).Year); return y >= 1990 && y <= 1999; }),
+        "2000s" => games.Where(g => ParseYear(GetCachedMetaSummary(g).Year) >= 2000),
+        "completed" => games.Where(g => g.IsCompleted),
+        "variants" => games.Where(g => _variantLookup.TryGetValue(g.Id, out var grp) && grp.HasVariants),
+        _ => games
+    };
+
+    private void RebuildSmartCollectionsSidebar()
+    {
+        if (SmartCollectionsSidebarPanel == null) return;
+        SmartCollectionsSidebarPanel.Children.Clear();
+
+        foreach (var (id, icon, label) in SmartCollectionDefs)
+        {
+            string tag = $"smart:{id}";
+            int count = FilterBySmartCollection(App.Library.Games, id).Count();
+            if (count == 0 && _currentNavMode != tag && id is not ("unplayed" or "nocover"))
+                continue;
+
+            var rb = new RadioButton
+            {
+                GroupName = "SidebarNav",
+                Style = (Style)FindResource("SidebarItemStyle"),
+                Tag = tag,
+                IsChecked = _currentNavMode == tag
+            };
+
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icoTb = new TextBlock { Text = icon, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+            if (id == "completed") icoTb.Foreground = new SolidColorBrush(Color.FromRgb(76, 195, 138));
+            var lblTb = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var cntTb = new TextBlock
+            {
+                Text = count > 0 ? count.ToString() : "",
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(135, 142, 156)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(5, 0, 2, 0)
+            };
+
+            Grid.SetColumn(icoTb, 0);
+            Grid.SetColumn(lblTb, 1);
+            Grid.SetColumn(cntTb, 2);
+            row.Children.Add(icoTb);
+            row.Children.Add(lblTb);
+            row.Children.Add(cntTb);
+
+            rb.Content = row;
+            rb.Checked += NavLibraryItem_Checked;
+            SmartCollectionsSidebarPanel.Children.Add(rb);
+        }
+    }
+
     private void GamesListHeader_Click(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not GridViewColumnHeader header || header.Role == GridViewColumnHeaderRole.Padding || header.Column == null)
             return;
 
-        string? clicked = ReferenceEquals(header.Column, ColTitle) ? "title"
+        string? clicked = ReferenceEquals(header.Column, ColCover) ? "cover"
+            : ReferenceEquals(header.Column, ColTitle) ? "title"
+            : ReferenceEquals(header.Column, ColVariants) ? "variants"
             : ReferenceEquals(header.Column, ColSystem) ? "system"
+            : ReferenceEquals(header.Column, ColYear) ? "year"
+            : ReferenceEquals(header.Column, ColDeveloper) ? "developer"
+            : ReferenceEquals(header.Column, ColCore) ? "core"
+            : ReferenceEquals(header.Column, ColBios) ? "bios"
             : ReferenceEquals(header.Column, ColLastPlayed) ? "lastplayed"
             : ReferenceEquals(header.Column, ColPlayCount) ? "playcount"
             : ReferenceEquals(header.Column, ColPlayTime) ? "playtime"
@@ -1035,7 +1318,7 @@ public partial class MainWindow : Window
         else
         {
             _listSortColumn = clicked;
-            _listSortDescending = clicked is "lastplayed" or "playcount" or "playtime";
+            _listSortDescending = clicked is "lastplayed" or "playcount" or "playtime" or "variants";
         }
 
         RefreshCurrentView();
@@ -1045,8 +1328,14 @@ public partial class MainWindow : Window
     {
         if (ColTitle == null) return;
         string arrow = _listSortDescending ? " ▼" : " ▲";
+        ColCover.Header = "Cop." + (_listSortColumn == "cover" ? arrow : "");
         ColTitle.Header = "Titolo" + (_listSortColumn == "title" ? arrow : "");
-        ColSystem.Header = "Console" + (_listSortColumn == "system" ? arrow : "");
+        ColVariants.Header = "Ver." + (_listSortColumn == "variants" ? arrow : "");
+        ColSystem.Header = "Sistema" + (_listSortColumn == "system" ? arrow : "");
+        ColYear.Header = "Anno" + (_listSortColumn == "year" ? arrow : "");
+        ColDeveloper.Header = "Sviluppatore" + (_listSortColumn == "developer" ? arrow : "");
+        ColCore.Header = "Core" + (_listSortColumn == "core" ? arrow : "");
+        ColBios.Header = "BIOS" + (_listSortColumn == "bios" ? arrow : "");
         ColLastPlayed.Header = "Ultimo avvio" + (_listSortColumn == "lastplayed" ? arrow : "");
         ColPlayCount.Header = "Partite" + (_listSortColumn == "playcount" ? arrow : "");
         ColPlayTime.Header = "Tempo" + (_listSortColumn == "playtime" ? arrow : "");
@@ -1617,6 +1906,30 @@ public partial class MainWindow : Window
             });
         }
 
+        if (App.Library.Settings.GroupGameVariants && _variantLookup.TryGetValue(game.Id, out var grp) && grp.HasVariants)
+        {
+            artGrid.Children.Add(new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(6),
+                Background = CardBadgeBgBrush,
+                BorderBrush = CardBadgeBorderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 1.5, 5, 1.5),
+                IsHitTestVisible = false,
+                ToolTip = $"{grp.Variants.Count} versioni / varianti disponibili (click destro per scegliere)",
+                Child = new TextBlock
+                {
+                    Text = $"⧉ {grp.Variants.Count}",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = CardBadgeFgBrush
+                }
+            });
+        }
+
         artBox.Child = artGrid;
         shelfSlot.Children.Add(artBox);
         stack.Children.Add(shelfSlot);
@@ -1820,6 +2133,37 @@ public partial class MainWindow : Window
         };
         favItem.Click += (_, _) => ToggleFavorite(game);
         cm.Items.Add(favItem);
+
+        var doneItem = new MenuItem
+        {
+            Header = game.IsCompleted ? "✓  Rimuovi da Completati" : "✓  Segna come Completato"
+        };
+        doneItem.Click += (_, _) =>
+        {
+            game.IsCompleted = !game.IsCompleted;
+            App.Library.Save();
+            RebuildSmartCollectionsSidebar();
+            RefreshCurrentView();
+        };
+        cm.Items.Add(doneItem);
+
+        if (_variantLookup.TryGetValue(game.Id, out var varGroup) && varGroup.HasVariants)
+        {
+            var variantsMenu = new MenuItem { Header = $"⧉  Versioni / Varianti ({varGroup.Variants.Count})" };
+            foreach (var v in varGroup.Variants)
+            {
+                var captured = v;
+                string vLabel = GameVariantService.GetVariantLabel(captured, App.Library.Settings.CoverRegionPriority);
+                var vItem = new MenuItem
+                {
+                    Header = $"{captured.Title}  [{vLabel}]",
+                    FontWeight = captured.Id == game.Id ? FontWeights.SemiBold : FontWeights.Normal
+                };
+                vItem.Click += async (_, _) => await LaunchGameAsync(captured);
+                variantsMenu.Items.Add(vItem);
+            }
+            cm.Items.Add(variantsMenu);
+        }
 
         cm.Items.Add(new Separator());
 
@@ -2744,7 +3088,56 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ViewMode_Changed(object sender, RoutedEventArgs e) => RefreshCurrentView();
+    private void ViewMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (App.Library != null && ListViewBtn != null)
+        {
+            App.Library.Settings.LibraryViewMode = ListViewBtn.IsChecked == true ? "list" : "grid";
+            App.Library.ScheduleSave();
+        }
+        RefreshCurrentView();
+    }
+
+    private void GroupVariantsBtn_Changed(object sender, RoutedEventArgs e)
+    {
+        if (App.Library == null || GroupVariantsBtn == null) return;
+        bool val = GroupVariantsBtn.IsChecked == true;
+        if (App.Library.Settings.GroupGameVariants == val) return;
+        App.Library.Settings.GroupGameVariants = val;
+        App.Library.ScheduleSave();
+        RefreshCurrentView();
+    }
+
+    private async void BackupLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "Esporta backup rapido OpenEmuWin",
+            Filter = "Archivio ZIP (*.zip)|*.zip",
+            FileName = $"OpenEmuWin_Backup_{DateTime.Now:yyyy-MM-dd_HHmm}.zip"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            ScanStatusText.Text = "Creazione backup .zip...";
+            var res = await LibraryBackupService.CreateBackupZipAsync(App.Library, dlg.FileName);
+            ScanStatusText.Text = $"Backup completato ({LibraryBackupService.FormatBytes(res.ZipBytes)})";
+            MessageBox.Show(this,
+                $"Backup portatile creato con successo!\n\n" +
+                $"File: {res.ZipPath}\n" +
+                $"Dimensione: {LibraryBackupService.FormatBytes(res.ZipBytes)}\n" +
+                $"File archiviati: {res.FilesArchived} (Battery Saves: {res.BatterySaveFiles}, Stati Salvati: {res.SaveStateFiles})\n\n" +
+                "Include settings.json, library.json, Battery Saves e Save States.",
+                "Backup Libreria", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            ScanStatusText.Text = "Errore backup .zip";
+            MessageBox.Show(this, $"Impossibile creare il backup:\n{ex.Message}", "Errore Backup",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 
     private void SyncGridSortComboSelection()
     {
@@ -2801,8 +3194,22 @@ public partial class MainWindow : Window
 
     private async void GamesListView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (GamesListView.SelectedItem is GameEntry game)
+        if (GamesListView.SelectedItem is GameListRow row)
+            await LaunchGameAsync(row.Game);
+        else if (GamesListView.SelectedItem is GameEntry game)
             await LaunchGameAsync(game);
+    }
+
+    private void GamesListView_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (GamesListView.ContextMenu == null) return;
+        GameEntry? game = (GamesListView.SelectedItem as GameListRow)?.Game ?? GamesListView.SelectedItem as GameEntry;
+        if (game == null)
+        {
+            e.Handled = true;
+            return;
+        }
+        PopulateGameContextMenu(game, GamesListView.ContextMenu);
     }
 
     // -------------------------------------------------------------------------
