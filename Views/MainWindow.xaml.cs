@@ -2501,11 +2501,12 @@ public partial class MainWindow : Window
             App.Library.Settings.GameCoreOverrides.TryGetValue(game.Id, out string? currentOverride);
             var coreMenu = new MenuItem { Header = "Core emulazione" };
 
+            bool isDefaultActive = string.IsNullOrEmpty(currentOverride);
             var defItem = new MenuItem
             {
-                Header = $"Predefinito di sistema ({sysDefaultCore.Name})",
+                Header = $"{(isDefaultActive ? "✓ " : "   ")}Predefinito di sistema ({sysDefaultCore.Name})",
                 IsCheckable = true,
-                IsChecked = string.IsNullOrEmpty(currentOverride)
+                IsChecked = isDefaultActive
             };
             defItem.Click += (_, _) =>
             {
@@ -2518,11 +2519,12 @@ public partial class MainWindow : Window
             foreach (var c in sys.AvailableCores)
             {
                 var capturedCore = c;
+                bool isCoreActive = string.Equals(currentOverride, capturedCore.Id, StringComparison.OrdinalIgnoreCase);
                 var cItem = new MenuItem
                 {
-                    Header = capturedCore.Name,
+                    Header = $"{(isCoreActive ? "✓ " : "   ")}{capturedCore.Name}",
                     IsCheckable = true,
-                    IsChecked = string.Equals(currentOverride, capturedCore.Id, StringComparison.OrdinalIgnoreCase)
+                    IsChecked = isCoreActive
                 };
                 cItem.Click += (_, _) =>
                 {

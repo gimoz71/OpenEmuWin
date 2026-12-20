@@ -183,6 +183,7 @@ public sealed class LibretroHost : IDisposable
     private volatile bool _paused;
     private volatile bool _fastForward;
     private double _targetFps = 60.0;
+    public double? TargetFpsOverride { get; set; }
     private double _sampleRate = 44100.0;
     private VideoFilterMode _videoFilter = VideoFilterMode.NearestPixel;
 
@@ -926,7 +927,10 @@ public sealed class LibretroHost : IDisposable
                     fpsTimer = now;
                 }
 
-                double frameDuration = 1.0 / (_fastForward ? _targetFps * 2.5 : _targetFps);
+                double baseFps = (TargetFpsOverride is double ovFps && ovFps > 10 && ovFps < 150 && _targetFps > ovFps + 10.0)
+                    ? ovFps
+                    : _targetFps;
+                double frameDuration = 1.0 / (_fastForward ? baseFps * 2.5 : baseFps);
                 nextFrameTime += frameDuration;
 
                 double remaining = nextFrameTime - sw.Elapsed.TotalSeconds;

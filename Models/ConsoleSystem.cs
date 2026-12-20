@@ -664,7 +664,7 @@ public class ConsoleSystem
                 new()
                 {
                     Id = "mame",
-                    Name = "MAME (Current)",
+                    Name = "MAME (libretro)",
                     DllName = "mame_libretro.dll",
                     DownloadFile = "mame_libretro.dll.zip",
                     Description = "MAME completo recente (~103 MB), romset 0.2xx",

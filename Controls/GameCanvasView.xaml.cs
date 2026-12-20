@@ -281,6 +281,16 @@ public partial class GameCanvasView : UserControl
         bool isFbneo = coreFileName.Contains("fbneo", StringComparison.OrdinalIgnoreCase);
         bool isMameCurrent = string.Equals(coreFileName, "mame_libretro.dll", StringComparison.OrdinalIgnoreCase);
 
+        if (isFbneo && !options.ContainsKey("fbneo-diagnostic-input"))
+            options["fbneo-diagnostic-input"] = "Hold Start";
+
+        // Midway MCR arcade boards (Tron, Discs of Tron, Tapper, etc.) run natively at 30.06 Hz;
+        // some mame_libretro builds erroneously report 60 Hz, doubling game speed.
+        string romStemLower = Path.GetFileNameWithoutExtension(game.RomPath).ToLowerInvariant();
+        _host.TargetFpsOverride = (isArcade && isMameCurrent && IsMidwayMcr30HzGame(romStemLower))
+            ? 30.06
+            : null;
+
         // Render vector arcade games at the user's chosen resolution (or Auto display 4:3)
         // while keeping raster 240p arcade games at native resolution for crisp scanlines.
         if (isArcade && _detectedArcadeVectorKind != ArcadeVectorKind.None)
@@ -2163,7 +2173,7 @@ public partial class GameCanvasView : UserControl
         if (_host.ActiveCoreDllName.Contains("fbneo", StringComparison.OrdinalIgnoreCase))
         {
             _host.PulseRetroButton(RetroButton.Start, holdFrames: 125);
-            ShowToast("Apertura menu diagnostico FBNeo (Hold Start)...");
+            ShowToast("Menu diagnostico FBNeo (Hold Start) — su cabinati senza menu software usa MAME");
         }
         else
         {
@@ -2546,6 +2556,24 @@ public partial class GameCanvasView : UserControl
         DualShockLabel.Foreground = new SolidColorBrush(_psxDualShockActive
             ? Color.FromRgb(105, 195, 255)
             : Color.FromRgb(212, 216, 226));
+    }
+
+    private static readonly HashSet<string> MidwayMcr30HzPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "tron", "dotron", "solarfox", "kick", "tapper", "timber", "domino", "shollow",
+        "twotiger", "journey", "kroozr", "demoderb", "spyhunt", "crater", "rampage",
+        "maxrpm", "powerdrv", "stargrds", "sarge", "turbotag"
+    };
+
+    private static bool IsMidwayMcr30HzGame(string romStem)
+    {
+        if (string.IsNullOrWhiteSpace(romStem)) return false;
+        foreach (string prefix in MidwayMcr30HzPrefixes)
+        {
+            if (romStem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
