@@ -200,6 +200,13 @@ public partial class GameCanvasView : UserControl
             if (system.AvailableCores.Count <= 1)
                 throw;
 
+            // Respect explicit per-game core overrides instead of silently jumping to another core
+            // (e.g. landing on FBNeo's white "missing romset" screen when user picked MAME).
+            bool hasExplicitOverride = App.Library.Settings.GameCoreOverrides != null &&
+                                       App.Library.Settings.GameCoreOverrides.ContainsKey(game.Id);
+            if (hasExplicitOverride)
+                throw;
+
             bool preferMameFallback = system.Id == "arcade" &&
                 (ConsoleSystem.DetectArcadeVectorKind(game.RomPath, game.Title) != ArcadeVectorKind.None ||
                  ConsoleSystem.IsLikelyAnalogFlightGame(game.RomPath, game.Title) ||
@@ -222,6 +229,7 @@ public partial class GameCanvasView : UserControl
                 try
                 {
                     await StartGameAsync(game, system, cores.GetCoreDllPath(fallback), initialSaveStatePath, fallback.CoreOptions);
+                    ShowToast($"{primaryCore.Name} non compatibile → avviato con {fallback.Name}");
                     return fallback;
                 }
                 catch
