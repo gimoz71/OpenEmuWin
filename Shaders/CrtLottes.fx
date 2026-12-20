@@ -18,10 +18,20 @@ float2 Warp(float2 uv)
     return p * 0.5 + 0.5;
 }
 
-float3 FetchLinear(float xIdx, float rowIdx, float srcW, float srcH, float doubleScan)
+float3 FetchLinear(float xIdx, float rowIdx, float srcW, float srcH, float scanDiv)
 {
     float u = (clamp(xIdx, 0.0, srcW - 1.0) + 0.5) / srcW;
-    if (doubleScan > 0.5)
+    if (scanDiv > 2.5)
+    {
+        float y0 = (clamp(rowIdx * 3.0, 0.0, srcH - 1.0) + 0.5) / srcH;
+        float y1 = (clamp(rowIdx * 3.0 + 1.0, 0.0, srcH - 1.0) + 0.5) / srcH;
+        float y2 = (clamp(rowIdx * 3.0 + 2.0, 0.0, srcH - 1.0) + 0.5) / srcH;
+        float3 c0 = tex2D(input, float2(u, y0)).rgb;
+        float3 c1 = tex2D(input, float2(u, y1)).rgb;
+        float3 c2 = tex2D(input, float2(u, y2)).rgb;
+        return (c0 * c0 + c1 * c1 + c2 * c2) * (1.0 / 3.0);
+    }
+    if (scanDiv > 1.5)
     {
         float y0 = (clamp(rowIdx * 2.0, 0.0, srcH - 1.0) + 0.5) / srcH;
         float y1 = (clamp(rowIdx * 2.0 + 1.0, 0.0, srcH - 1.0) + 0.5) / srcH;
@@ -34,16 +44,16 @@ float3 FetchLinear(float xIdx, float rowIdx, float srcW, float srcH, float doubl
     return c * c;
 }
 
-float3 SampleCubicRow(float posX, float rowIdx, float srcW, float srcH, float doubleScan)
+float3 SampleCubicRow(float posX, float rowIdx, float srcW, float srcH, float scanDiv)
 {
     float px = posX * srcW - 0.5;
     float baseX = floor(px);
     float t = px - baseX;
 
-    float3 c0 = FetchLinear(baseX - 1.0, rowIdx, srcW, srcH, doubleScan);
-    float3 c1 = FetchLinear(baseX,       rowIdx, srcW, srcH, doubleScan);
-    float3 c2 = FetchLinear(baseX + 1.0, rowIdx, srcW, srcH, doubleScan);
-    float3 c3 = FetchLinear(baseX + 2.0, rowIdx, srcW, srcH, doubleScan);
+    float3 c0 = FetchLinear(baseX - 1.0, rowIdx, srcW, srcH, scanDiv);
+    float3 c1 = FetchLinear(baseX,       rowIdx, srcW, srcH, scanDiv);
+    float3 c2 = FetchLinear(baseX + 1.0, rowIdx, srcW, srcH, scanDiv);
+    float3 c3 = FetchLinear(baseX + 2.0, rowIdx, srcW, srcH, scanDiv);
 
     float t2 = t * t;
     float t3 = t2 * t;
@@ -62,8 +72,9 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 {
     float2 src = max(SourceSize, float2(1.0, 1.0));
     float2 outSz = max(OutputSize, float2(1.0, 1.0));
-    float doubleScan = (src.y >= 440.0 && src.x >= src.y) ? 1.0 : 0.0;
-    float scanH = (doubleScan > 0.5) ? src.y * 0.5 : src.y;
+    float scanDiv = (src.y >= 640.0 && src.x < src.y) ? 3.0
+                  : ((src.y >= 440.0 && (src.x >= src.y || src.y >= 480.0)) ? 2.0 : 1.0);
+    float scanH = src.y / scanDiv;
 
     float2 pos = Warp(uv);
     float2 edgeDist = min(pos, 1.0 - pos);
@@ -78,8 +89,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float scanStrength = smoothstep(1.8, 4.0, yScale);
 
     float vy = smoothstep(0.15, 0.85, fy);
-    float3 r0 = SampleCubicRow(pos.x, rowCenter,       src.x, src.y, doubleScan);
-    float3 r1 = SampleCubicRow(pos.x, rowCenter + 1.0, src.x, src.y, doubleScan);
+    float3 r0 = SampleCubicRow(pos.x, rowCenter,       src.x, src.y, scanDiv);
+    float3 r1 = SampleCubicRow(pos.x, rowCenter + 1.0, src.x, src.y, scanDiv);
     float3 col = lerp(r0, r1, vy);
 
     // Nyquist pixel-box-integrated CRT scanline carrier eliminates curved Moire rings

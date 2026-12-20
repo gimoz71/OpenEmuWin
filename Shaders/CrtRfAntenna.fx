@@ -45,7 +45,7 @@ float3 YiqToRgb(float3 yiq)
     );
 }
 
-float3 FetchRowGamma(float uX, float rowIdx, float srcW, float srcH, float doubleScan)
+float3 FetchRowGamma(float uX, float rowIdx, float srcW, float srcH, float scanDiv)
 {
     float px = saturate(uX) * srcW - 0.5;
     float i0 = floor(px);
@@ -53,7 +53,17 @@ float3 FetchRowGamma(float uX, float rowIdx, float srcW, float srcH, float doubl
     float u0 = (clamp(i0,       0.0, srcW - 1.0) + 0.5) / srcW;
     float u1 = (clamp(i0 + 1.0, 0.0, srcW - 1.0) + 0.5) / srcW;
 
-    if (doubleScan > 0.5)
+    if (scanDiv > 2.5)
+    {
+        float y0 = (clamp(rowIdx * 3.0,       0.0, srcH - 1.0) + 0.5) / srcH;
+        float y1 = (clamp(rowIdx * 3.0 + 1.0, 0.0, srcH - 1.0) + 0.5) / srcH;
+        float y2 = (clamp(rowIdx * 3.0 + 2.0, 0.0, srcH - 1.0) + 0.5) / srcH;
+        float3 c0 = lerp(tex2D(input, float2(u0, y0)).rgb, tex2D(input, float2(u1, y0)).rgb, f);
+        float3 c1 = lerp(tex2D(input, float2(u0, y1)).rgb, tex2D(input, float2(u1, y1)).rgb, f);
+        float3 c2 = lerp(tex2D(input, float2(u0, y2)).rgb, tex2D(input, float2(u1, y2)).rgb, f);
+        return (c0 + c1 + c2) * (1.0 / 3.0);
+    }
+    if (scanDiv > 1.5)
     {
         float y0 = (clamp(rowIdx * 2.0,       0.0, srcH - 1.0) + 0.5) / srcH;
         float y1 = (clamp(rowIdx * 2.0 + 1.0, 0.0, srcH - 1.0) + 0.5) / srcH;
@@ -65,15 +75,15 @@ float3 FetchRowGamma(float uX, float rowIdx, float srcW, float srcH, float doubl
     return lerp(tex2D(input, float2(u0, v)).rgb, tex2D(input, float2(u1, v)).rgb, f);
 }
 
-float3 SampleRfLine(float uX, float rowIdx, float srcW, float srcH, float doubleScan, float tuning, float chromaGhost, float phase)
+float3 SampleRfLine(float uX, float rowIdx, float srcW, float srcH, float scanDiv, float tuning, float chromaGhost, float phase)
 {
-    float3 cCenter = FetchRowGamma(uX, rowIdx, srcW, srcH, doubleScan);
+    float3 cCenter = FetchRowGamma(uX, rowIdx, srcW, srcH, scanDiv);
     float3 yiq = RgbToYiq(cCenter);
 
     // 1. Chroma bleed (limited RF chroma bandwidth) + subtle dot-crawl modulation
     float bleedSpan = (1.35 + chromaGhost * 2.40 + tuning * 1.40) / srcW;
-    float3 yiqL = RgbToYiq(FetchRowGamma(uX - bleedSpan, rowIdx, srcW, srcH, doubleScan));
-    float3 yiqR = RgbToYiq(FetchRowGamma(uX + bleedSpan, rowIdx, srcW, srcH, doubleScan));
+    float3 yiqL = RgbToYiq(FetchRowGamma(uX - bleedSpan, rowIdx, srcW, srcH, scanDiv));
+    float3 yiqR = RgbToYiq(FetchRowGamma(uX + bleedSpan, rowIdx, srcW, srcH, scanDiv));
 
     float chromaMix = saturate(0.25 + chromaGhost * 0.65);
     yiq.yz = lerp(yiq.yz, (yiqL.yz + yiq.yz * 2.0 + yiqR.yz) * 0.25, chromaMix);
@@ -96,7 +106,7 @@ float3 SampleRfLine(float uX, float rowIdx, float srcW, float srcH, float double
     if (ghostAmt > 0.005)
     {
         float ghostOffset = (3.4 + tuning * 4.2) / srcW;
-        float3 gCol = FetchRowGamma(uX - ghostOffset, rowIdx, srcW, srcH, doubleScan);
+        float3 gCol = FetchRowGamma(uX - ghostOffset, rowIdx, srcW, srcH, scanDiv);
         rgb = lerp(rgb, rgb + gCol * 0.55, ghostAmt);
     }
 
@@ -107,8 +117,9 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 {
     float2 src = max(SourceSize, float2(1.0, 1.0));
     float2 outSz = max(OutputSize, float2(1.0, 1.0));
-    float doubleScan = (src.y >= 440.0 && src.x >= src.y) ? 1.0 : 0.0;
-    float scanH = (doubleScan > 0.5) ? src.y * 0.5 : src.y;
+    float scanDiv = (src.y >= 640.0 && src.x < src.y) ? 3.0
+                  : ((src.y >= 440.0 && (src.x >= src.y || src.y >= 480.0)) ? 2.0 : 1.0);
+    float scanH = src.y / scanDiv;
 
     float tuning = saturate(BeamSettings.x);
     float rfNoise = saturate(BeamSettings.y);
@@ -133,8 +144,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float humBar = (humWave * humWave) * (tuning * 0.11 + rfNoise * 0.03);
 
     float rfX = saturate(pos.x + hJitter);
-    float3 r0 = SampleRfLine(rfX, rowCenter,       src.x, src.y, doubleScan, tuning, chromaGhost, phase);
-    float3 r1 = FetchRowGamma(rfX, rowCenter + 1.0, src.x, src.y, doubleScan);
+    float3 r0 = SampleRfLine(rfX, rowCenter,       src.x, src.y, scanDiv, tuning, chromaGhost, phase);
+    float3 r1 = FetchRowGamma(rfX, rowCenter + 1.0, src.x, src.y, scanDiv);
     float3 col = lerp(r0 * r0, r1 * r1, smoothstep(0.15, 0.85, fy));
 
     // Nyquist pixel-box-integrated scanline carrier (eliminates curved Moire rings)
