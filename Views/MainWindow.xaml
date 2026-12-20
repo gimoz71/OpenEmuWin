@@ -53,6 +53,25 @@
                                         </ControlTemplate>
                                     </RadioButton.Template>
                                 </RadioButton>
+                                <RadioButton x:Name="ShelfViewBtn" GroupName="ViewMode" FocusVisualStyle="{x:Null}" Checked="ViewMode_Changed" Cursor="Hand" ToolTip="Vista Scaffale">
+                                    <RadioButton.Template>
+                                        <ControlTemplate TargetType="RadioButton">
+                                            <Border x:Name="bd" Background="Transparent" CornerRadius="4" Padding="9,4">
+                                                <Path Data="M 1,2 L 13,2 M 1,7 L 13,7 M 1,12 L 13,12 M 3,2 L 3,7 M 6,2 L 6,7 M 10,2 L 10,7 M 4,7 L 4,12 M 8,7 L 8,12 M 11,7 L 11,12"
+                                                      Stroke="{StaticResource TextPrimaryBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="14" Height="13" Stretch="Uniform" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#272A32"/>
+                                                </Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#3A3E48"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </RadioButton.Template>
+                                </RadioButton>
                                 <RadioButton x:Name="ListViewBtn" GroupName="ViewMode" FocusVisualStyle="{x:Null}" Checked="ViewMode_Changed" Cursor="Hand" ToolTip="Vista Elenco">
                                     <RadioButton.Template>
                                         <ControlTemplate TargetType="RadioButton">
@@ -153,14 +172,6 @@
                         <Button x:Name="HardwareConfigBtn" Content="⚙ Hardware" Style="{StaticResource ToolbarButtonStyle}"
                                 Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"
                                 Click="HardwareConfig_Click" ToolTip="Configura modello, RAM e CPU predefiniti per questo computer"/>
-
-                        <Button x:Name="ScanLibraryBtn" Content="↻ Scansiona" Style="{StaticResource ToolbarButtonStyle}"
-                                Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,6,0" Click="ScanLibrary_Click"
-                                ToolTip="Scansiona le cartelle ROM e aggiorna titoli e copertine"/>
-
-                        <Button x:Name="FetchCoversBtn" Content="🖼 Copertine" Style="{StaticResource ToolbarButtonStyle}"
-                                Height="28" Padding="9,0" VerticalAlignment="Center" Margin="0,0,6,0" Click="FetchMissingCovers_Click"
-                                ToolTip="Aggiorna tutte le copertine mancanti in libreria"/>
 
                         <Button Content="+ Aggiungi ROM" Style="{StaticResource ToolbarButtonStyle}"
                                 Height="28" Padding="10,0" VerticalAlignment="Center" Margin="0,0,10,0" Click="AddRoms_Click" ToolTip="Importa file ROM o archivi ZIP"/>

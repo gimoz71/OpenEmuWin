@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.9.0] - 2026-12-20
+
+### Aggiunto
+- **Nuova vista dedicata "Scaffale"** (`ElasticGridPanel`, `ShelfPlaqueBorder`, `MainWindow`):
+  - Mensole disegnate direttamente in `ElasticGridPanel.OnRender` usando le coordinate esatte di `ArrangeOverride`, con allineamento perfetto a qualsiasi zoom, DPI e ridimensionamento finestra.
+  - **Due temi selezionabili nelle Preferenze** (*Libreria → Tema vista Scaffale*, `AppSettings.ShelfTheme`):
+    - **Noce scuro (Classico)**: pannellatura continua seamless in noce `1024×1024`, mensole `1024×72` ancorate per riga, luce dall'alto, occlusione profonda e targhette vintage sagomate in ottone antico con rivetti 3D.
+    - **Titanio & LED (Moderno / Hi-Tech)**: parete in alluminio anodizzato spazzolato opaco `1024×1024`, mensole in vetro fumé traslucido a tutta larghezza, riflesso sfocato delle copertine sulla base, striscia LED ghiaccio/ciano con diffusione sulla parete e luce soffusa sulla prima fila, targhette antracite opache.
+  - Copertine incassate di `8 px` sul piano, leggero riflesso/bevel sui bordi e ombra di contatto dedicata; titoli su 1 riga con ellipsis e tooltip del nome completo **solo** quando il testo è troncato.
+- **Bezel Commodore 64 Breadbin ("biscottone") automatico per anno** (`OverlayService`, `GameCanvasView`): integra l'overlay 4K *Commodore C64 Breadbin + 1530 C2N Datassette* (TheNamec) selezionandolo automaticamente per i titoli 1982–1985, mantenendo C64C + 1084S per i giochi 1986+.
+- **Fallback metadati Wikidata** (`GameInfoService`): se dopo OpenVGDB, Arcade Italia e Wikipedia mancano ancora Anno, Sviluppatore o Descrizione, recupera `P577`, `P178`, `P123` e descrizione breve da Wikidata senza API key.
+
+### Migliorato e Corretto
+- **Fix tracking mouse con `F8`** (`GameCanvasView`, `RawMouseInput`): rilasciando il cursore in modalità cattura esclusiva, il tracking raw mouse viene subito sospeso e gli accumulatori/tasti residui azzerati.
+- **Fix raggruppamento giochi multi-disco** (`LibraryService.MultiDiscTagRegex`): riconosce correttamente `Disc` / `Disk` / `CD` / `Side` / `Tape` / `Part` anche con separatori `_` e `-` (es. `Sonic_the_Hedgehog_Side_A/B_R5.d64`, `triad-neon_side1/2.d64`) e include ora anche **Dreamcast** e **3DO**.
+- **Fix metadati e anno sbagliato** (`OpenVgdbService`, `GameInfoService`): impedita la ricerca per titolo cross-piattaforma in OpenVGDB per sistemi non presenti nel DB (evitando es. Amiga *Beach Volley* 1989 scambiato con PS1 *Beach Volleyball* 2000); ampliato il riconoscimento generi in Wikipedia/Wikidata (es. *graphic adventure game*, *point-and-click* per *Monkey Island*), escluse le liste generiche (`List of ...`), soglia somiglianza `0.72` e bonus `+0.30` per menzione della piattaforma.
+- **Toolbar semplificata** (`MainWindow`): rimossi i pulsanti ridondanti *Scansiona* e *Copertine* (già presenti in Preferenze), mantenendo solo **`+ Aggiungi ROM`**.
+- **Core override Arcade** (`GameCanvasView`): rispetta la scelta manuale del core evitando fallback silenziosi e notifica con toast i fallback automatici.
+
 ## [1.8.0] - 2026-12-19
 
 ### Aggiunto
