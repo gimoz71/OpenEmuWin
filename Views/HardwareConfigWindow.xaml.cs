@@ -109,11 +109,11 @@ public partial class HardwareConfigWindow : Window
         },
         "dos" => new List<OptionSpec>
         {
-            new("dosbox_pure_cpu_type", "Tipo CPU", "Alcuni giochi datati richiedono 386 (prefetch) o 486", new()
+            new("dosbox_pure_cpu_type", "Tipo CPU", "Architettura emulata (per 8086/XT e 286 usa 386 Compatibile + Cicli CPU sotto)", new()
             {
                 new("", "Predefinito (Auto)"),
                 new("386", "386 (Veloce)"),
-                new("386_slow", "386 (Compatibile)"),
+                new("386_slow", "386 (Compatibile — consigliato per 8086/286)"),
                 new("386_prefetch", "386 (Prefetch)"),
                 new("486_slow", "486"),
                 new("pentium_slow", "Pentium"),
@@ -416,6 +416,7 @@ public partial class HardwareConfigWindow : Window
             {
                 string cpu = _combos.TryGetValue("dosbox_pure_cpu_type", out var cCb) ? (cCb.SelectedValue?.ToString() ?? "") : "";
                 FilterCombo("dosbox_pure_memory_size", val => IsDosRamCompatible(cpu, val));
+                FilterCombo("dosbox_pure_cycles", val => IsDosCyclesCompatible(cpu, val));
             }
             else if (_system.Id == "atarist")
             {
@@ -507,6 +508,19 @@ public partial class HardwareConfigWindow : Window
         "A1200OG" or "A1200" or "A4030" or "A4040" or "A600" => bogo == "0", // Trapdoor Slow RAM non presente su A600/AGA
         _ => true
     };
+
+    private static bool IsDosCyclesCompatible(string cpu, string cycles)
+    {
+        if (string.IsNullOrEmpty(cpu)) return true;
+        return cpu switch
+        {
+            "386_slow"     => cycles is "315" or "1500" or "5000" or "12000",
+            "386" or "386_prefetch" => cycles is "5000" or "12000",
+            "486_slow"     => cycles is "28000" or "max",
+            "pentium_slow" => cycles is "max",
+            _              => true
+        };
+    }
 
     private static bool IsDosRamCompatible(string cpu, string ram)
     {

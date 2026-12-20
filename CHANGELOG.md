@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.9.1] - 2026-12-20
+
+### Aggiunto
+- **Bezel automatici per modello hardware sugli home computer & retro PC** (`OverlayService`, `GameCanvasView`):
+  - **Commodore Amiga**: A500/A500+ (*Duimon*), **A600 / A1200 / CD32** (*TheNamec 4K*), e nuovo bezel custom 4K **Amiga 4000/040** (`amiga_a4000.png`) per `A4030`/`A4040`.
+  - **MS-DOS / Retro PC**: selezione guidata esclusivamente da **`Tipo CPU`** — fino a `386` usa il bezel **PS/2** (`DOSBox_Monitor`), da **`486` / `Pentium`** usa il nuovo bezel custom 4K **IBM PC 300GL** (`dos_300gl.png`).
+  - **MSX**: separati **MSX1** (`Logo/MSX/MSX.png`) e **MSX2 / MSX2+ / Turbo-R** (`Logo/MSX2/MSX2.png`).
+  - **ZX Spectrum**: 48K/128K vs **+2 / +2A** vs **+3**.
+  - **Amstrad CPC**: **464** vs **6128**.
+  - **Commodore 64**: invariato (automatico per anno: 1982–1985 *Biscottone* vs 1986+ *C64C*).
+- **Menu *Velocità / Cicli CPU* dinamico per MS-DOS** (`HardwareConfigWindow`): filtra automaticamente i cicli disponibili in base al `Tipo CPU` selezionato e chiarisce il ruolo di `386 (Compatibile)` per `8086 / 286`.
+
+### Corretto
+- **Fix chiusura/riavvio core OpenGL (GameCube / Dolphin, N64, PSP, Dreamcast)** (`LibretroHost.CleanupCoreResources`): esegue `retro_unload_game()` e `retro_deinit()` **prima** di `HwDestroy()`, evitando blocchi di 4s e la necessità di riavviare l'app tra una partita GameCube e l'altra.
+- **Fix arcade Midway MCR (`Tron` e compatibili)** (`LibretroHost`, `GameCanvasView`): limitato il frame rate a `30.06 Hz` su `MAME (libretro)` quando il core dichiara erroneamente `60 Hz`, mantenendo il pieno supporto al mouse/paddle.
+- **Fix scanline CRT su arcade verticali 2×/3×** (`CrtArcade`, `CrtLottes`, `CrtRfAntenna`): corretta la gestione di risoluzioni verticali duplicate/triplicate (es. *Frogger* `224×768`).
+- **FBNeo & menu core** (`GameCanvasView`, `ConsoleSystem`, `MainWindow`): forzato `fbneo-diagnostic-input = "Hold Start"`, rinominato `MAME (Current)` in **`MAME (libretro)`** e aggiunta la spunta **`✓`** esplicita sul core attivo.
+
 ## [1.9.0] - 2026-12-20
 
 ### Aggiunto

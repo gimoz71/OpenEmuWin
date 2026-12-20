@@ -2577,19 +2577,73 @@ public partial class GameCanvasView : UserControl
     }
 
     /// <summary>
-    /// Selects historically accurate hardware bezel variants based on the game's release year.
-    /// Commodore 64: Breadbin ("biscottone", 1982–1985) vs C64C + 1084S (1986+).
+    /// Selects historically accurate hardware bezel variants based on the configured hardware model
+    /// (Amiga, MSX, ZX Spectrum, Amstrad CPC, MS-DOS) or release year (Commodore 64: Breadbin vs C64C).
     /// </summary>
     private static string? ResolveSystemBezelOverrideKey(GameEntry game, ConsoleSystem system)
     {
-        if (!string.Equals(system.Id, "c64", StringComparison.OrdinalIgnoreCase))
-            return null;
+        string sysId = system.Id.ToLowerInvariant();
+        if (sysId == "c64")
+        {
+            int? year = TryResolveGameReleaseYear(game);
+            return (year is >= 1975 and < 1986) ? "c64_breadbin" : null;
+        }
 
-        int? year = TryResolveGameReleaseYear(game);
-        if (year is >= 1975 and < 1986)
-            return "c64_breadbin";
+        // Resolve effective hardware options (game override -> system default -> core default)
+        var hwOpts = new Dictionary<string, string>(system.CoreOptions, StringComparer.OrdinalIgnoreCase);
+        App.Library.Settings.ApplyHardwareOverrides(system.Id, game.Id, hwOpts);
 
-        return null;
+        switch (sysId)
+        {
+            case "amiga":
+            {
+                if (hwOpts.TryGetValue("puae_model", out string? model) && !string.IsNullOrWhiteSpace(model))
+                {
+                    if (model.StartsWith("A600", StringComparison.OrdinalIgnoreCase)) return "amiga_a600";
+                    if (model.StartsWith("A40", StringComparison.OrdinalIgnoreCase)) return "amiga_a4000";
+                    if (model.StartsWith("A1200", StringComparison.OrdinalIgnoreCase)) return "amiga_a1200";
+                    if (model.Contains("CD32", StringComparison.OrdinalIgnoreCase)) return "amiga_cd32";
+                }
+                return null;
+            }
+            case "msx":
+            {
+                if (hwOpts.TryGetValue("bluemsx_msxtype", out string? msxType) && !string.IsNullOrWhiteSpace(msxType))
+                {
+                    if (msxType.Contains("MSX2", StringComparison.OrdinalIgnoreCase) ||
+                        msxType.Contains("turbo", StringComparison.OrdinalIgnoreCase))
+                        return "msx2";
+                }
+                return null;
+            }
+            case "zxspectrum":
+            {
+                if (hwOpts.TryGetValue("fuse_machine", out string? mach) && !string.IsNullOrWhiteSpace(mach))
+                {
+                    if (mach.Contains("+3", StringComparison.OrdinalIgnoreCase)) return "zxspectrum_p3";
+                    if (mach.Contains("+2", StringComparison.OrdinalIgnoreCase)) return "zxspectrum_p2";
+                }
+                return null;
+            }
+            case "amstradcpc":
+            {
+                if (hwOpts.TryGetValue("cap32_model", out string? cpc) && !string.IsNullOrWhiteSpace(cpc))
+                {
+                    if (cpc.Contains("464", StringComparison.OrdinalIgnoreCase)) return "amstradcpc_464";
+                }
+                return null;
+            }
+            case "dos":
+            {
+                if (hwOpts.TryGetValue("dosbox_pure_cpu_type", out string? cpu) &&
+                    (cpu.Contains("486", StringComparison.OrdinalIgnoreCase) ||
+                     cpu.Contains("pentium", StringComparison.OrdinalIgnoreCase)))
+                    return "dos_300gl";
+                return null;
+            }
+            default:
+                return null;
+        }
     }
 
     private static int? TryResolveGameReleaseYear(GameEntry game)
@@ -2670,9 +2724,21 @@ public partial class GameCanvasView : UserControl
                 NormalizedRect? known = string.Equals(system.Id, "vectrex", StringComparison.OrdinalIgnoreCase)
                     ? BezelLayoutParser.GceVectrexZoomedScreenRect
                     : null;
-                string sourceLabel = string.Equals(systemBezelKey, "c64_breadbin", StringComparison.OrdinalIgnoreCase)
-                    ? "C64 Breadbin (TheNamec 4K)"
-                    : "Duimon 4K";
+                string sourceLabel = systemBezelKey switch
+                {
+                    "c64_breadbin" => "C64 Breadbin (TheNamec 4K)",
+                    "amiga_a600" => "Amiga 600 (TheNamec 4K)",
+                    "amiga_a1200" => "Amiga 1200 (TheNamec 4K)",
+                    "amiga_a4000" => "Amiga 4000 (Custom 4K)",
+                    "amiga_cd32" => "Amiga CD32 (TheNamec 4K)",
+                    "msx2" => "MSX2 (Duimon 4K)",
+                    "zxspectrum_p2" => "ZX Spectrum +2 (Duimon 4K)",
+                    "zxspectrum_p3" => "ZX Spectrum +3 (Duimon 4K)",
+                    "amstradcpc_464" => "Amstrad CPC 464 (Duimon 4K)",
+                    "dos_300gl" => "IBM PC 300GL (Custom 4K)",
+                    "dos_xt" => "IBM PC 5153 XT/286 (Duimon 4K)",
+                    _ => "Duimon 4K"
+                };
                 _activeBezelLayout = BezelLayoutParser.LoadForImage(duimonPath, forceScreenFilm: false, sourceName: sourceLabel, knownScreenRect: known);
             }
             else

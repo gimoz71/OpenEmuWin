@@ -74,10 +74,15 @@ public class OverlayService
         ["amiga"] = "Logo/Amiga_A500_Plus/A500_Monitor.png",
         ["c64"] = "Logo/Commodore_64C/64C_Monitor.png",
         ["atarist"] = "Logo/Atari_ST/Atari_ST_Monitor.png",
-        ["msx"] = "No_Curvature/logo/MSX2.png",
+        ["msx"] = "Logo/MSX/MSX.png",
+        ["msx2"] = "Logo/MSX2/MSX2.png",
         ["zxspectrum"] = "Logo/Sinclair_ZX_Spectrum/ZX_Spectrum_Monitor.png",
+        ["zxspectrum_p2"] = "Logo/Sinclair_ZX_Spectrum_+2/Spectrum2_Monitor.png",
+        ["zxspectrum_p3"] = "Logo/Sinclair_ZX_Spectrum_+3/Spectrum3_Monitor.png",
         ["amstradcpc"] = "Logo/Amstrad_CPC/CPC6128_Monitor.png",
+        ["amstradcpc_464"] = "No_Curvature/logo/CPC464.png",
         ["dos"] = "Logo/DOSBox/DOSBox_Monitor.png",
+        ["dos_xt"] = "Logo/IBM_5150/5153.png",
         ["gb"] = "Logo/Nintendo_Game_Boy/Gameboy_DMG01.png",
         ["gba"] = "Logo/Nintendo_GBA/GBA.png",
         ["gg"] = "Logo/SEGA_Game_Gear/Game_Gear.png",
@@ -95,10 +100,13 @@ public class OverlayService
         ["Duimon_TV_Modern"] = "No_Curvature/logo/TV3.png"
     };
 
-    // High-resolution external system bezels hosted outside Duimon's repo
+    // High-resolution external system bezels hosted outside Duimon's repo (TheNamec 4K)
     private static readonly Dictionary<string, string> ExternalSystemBezelUrls = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["c64_breadbin"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_C64-Breadbin/assets/overlay_flat_day.png"
+        ["c64_breadbin"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_C64-Breadbin/assets/overlay_flat_day.png",
+        ["amiga_a600"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga600/assets/overlay_flat_day.png",
+        ["amiga_a1200"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga1200/assets/overlay_flat_day.png",
+        ["amiga_cd32"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_AmigaCD32/assets/overlay_flat_day.png"
     };
 
     public string? FindCachedSystemDuimonBezel(ConsoleSystem? system, string? overrideKey = null)
@@ -135,12 +143,20 @@ public class OverlayService
         return url != null && await DownloadPngAsync(url, target, ct) ? target : null;
     }
 
+    private static readonly HashSet<string> LocalCustomSystemBezels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "amiga_a4000",
+        "dos_300gl"
+    };
+
     private static string? ResolveDuimonLookupKey(ConsoleSystem? system, string? overrideKey)
     {
         if (!string.IsNullOrWhiteSpace(overrideKey) &&
             !string.Equals(overrideKey, "Auto", StringComparison.OrdinalIgnoreCase))
         {
-            if (DuimonSystemPaths.ContainsKey(overrideKey) || ExternalSystemBezelUrls.ContainsKey(overrideKey))
+            if (DuimonSystemPaths.ContainsKey(overrideKey) ||
+                ExternalSystemBezelUrls.ContainsKey(overrideKey) ||
+                LocalCustomSystemBezels.Contains(overrideKey))
                 return overrideKey;
             if (string.Equals(overrideKey, "Duimon_System", StringComparison.OrdinalIgnoreCase) &&
                 system != null && DuimonSystemPaths.ContainsKey(system.Id))

@@ -2015,8 +2015,6 @@ public sealed class LibretroHost : IDisposable
 
     private void CleanupCoreResources()
     {
-        try { LibretroShimLoader.HwDestroy(); } catch { }
-
         if (_gameLoaded)
         {
             try { SaveSramCore(); } catch { }
@@ -2024,6 +2022,7 @@ public sealed class LibretroHost : IDisposable
             _gameLoaded = false;
         }
         try { _retroDeinit?.Invoke(); } catch { }
+        try { LibretroShimLoader.HwDestroy(); } catch { }
 
         _retroInit = null;
         _retroDeinit = null;
