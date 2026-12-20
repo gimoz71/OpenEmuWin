@@ -273,6 +273,8 @@ public partial class GameCanvasView : UserControl
         var filter = _currentFilter;
         var options = new Dictionary<string, string>(coreOptions ?? system.CoreOptions, StringComparer.OrdinalIgnoreCase);
         App.Library.Settings.ApplyHardwareOverrides(system.Id, game.Id, options);
+        foreach (string internalKey in options.Keys.Where(k => k.StartsWith("openemu_", StringComparison.OrdinalIgnoreCase)).ToList())
+            options.Remove(internalKey);
 
         bool isArcade = system.Id == "arcade";
         bool isPsx = system.Id == "psx";
@@ -2635,6 +2637,15 @@ public partial class GameCanvasView : UserControl
             }
             case "dos":
             {
+                if (hwOpts.TryGetValue("openemu_dos_machine", out string? machine) && !string.IsNullOrWhiteSpace(machine))
+                {
+                    if (string.Equals(machine, "xt", StringComparison.OrdinalIgnoreCase))
+                        return "dos_xt";
+                    if (string.Equals(machine, "486", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(machine, "pentium", StringComparison.OrdinalIgnoreCase))
+                        return "dos_300gl";
+                    return null;
+                }
                 if (hwOpts.TryGetValue("dosbox_pure_cpu_type", out string? cpu) &&
                     (cpu.Contains("486", StringComparison.OrdinalIgnoreCase) ||
                      cpu.Contains("pentium", StringComparison.OrdinalIgnoreCase)))

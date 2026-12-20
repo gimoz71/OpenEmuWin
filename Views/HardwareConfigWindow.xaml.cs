@@ -109,19 +109,19 @@ public partial class HardwareConfigWindow : Window
         },
         "dos" => new List<OptionSpec>
         {
-            new("dosbox_pure_cpu_type", "Tipo CPU", "Architettura emulata (per 8086/XT e 286 usa 386 Compatibile + Cicli CPU sotto)", new()
+            new("openemu_dos_machine", "Modello PC (DOS)", "Seleziona l'era del PC: imposta automaticamente CPU, limiti di RAM/clock e bezel", new()
             {
                 new("", "Predefinito (Auto)"),
-                new("386", "386 (Veloce)"),
-                new("386_slow", "386 (Compatibile — consigliato per 8086/286)"),
-                new("386_prefetch", "386 (Prefetch)"),
-                new("486_slow", "486"),
-                new("pentium_slow", "Pentium"),
+                new("xt", "IBM PC XT (8086 — ~4.77 MHz)"),
+                new("at", "IBM PC AT (286 — ~8 MHz)"),
+                new("386", "IBM PS/2 / PC 386 (SX / DX)"),
+                new("486", "IBM PC 486 (DX / DX2)"),
+                new("pentium", "IBM PC Pentium"),
             }, IsPrimary: true),
-            new("dosbox_pure_memory_size", "Memoria RAM (XMS / EMS)", "Quantità di RAM compatibile con la CPU selezionata", new()
+            new("dosbox_pure_memory_size", "Memoria RAM (XMS / EMS)", "Quantità di RAM compatibile con la macchina selezionata", new()
             {
-                new("", "Predefinito (16 MB)"),
-                new("none", "Disabilitata (solo 640 KB base)"),
+                new("", "Predefinito (Auto)"),
+                new("none", "Nessuna (solo 640 KB base)"),
                 new("4", "4 MB"),
                 new("8", "8 MB"),
                 new("16", "16 MB"),
@@ -131,9 +131,9 @@ public partial class HardwareConfigWindow : Window
                 new("128", "128 MB"),
                 new("256", "256 MB"),
             }),
-            new("dosbox_pure_cycles", "Velocità / Cicli CPU", "Frequenza emulata per regolare la velocità dei giochi DOS", new()
+            new("dosbox_pure_cycles", "Velocità / Cicli CPU", "Frequenza emulata compatibile con la macchina selezionata", new()
             {
-                new("", "Predefinito (Auto)"),
+                new("", "Predefinito (da macchina)"),
                 new("315", "8086 / IBM PC XT (~4.77 MHz)"),
                 new("1500", "286 / PC AT (~8 MHz)"),
                 new("5000", "386 SX (~16 MHz)"),
@@ -319,6 +319,24 @@ public partial class HardwareConfigWindow : Window
             foreach (var kv in sMap) currentMap[kv.Key] = kv.Value;
         }
 
+        // Backward compatibility: infer logical DOS machine profile from legacy raw dosbox_pure_cpu_type
+        if (_system.Id == "dos" && !currentMap.ContainsKey("openemu_dos_machine"))
+        {
+            currentMap.TryGetValue("dosbox_pure_cpu_type", out string? rawCpu);
+            currentMap.TryGetValue("dosbox_pure_cycles", out string? rawCycles);
+            string inferred = rawCpu?.ToLowerInvariant() switch
+            {
+                "386_slow" when rawCycles == "315" => "xt",
+                "386_slow" when rawCycles == "1500" => "at",
+                "386" or "386_slow" or "386_prefetch" => "386",
+                "486_slow" => "486",
+                "pentium_slow" => "pentium",
+                _ => ""
+            };
+            if (!string.IsNullOrEmpty(inferred))
+                currentMap["openemu_dos_machine"] = inferred;
+        }
+
         var secondarySpecs = specs.Where(s => !s.IsPrimary).ToList();
         DetailsHeaderText.Visibility = secondarySpecs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PrimarySectionPanel.Visibility = specs.Any(s => s.IsPrimary) ? Visibility.Visible : Visibility.Collapsed;
@@ -384,7 +402,7 @@ public partial class HardwareConfigWindow : Window
                 ? spec.Choices.First(c => string.Equals(c.Value, currentVal, StringComparison.OrdinalIgnoreCase)).Value
                 : "";
 
-            if (spec.Key is "puae_model" or "dosbox_pure_cpu_type")
+            if (spec.Key is "puae_model" or "openemu_dos_machine" or "hatari_machinetype")
                 combo.SelectionChanged += (_, _) => ApplyCompatibilityFilters();
 
             stack.Children.Add(combo);
@@ -414,9 +432,9 @@ public partial class HardwareConfigWindow : Window
             }
             else if (_system.Id == "dos")
             {
-                string cpu = _combos.TryGetValue("dosbox_pure_cpu_type", out var cCb) ? (cCb.SelectedValue?.ToString() ?? "") : "";
-                FilterCombo("dosbox_pure_memory_size", val => IsDosRamCompatible(cpu, val));
-                FilterCombo("dosbox_pure_cycles", val => IsDosCyclesCompatible(cpu, val));
+                string machine = _combos.TryGetValue("openemu_dos_machine", out var cCb) ? (cCb.SelectedValue?.ToString() ?? "") : "";
+                FilterCombo("dosbox_pure_memory_size", val => IsDosRamCompatible(machine, val));
+                FilterCombo("dosbox_pure_cycles", val => IsDosCyclesCompatible(machine, val));
             }
             else if (_system.Id == "atarist")
             {
@@ -509,27 +527,30 @@ public partial class HardwareConfigWindow : Window
         _ => true
     };
 
-    private static bool IsDosCyclesCompatible(string cpu, string cycles)
+    private static bool IsDosCyclesCompatible(string machine, string cycles)
     {
-        if (string.IsNullOrEmpty(cpu)) return true;
-        return cpu switch
+        if (string.IsNullOrEmpty(machine)) return true;
+        return machine switch
         {
-            "386_slow"     => cycles is "315" or "1500" or "5000" or "12000",
-            "386" or "386_prefetch" => cycles is "5000" or "12000",
-            "486_slow"     => cycles is "28000" or "max",
-            "pentium_slow" => cycles is "max",
-            _              => true
+            "xt"      => cycles == "315",
+            "at"      => cycles == "1500",
+            "386"     => cycles is "5000" or "12000",
+            "486"     => cycles is "28000" or "max",
+            "pentium" => cycles == "max",
+            _         => true
         };
     }
 
-    private static bool IsDosRamCompatible(string cpu, string ram)
+    private static bool IsDosRamCompatible(string machine, string ram)
     {
+        if (machine == "xt") return ram == "none";
         if (!int.TryParse(ram, out int mb)) return true; // "none" o ""
-        return cpu switch
+        return machine switch
         {
-            "386" or "386_slow" or "386_prefetch" => mb <= 32,
-            "486_slow" => mb <= 128,
-            _ => true
+            "at"  => mb <= 16,
+            "386" => mb <= 32,
+            "486" => mb <= 128,
+            _     => true
         };
     }
 
@@ -541,6 +562,25 @@ public partial class HardwareConfigWindow : Window
             string val = combo.SelectedValue?.ToString() ?? "";
             if (!string.IsNullOrEmpty(val))
                 dict[key] = val;
+        }
+
+        if (_system.Id == "dos" && dict.TryGetValue("openemu_dos_machine", out string? dosMachine))
+        {
+            (string cpuType, string defaultCycles) = dosMachine switch
+            {
+                "xt"      => ("386_slow", "315"),
+                "at"      => ("386_slow", "1500"),
+                "386"     => ("386", "12000"),
+                "486"     => ("486_slow", "28000"),
+                "pentium" => ("pentium_slow", "max"),
+                _         => ("", "")
+            };
+            if (!string.IsNullOrEmpty(cpuType))
+                dict["dosbox_pure_cpu_type"] = cpuType;
+            if (!dict.ContainsKey("dosbox_pure_cycles") && !string.IsNullOrEmpty(defaultCycles))
+                dict["dosbox_pure_cycles"] = defaultCycles;
+            if (dosMachine == "xt" && !dict.ContainsKey("dosbox_pure_memory_size"))
+                dict["dosbox_pure_memory_size"] = "none";
         }
 
         if (_game != null)

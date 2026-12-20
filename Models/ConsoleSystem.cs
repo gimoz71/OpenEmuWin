@@ -1243,7 +1243,7 @@ public class ConsoleSystem
             {
                 ["dosbox_pure_auto_mapping"] = "true",
                 ["dosbox_pure_aspect_correction"] = "true",
-                ["dosbox_pure_cputype"] = "auto",
+                ["dosbox_pure_cpu_type"] = "auto",
                 ["dosbox_pure_cycles"] = "auto"
             }
         },
