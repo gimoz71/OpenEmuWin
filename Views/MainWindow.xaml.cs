@@ -97,6 +97,155 @@ public partial class MainWindow : Window
 
     private static readonly SolidColorBrush CardTitleDefaultBrush = CreateFrozenBrush(Color.FromRgb(232, 235, 242));
     private static readonly SolidColorBrush CardTitleActiveBrush = CreateFrozenBrush(Color.FromRgb(120, 200, 255));
+    private static readonly SolidColorBrush ShelfPlaqueTextBrush = CreateFrozenBrush(Color.FromRgb(245, 235, 214));
+    private static readonly SolidColorBrush ShelfPlaqueTextActiveBrush = CreateFrozenBrush(Color.FromRgb(255, 224, 152));
+    private static readonly SolidColorBrush TechPlaqueTextBrush = CreateFrozenBrush(Color.FromRgb(234, 242, 250));
+    private static readonly SolidColorBrush TechPlaqueTextActiveBrush = CreateFrozenBrush(Color.FromRgb(160, 224, 255));
+    private static readonly LinearGradientBrush ShelfGlassReflectionMask = CreateFrozenMultiStopLinear(
+        new Point(0, 0), new Point(0, 1),
+        (0.00, Color.FromArgb(165, 0, 0, 0)),
+        (0.35, Color.FromArgb(92, 0, 0, 0)),
+        (0.75, Color.FromArgb(30, 0, 0, 0)),
+        (1.00, Color.FromArgb(0, 0, 0, 0)));
+    private static readonly System.Windows.Media.Effects.BlurEffect ShelfGlassReflectionBlur = CreateFrozenBlur(2.2);
+
+    private static System.Windows.Media.Effects.BlurEffect CreateFrozenBlur(double radius)
+    {
+        var eff = new System.Windows.Media.Effects.BlurEffect
+        {
+            Radius = radius,
+            KernelType = System.Windows.Media.Effects.KernelType.Gaussian,
+            RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
+        };
+        eff.Freeze();
+        return eff;
+    }
+    private static readonly ScaleTransform FlipVerticalTransform = CreateFrozenFlipY();
+
+    private static ScaleTransform CreateFrozenFlipY()
+    {
+        var t = new ScaleTransform(1, -1);
+        t.Freeze();
+        return t;
+    }
+    private static readonly SolidColorBrush ShelfPlaqueBorderBrush = CreateFrozenBrush(Color.FromRgb(154, 122, 78));
+    private static readonly SolidColorBrush ShelfPlaqueBorderActiveBrush = CreateFrozenBrush(Color.FromRgb(226, 186, 118));
+    private static readonly SolidColorBrush ShelfPlaqueRivetBrush = CreateFrozenBrush(Color.FromRgb(186, 150, 96));
+    private static readonly LinearGradientBrush ShelfPlaqueBgBrush = CreateFrozenLinearGradient(Color.FromRgb(94, 71, 44), Color.FromRgb(64, 46, 27));
+    private static readonly LinearGradientBrush ShelfCoverSheenBrush = CreateFrozenMultiStopLinear(
+        new Point(0, 0), new Point(0, 1),
+        (0.00, Color.FromArgb(62, 255, 255, 255)),
+        (0.28, Color.FromArgb(18, 255, 255, 255)),
+        (1.00, Color.FromArgb(0, 255, 255, 255)));
+    private static readonly LinearGradientBrush ShelfCoverBevelBrush = CreateFrozenMultiStopLinear(
+        new Point(0, 0), new Point(0, 1),
+        (0.00, Color.FromArgb(115, 255, 255, 255)),
+        (0.18, Color.FromArgb(36, 255, 255, 255)),
+        (0.82, Color.FromArgb(20, 0, 0, 0)),
+        (1.00, Color.FromArgb(95, 0, 0, 0)));
+    private static readonly LinearGradientBrush ShelfCoverTopLineBrush = CreateFrozenLinearGradient(
+        Color.FromArgb(100, 255, 255, 255), Color.FromArgb(0, 255, 255, 255));
+    private static readonly LinearGradientBrush ShelfCoverContactShadowBrush = CreateFrozenMultiStopLinear(
+        new Point(0, 0), new Point(0, 1),
+        (0.00, Color.FromArgb(175, 0, 0, 0)),
+        (0.55, Color.FromArgb(95, 0, 0, 0)),
+        (1.00, Color.FromArgb(0, 0, 0, 0)));
+    private static ImageBrush? _walnutBackBrush;
+    private static ImageBrush? _metalBackBrush;
+
+    private static Brush GetMetalBackBrush()
+    {
+        if (_metalBackBrush != null) return _metalBackBrush;
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri("pack://application:,,,/Assets/Shelf/metal_back.png", UriKind.Absolute);
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            var brush = new ImageBrush(bmp)
+            {
+                TileMode = TileMode.Tile,
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = new Rect(0, 0, 512, 512),
+                Stretch = Stretch.Fill
+            };
+            brush.Freeze();
+            _metalBackBrush = brush;
+            return brush;
+        }
+        catch
+        {
+            return CreateFrozenBrush(Color.FromRgb(28, 32, 38));
+        }
+    }
+
+    private bool IsHighTechShelf => IsShelfViewMode && string.Equals(App.Library?.Settings.ShelfTheme, "hightech", StringComparison.OrdinalIgnoreCase);
+
+    private static LinearGradientBrush CreateFrozenMultiStopLinear(Point start, Point end, params (double offset, Color color)[] stops)
+    {
+        var gsc = new GradientStopCollection();
+        foreach (var (offset, color) in stops)
+            gsc.Add(new GradientStop(color, offset));
+        var b = new LinearGradientBrush(gsc, start, end);
+        b.Freeze();
+        return b;
+    }
+
+    private static LinearGradientBrush CreateFrozenLinearGradient(Color top, Color bottom)
+    {
+        var b = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+        b.Freeze();
+        return b;
+    }
+
+    private static Brush GetWalnutBackBrush()
+    {
+        if (_walnutBackBrush != null) return _walnutBackBrush;
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri("pack://application:,,,/Assets/Shelf/walnut_back.png", UriKind.Absolute);
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            var brush = new ImageBrush(bmp)
+            {
+                TileMode = TileMode.Tile,
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = new Rect(0, 0, 512, 512),
+                Stretch = Stretch.Fill
+            };
+            brush.Freeze();
+            _walnutBackBrush = brush;
+            return brush;
+        }
+        catch
+        {
+            return CreateFrozenBrush(Color.FromRgb(56, 36, 23));
+        }
+    }
+
+    private bool IsShelfViewMode => ShelfViewBtn?.IsChecked == true;
+
+    private static bool IsTextBlockTruncated(TextBlock tb)
+    {
+        if (string.IsNullOrEmpty(tb.Text) || tb.ActualWidth <= 0) return false;
+        var dpi = VisualTreeHelper.GetDpi(tb);
+        var formatted = new FormattedText(
+            tb.Text,
+            System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,
+            new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch),
+            tb.FontSize,
+            Brushes.Black,
+            dpi.PixelsPerDip);
+        return formatted.Width > tb.ActualWidth + 0.5;
+    }
     private static readonly SolidColorBrush CardSubTitleBrush = CreateFrozenBrush(Color.FromRgb(130, 136, 150));
     private static readonly SolidColorBrush CardFallbackTextBrush = CreateFrozenBrush(Color.FromRgb(230, 234, 242));
     private static readonly SolidColorBrush CardArtBgBrush = CreateFrozenBrush(Color.FromRgb(28, 30, 36));
@@ -193,6 +342,8 @@ public partial class MainWindow : Window
             GroupVariantsBtn.IsChecked = App.Library.Settings.GroupGameVariants;
         if (string.Equals(App.Library.Settings.LibraryViewMode, "list", StringComparison.OrdinalIgnoreCase) && ListViewBtn != null)
             ListViewBtn.IsChecked = true;
+        else if (string.Equals(App.Library.Settings.LibraryViewMode, "shelf", StringComparison.OrdinalIgnoreCase) && ShelfViewBtn != null)
+            ShelfViewBtn.IsChecked = true;
 
         GameCanvas.StopRequested += OnGameStopRequested;
         GameCanvas.FullscreenToggleRequested += ToggleFullscreen;
@@ -412,8 +563,6 @@ public partial class MainWindow : Window
     private void BeginScanUi(string status)
     {
         _isScanning = true;
-        ScanLibraryBtn.IsEnabled = false;
-        ScanLibraryBtn.Content = "Scansione...";
         ScanStatusDot.Fill = new SolidColorBrush(Color.FromRgb(59, 130, 246));
         ScanStatusText.Text = status;
         ScanDetailText.Text = "";
@@ -445,8 +594,6 @@ public partial class MainWindow : Window
     private void EndScanUi(string finalStatus)
     {
         _isScanning = false;
-        ScanLibraryBtn.IsEnabled = true;
-        ScanLibraryBtn.Content = "↻ Scansiona";
         ScanProgressBar.Visibility = Visibility.Collapsed;
         ScanProgressBar.IsIndeterminate = false;
         ScanDetailText.Visibility = Visibility.Collapsed;
@@ -477,7 +624,6 @@ public partial class MainWindow : Window
         int total = missingCount;
 
         BeginScanUi($"Ricerca {missingCount} copertine mancanti...");
-        if (FetchCoversBtn != null) FetchCoversBtn.IsEnabled = false;
         try
         {
             var artProgress = new Progress<(int done, int total, int found)>(p =>
@@ -498,7 +644,6 @@ public partial class MainWindow : Window
             if (ct.IsCancellationRequested) canceled = true;
             _scanCts?.Dispose();
             _scanCts = null;
-            if (FetchCoversBtn != null) FetchCoversBtn.IsEnabled = true;
 
             string msg = canceled
                 ? $"Aggiornamento copertine interrotto ({found} trovate)"
@@ -1511,11 +1656,33 @@ public partial class MainWindow : Window
     {
         GamesWrapPanel.Children.Clear();
         _cardArtMap.Clear();
+        bool shelfMode = IsShelfViewMode;
+        const double titleBandH = 42.0;
+        const double shelfTitleBandH = 54.0; // 8px recessed front ledge + 36px front plank + 10px breathing room
+
         var (slotWidth, slotHeight) = ComputeCoverSlotSize(ZoomSlider.Value, _currentNavMode);
         _gridSlotWidth = slotWidth;
         _gridSlotHeight = slotHeight;
-        _gridCardHeight = slotHeight + 42.0;
+        _gridCardHeight = slotHeight + (shelfMode ? shelfTitleBandH : titleBandH);
         GamesWrapPanel.ItemWidth = slotWidth;
+        GamesWrapPanel.IsShelfMode = shelfMode;
+        GamesWrapPanel.ShelfSlotHeight = slotHeight;
+        GamesWrapPanel.ShelfTheme = App.Library?.Settings.ShelfTheme ?? "walnut";
+
+        if (shelfMode)
+        {
+            GamesGridScroll.Padding = new Thickness(0);
+            GamesGridScroll.Background = IsHighTechShelf ? GetMetalBackBrush() : GetWalnutBackBrush();
+            GamesWrapPanel.ContentPadding = new Thickness(32, 26, 32, 34);
+            GamesWrapPanel.VerticalGap = 38.0;
+        }
+        else
+        {
+            GamesGridScroll.Padding = new Thickness(28, 24, 28, 24);
+            GamesGridScroll.Background = Brushes.Transparent;
+            GamesWrapPanel.ContentPadding = new Thickness(0);
+            GamesWrapPanel.VerticalGap = 24.0;
+        }
 
         foreach (var game in games)
         {
@@ -1556,19 +1723,21 @@ public partial class MainWindow : Window
         int total = GamesWrapPanel.Children.Count;
         if (total == 0) return;
 
-        double availW = GamesWrapPanel.ActualWidth > 10
+        double padX = GamesWrapPanel.ContentPadding.Left + GamesWrapPanel.ContentPadding.Right;
+        double padTop = GamesWrapPanel.ContentPadding.Top > 0 ? GamesWrapPanel.ContentPadding.Top : 24.0;
+        double availW = (GamesWrapPanel.ActualWidth > 10
             ? GamesWrapPanel.ActualWidth
-            : (GamesGridScroll.ViewportWidth > 10 ? GamesGridScroll.ViewportWidth : Math.Max(400, ActualWidth - 280));
-        int cols = Controls.ElasticGridPanel.ComputeColumns(availW, _gridSlotWidth, GamesWrapPanel.MinHorizontalGap);
+            : (GamesGridScroll.ViewportWidth > 10 ? GamesGridScroll.ViewportWidth : Math.Max(400, ActualWidth - 280))) - padX;
+        int cols = Controls.ElasticGridPanel.ComputeColumns(Math.Max(_gridSlotWidth, availW), _gridSlotWidth, GamesWrapPanel.MinHorizontalGap);
         double rowStride = _gridCardHeight + GamesWrapPanel.VerticalGap;
         double vOffset = GamesGridScroll.VerticalOffset;
         double viewportH = GamesGridScroll.ViewportHeight > 10
             ? GamesGridScroll.ViewportHeight
             : (GamesGridScroll.ActualHeight > 10 ? GamesGridScroll.ActualHeight : Math.Max(650, ActualHeight - 90));
 
-        // Account for top Grid padding (24px)
-        double relTop = Math.Max(0, vOffset - 24.0);
-        double relBottom = Math.Max(0, vOffset + viewportH - 24.0);
+        // Account for top Grid / Shelf padding
+        double relTop = Math.Max(0, vOffset - padTop);
+        double relBottom = Math.Max(0, vOffset + viewportH - padTop);
 
         int firstRow = Math.Max(0, (int)Math.Floor(relTop / rowStride) - 2);
         int lastRow = (int)Math.Ceiling(relBottom / rowStride) + 2;
@@ -1930,29 +2099,140 @@ public partial class MainWindow : Window
             });
         }
 
+        // Subtle Boxer-style top specular highlight & bevelled edges for physical box depth in Shelf mode
+        if (IsShelfViewMode)
+        {
+            artGrid.Children.Add(new Border
+            {
+                Height = Math.Clamp(boxH * 0.14, 14, 28),
+                VerticalAlignment = VerticalAlignment.Top,
+                Background = ShelfCoverSheenBrush,
+                IsHitTestVisible = false
+            });
+            artGrid.Children.Add(new Border
+            {
+                Height = 2,
+                VerticalAlignment = VerticalAlignment.Top,
+                Background = ShelfCoverTopLineBrush,
+                IsHitTestVisible = false
+            });
+            artGrid.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                BorderBrush = ShelfCoverBevelBrush,
+                BorderThickness = new Thickness(1),
+                IsHitTestVisible = false
+            });
+
+            // Soft 3px contact shadow directly beneath the cover base on the recessed shelf
+            shelfSlot.Children.Add(new Border
+            {
+                Width = Math.Max(16, boxW + 2),
+                Height = 4,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 0, -2.5),
+                CornerRadius = new CornerRadius(2),
+                Background = ShelfCoverContactShadowBrush,
+                IsHitTestVisible = false
+            });
+
+            // Guaranteed smoked-glass reflection of the exact bottom 14% of the cover onto the ledge in front
+            if (IsHighTechShelf && (bmp != null || mediaBmp != null))
+            {
+                var srcImg = bmp ?? mediaBmp!;
+                var reflBrush = new ImageBrush(srcImg)
+                {
+                    ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                    Viewbox = new Rect(0, 0.86, 1.0, 0.14),
+                    ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+                    Viewport = new Rect(0, 0, 1.0, 1.0),
+                    Stretch = Stretch.Fill,
+                    RelativeTransform = new ScaleTransform(1, -1, 0.5, 0.5)
+                };
+                reflBrush.Freeze();
+
+                shelfSlot.Children.Add(new System.Windows.Shapes.Rectangle
+                {
+                    Width = boxW,
+                    Height = 11,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 0, -11),
+                    Fill = reflBrush,
+                    Opacity = 0.62,
+                    OpacityMask = ShelfGlassReflectionMask,
+                    Effect = ShelfGlassReflectionBlur,
+                    IsHitTestVisible = false
+                });
+            }
+        }
+
         artBox.Child = artGrid;
         shelfSlot.Children.Add(artBox);
         stack.Children.Add(shelfSlot);
 
-        var titleBlock = new TextBlock
+        TextBlock titleBlock;
+        if (IsShelfViewMode)
         {
-            Text = game.Title,
-            FontSize = 12,
-            FontWeight = isInspected ? FontWeights.SemiBold : FontWeights.Medium,
-            Foreground = isInspected ? CardTitleActiveBrush : CardTitleDefaultBrush,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(2, 8, 2, 1)
-        };
-        stack.Children.Add(titleBlock);
+            bool ht = IsHighTechShelf;
+            titleBlock = new TextBlock
+            {
+                Text = game.Title,
+                FontSize = 11.2,
+                FontWeight = isInspected ? FontWeights.SemiBold : FontWeights.Medium,
+                Foreground = ht
+                    ? (isInspected ? TechPlaqueTextActiveBrush : TechPlaqueTextBrush)
+                    : (isInspected ? ShelfPlaqueTextActiveBrush : ShelfPlaqueTextBrush),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
 
-        stack.Children.Add(new TextBlock
+            var plaque = new Controls.ShelfPlaqueBorder
+            {
+                IsActive = isInspected,
+                IsHighTech = ht,
+                Height = 24,
+                MinWidth = Math.Min(slotWidth - 8, 114),
+                MaxWidth = Math.Max(60, slotWidth - 6),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 15, 0, 0),
+                Child = titleBlock,
+                ToolTip = game.Title
+            };
+            ToolTipService.SetInitialShowDelay(plaque, 300);
+            plaque.ToolTipOpening += (_, ev) =>
+            {
+                if (!IsTextBlockTruncated(titleBlock))
+                    ev.Handled = true;
+            };
+            stack.Children.Add(plaque);
+        }
+        else
         {
-            Text = game.SystemShortName,
-            FontSize = 10.5,
-            Foreground = CardSubTitleBrush,
-            HorizontalAlignment = HorizontalAlignment.Center
-        });
+            titleBlock = new TextBlock
+            {
+                Text = game.Title,
+                FontSize = 12,
+                FontWeight = isInspected ? FontWeights.SemiBold : FontWeights.Medium,
+                Foreground = isInspected ? CardTitleActiveBrush : CardTitleDefaultBrush,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(2, 8, 2, 1)
+            };
+            stack.Children.Add(titleBlock);
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = game.SystemShortName,
+                FontSize = 10.5,
+                Foreground = CardSubTitleBrush,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+        }
 
         card.Child = stack;
         holder.Visuals = new GameCardVisuals
@@ -3092,7 +3372,9 @@ public partial class MainWindow : Window
     {
         if (App.Library != null && ListViewBtn != null)
         {
-            App.Library.Settings.LibraryViewMode = ListViewBtn.IsChecked == true ? "list" : "grid";
+            App.Library.Settings.LibraryViewMode = ListViewBtn.IsChecked == true
+                ? "list"
+                : (ShelfViewBtn?.IsChecked == true ? "shelf" : "grid");
             App.Library.ScheduleSave();
         }
         RefreshCurrentView();
@@ -3489,7 +3771,20 @@ public partial class MainWindow : Window
             entry.artBox.Effect = active ? CardActiveGlowEffect : CardDefaultShadowEffect;
             entry.infoBtn.BorderBrush = active ? CardInfoBorderActiveBrush : CardInfoBorderDefaultBrush;
             entry.infoBtn.BorderThickness = new Thickness(active ? 1.5 : 1.0);
-            entry.titleBlock.Foreground = active ? CardTitleActiveBrush : CardTitleDefaultBrush;
+            if (IsShelfViewMode)
+            {
+                bool ht = IsHighTechShelf;
+                entry.titleBlock.Foreground = ht
+                    ? (active ? TechPlaqueTextActiveBrush : TechPlaqueTextBrush)
+                    : (active ? ShelfPlaqueTextActiveBrush : ShelfPlaqueTextBrush);
+                if (entry.titleBlock.Parent is Controls.ShelfPlaqueBorder sp)
+                {
+                    sp.IsHighTech = ht;
+                    sp.IsActive = active;
+                }
+            }
+            else
+                entry.titleBlock.Foreground = active ? CardTitleActiveBrush : CardTitleDefaultBrush;
             entry.titleBlock.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
 
             double targetScale = active ? 1.06 : 1.0;

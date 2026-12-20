@@ -404,8 +404,8 @@ public partial class GameCanvasView : UserControl
         _host.MouseClickFire = App.Library.Settings.TrackballMouseClickFire;
         _host.TrackballEnabled = _trackballActive;
         _host.TrackballSensitivity = tbSens;
-        _rawMouse.IsActive = _trackballActive;
         _cursorLocked = _trackballActive && App.Library.Settings.TrackballExclusiveCapture;
+        _rawMouse.IsActive = _trackballActive && (_cursorLocked || !App.Library.Settings.TrackballExclusiveCapture);
 
         _syncingTrackballUi = true;
         try
@@ -526,7 +526,6 @@ public partial class GameCanvasView : UserControl
         IntPtr hwnd = owner != null ? new WindowInteropHelper(owner).Handle : IntPtr.Zero;
         _host.SetOwnerWindowHandle(hwnd);
         _host.SetInputEnabled(isActive);
-        _rawMouse.IsActive = _trackballActive && isActive && !_host.IsPaused && !IsAnyPopupOpen;
         UpdateCursorCaptureState();
     }
 
@@ -1028,7 +1027,9 @@ public partial class GameCanvasView : UserControl
         {
             _cursorLocked = !_cursorLocked;
             UpdateCursorCaptureState();
-            ShowToast(_cursorLocked ? "Cursore bloccato per Mouse / Trackball (F8 per sbloccare)" : "Cursore sbloccato");
+            ShowToast(_cursorLocked
+                ? "Cursore catturato — tracking mouse attivo (F8 per rilasciare)"
+                : "Cursore rilasciato — tracking mouse in pausa (F8 per riattivare)");
             e.Handled = true;
             return;
         }
@@ -1166,7 +1167,6 @@ public partial class GameCanvasView : UserControl
         bool next = !_host.IsPaused;
         _host.SetPaused(next);
         UpdatePauseVisuals(next);
-        _rawMouse.IsActive = _trackballActive && _windowActive && !next;
         UpdateCursorCaptureState();
         ShowToast(next ? "Gioco in pausa" : "Gioco ripreso");
         Focus();
@@ -2300,7 +2300,6 @@ public partial class GameCanvasView : UserControl
         _trackballActive = TrackballEnabledCheck.IsChecked == true;
         _host.TrackballEnabled = _trackballActive;
         MouseClickFireCheck.IsEnabled = _trackballActive;
-        _rawMouse.IsActive = _trackballActive && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
         _cursorLocked = _trackballActive && App.Library.Settings.TrackballExclusiveCapture;
         App.Library.Settings.GameTrackballOverrides[_currentGame.Id] = _trackballActive;
         App.Library.ScheduleSave();
@@ -2483,8 +2482,9 @@ public partial class GameCanvasView : UserControl
 
     private void UpdateCursorCaptureState()
     {
-        bool shouldCapture = _host.IsRunning && _trackballActive && _cursorLocked && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
-        _rawMouse.IsActive = _host.IsRunning && _trackballActive && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
+        bool canTrack = _host.IsRunning && _trackballActive && _windowActive && !_host.IsPaused && !IsAnyPopupOpen;
+        bool shouldCapture = canTrack && _cursorLocked;
+        _rawMouse.IsActive = canTrack && (_cursorLocked || !App.Library.Settings.TrackballExclusiveCapture);
 
         if (shouldCapture && IsLoaded && ActualWidth > 20 && ActualHeight > 20)
         {
@@ -2548,6 +2548,55 @@ public partial class GameCanvasView : UserControl
             : Color.FromRgb(212, 216, 226));
     }
 
+    /// <summary>
+    /// Selects historically accurate hardware bezel variants based on the game's release year.
+    /// Commodore 64: Breadbin ("biscottone", 1982–1985) vs C64C + 1084S (1986+).
+    /// </summary>
+    private static string? ResolveSystemBezelOverrideKey(GameEntry game, ConsoleSystem system)
+    {
+        if (!string.Equals(system.Id, "c64", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        int? year = TryResolveGameReleaseYear(game);
+        if (year is >= 1975 and < 1986)
+            return "c64_breadbin";
+
+        return null;
+    }
+
+    private static int? TryResolveGameReleaseYear(GameEntry game)
+    {
+        try
+        {
+            string infoPath = Path.Combine(App.Library.BaseDataDir, "Cache", "GameInfo", $"{game.Id}.json");
+            if (File.Exists(infoPath))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(infoPath));
+                var root = doc.RootElement;
+                foreach (string prop in new[] { "Year", "ReleaseDate" })
+                {
+                    if (root.TryGetProperty(prop, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        var m = System.Text.RegularExpressions.Regex.Match(el.GetString() ?? "", @"\b(19[7-9]\d|20[0-2]\d)\b");
+                        if (m.Success && int.TryParse(m.Value, out int parsed))
+                            return parsed;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        // Fallback: look for a 4-digit year in game title or ROM filename
+        foreach (string text in new[] { game.Title, Path.GetFileNameWithoutExtension(game.RomPath) })
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(text ?? "", @"\b(19[7-9]\d|20[0-2]\d)\b");
+            if (m.Success && int.TryParse(m.Value, out int parsed))
+                return parsed;
+        }
+
+        return null;
+    }
+
     private async Task LoadAndPrepareOverlayForCurrentGameAsync(GameEntry game, ConsoleSystem system)
     {
         bool? isVert = _bitmapAspect > 0.1 ? _bitmapAspect < 0.95 : (bool?)null;
@@ -2572,16 +2621,17 @@ public partial class GameCanvasView : UserControl
             catch { }
         }
 
-        // Fallback to Duimon 4K photorealistic system/TV bezel (or procedural 3D frame if offline)
+        // Fallback to Duimon / TheNamec 4K photorealistic system/TV bezel (or procedural 3D frame if offline)
         if (_activeOverlayPath == null && App.Library.Settings.EnableDeviceBezels)
         {
-            string? duimonPath = App.Library.Overlays.FindCachedSystemDuimonBezel(system);
+            string? systemBezelKey = ResolveSystemBezelOverrideKey(game, system);
+            string? duimonPath = App.Library.Overlays.FindCachedSystemDuimonBezel(system, systemBezelKey);
             if (duimonPath == null && App.Library.Settings.AutoFetchOverlays)
             {
                 try
                 {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                    duimonPath = await App.Library.Overlays.EnsureSystemDuimonBezelAsync(system, null, cts.Token);
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    duimonPath = await App.Library.Overlays.EnsureSystemDuimonBezelAsync(system, systemBezelKey, cts.Token);
                 }
                 catch { }
             }
@@ -2592,7 +2642,10 @@ public partial class GameCanvasView : UserControl
                 NormalizedRect? known = string.Equals(system.Id, "vectrex", StringComparison.OrdinalIgnoreCase)
                     ? BezelLayoutParser.GceVectrexZoomedScreenRect
                     : null;
-                _activeBezelLayout = BezelLayoutParser.LoadForImage(duimonPath, forceScreenFilm: false, sourceName: "Duimon 4K", knownScreenRect: known);
+                string sourceLabel = string.Equals(systemBezelKey, "c64_breadbin", StringComparison.OrdinalIgnoreCase)
+                    ? "C64 Breadbin (TheNamec 4K)"
+                    : "Duimon 4K";
+                _activeBezelLayout = BezelLayoutParser.LoadForImage(duimonPath, forceScreenFilm: false, sourceName: sourceLabel, knownScreenRect: known);
             }
             else
             {

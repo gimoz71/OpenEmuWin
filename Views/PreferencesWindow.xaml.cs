@@ -118,6 +118,16 @@ public partial class PreferencesWindow : Window
             }
         }
         if (CoverRegionCombo.SelectedIndex < 0) CoverRegionCombo.SelectedIndex = 0;
+        string shelfPref = App.Library.Settings.ShelfTheme ?? "walnut";
+        foreach (ComboBoxItem item in ShelfThemeCombo.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), shelfPref, StringComparison.OrdinalIgnoreCase))
+            {
+                ShelfThemeCombo.SelectedItem = item;
+                break;
+            }
+        }
+        if (ShelfThemeCombo.SelectedIndex < 0) ShelfThemeCombo.SelectedIndex = 0;
         SteamGridDbKeyBox.Text = App.Library.Settings.SteamGridDbApiKey ?? "";
         UpdateToggleAllSystemsButton();
         RefreshRomFoldersList();
@@ -497,6 +507,17 @@ public partial class PreferencesWindow : Window
         {
             App.Library.Settings.CoverRegionPriority = tag;
             App.Library.SyncBoxArtSettings();
+            App.Library.Save();
+            SettingsUpdated?.Invoke();
+        }
+    }
+
+    private void ShelfThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (ShelfThemeCombo.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+        {
+            App.Library.Settings.ShelfTheme = tag;
             App.Library.Save();
             SettingsUpdated?.Invoke();
         }

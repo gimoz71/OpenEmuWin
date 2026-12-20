@@ -95,6 +95,12 @@ public class OverlayService
         ["Duimon_TV_Modern"] = "No_Curvature/logo/TV3.png"
     };
 
+    // High-resolution external system bezels hosted outside Duimon's repo
+    private static readonly Dictionary<string, string> ExternalSystemBezelUrls = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["c64_breadbin"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_C64-Breadbin/assets/overlay_flat_day.png"
+    };
+
     public string? FindCachedSystemDuimonBezel(ConsoleSystem? system, string? overrideKey = null)
     {
         string? lookup = ResolveDuimonLookupKey(system, overrideKey);
@@ -111,7 +117,7 @@ public class OverlayService
         CancellationToken ct = default)
     {
         string? lookup = ResolveDuimonLookupKey(system, overrideKey);
-        if (lookup == null || !DuimonSystemPaths.TryGetValue(lookup, out string? relPath))
+        if (lookup == null)
             return null;
 
         string dir = Path.Combine(_overlaysDir, "_system");
@@ -120,8 +126,13 @@ public class OverlayService
         if (File.Exists(target))
             return target;
 
-        string url = $"https://raw.githubusercontent.com/Duimon/Retroarch-Overlays/master/{relPath}";
-        return await DownloadPngAsync(url, target, ct) ? target : null;
+        string? url = null;
+        if (ExternalSystemBezelUrls.TryGetValue(lookup, out string? extUrl))
+            url = extUrl;
+        else if (DuimonSystemPaths.TryGetValue(lookup, out string? relPath))
+            url = $"https://raw.githubusercontent.com/Duimon/Retroarch-Overlays/master/{relPath}";
+
+        return url != null && await DownloadPngAsync(url, target, ct) ? target : null;
     }
 
     private static string? ResolveDuimonLookupKey(ConsoleSystem? system, string? overrideKey)
@@ -129,7 +140,7 @@ public class OverlayService
         if (!string.IsNullOrWhiteSpace(overrideKey) &&
             !string.Equals(overrideKey, "Auto", StringComparison.OrdinalIgnoreCase))
         {
-            if (DuimonSystemPaths.ContainsKey(overrideKey))
+            if (DuimonSystemPaths.ContainsKey(overrideKey) || ExternalSystemBezelUrls.ContainsKey(overrideKey))
                 return overrideKey;
             if (string.Equals(overrideKey, "Duimon_System", StringComparison.OrdinalIgnoreCase) &&
                 system != null && DuimonSystemPaths.ContainsKey(system.Id))

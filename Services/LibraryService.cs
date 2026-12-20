@@ -2122,12 +2122,13 @@ public class LibraryService
     }
 
     private static readonly Regex MultiDiscTagRegex = new(
-        @"\s*[\(\[]?\b(?:Disc|Disk|CD|Side|Tape)(?:\s*0*(\d+)|\s+([A-Z])(?![a-z]))(?:\s*(?:of|di|/)\s*(?:\d+|[A-Z](?![a-z])))?[\)\]]?",
+        @"(?:[\s_\-]*[\(\[])?(?<![a-zA-Z])(?:Disc|Disk|CD|Side|Tape|Part)(?:[\s_\-]*0*(\d+)|[\s_\-]+([A-Z])(?![a-zA-Z]))(?:[\s_\-]*(?:of|di|/)[\s_\-]*(?:\d+|[A-Z](?![a-zA-Z])))?(?:[\)\]])?",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
-    /// Groups multi-disc PS1/PSP games (e.g. "Final Fantasy VII (Disc 1)", "(Disc 2)") into a single
-    /// .m3u playlist entry, preserving play history, favorites, collections, cover art and manuals.
+    /// Groups multi-disc / multi-side / multi-tape games across all supported disc & computer systems
+    /// (e.g. "Final Fantasy VII (Disc 1)", "Sonic_the_Hedgehog_Side_A_R5", "triad-neon_side1")
+    /// into a single .m3u playlist entry, preserving play history, favorites, collections, cover art and manuals.
     /// </summary>
     public async Task<MultiDiscGroupResult> DetectAndGroupMultiDiscAsync(CancellationToken ct = default)
     {
@@ -2142,7 +2143,7 @@ public class LibraryService
             foreach (var g in snapshot)
             {
                 if (ct.IsCancellationRequested) break;
-                if (g.SystemId is not ("psx" or "psp" or "segacd" or "saturn" or "pcfx" or "pcecd" or "gc" or "amiga" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc")) continue;
+                if (g.SystemId is not ("psx" or "psp" or "segacd" or "saturn" or "dc" or "3do" or "pcfx" or "pcecd" or "gc" or "amiga" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc")) continue;
                 string fullRomPath = ResolveStoredPath(g.RomPath);
                 if (string.IsNullOrWhiteSpace(fullRomPath) || !File.Exists(fullRomPath)) continue;
                 if (string.Equals(Path.GetExtension(fullRomPath), ".m3u", StringComparison.OrdinalIgnoreCase)) continue;
@@ -2156,11 +2157,11 @@ public class LibraryService
                 else if (rawDisc.Length == 1 && char.IsLetter(rawDisc[0])) discNum = char.ToUpperInvariant(rawDisc[0]) - 'A' + 1;
                 else continue;
 
-                string baseStem = MultiDiscTagRegex.Replace(fileStem, "").Trim(' ', '-', '_');
+                string baseStem = Regex.Replace(MultiDiscTagRegex.Replace(fileStem, " "), @"[\s_\-]+", " ").Trim();
                 if (string.IsNullOrWhiteSpace(baseStem)) continue;
 
                 string dir = Path.GetDirectoryName(fullRomPath) ?? "";
-                string displayBase = MultiDiscTagRegex.Replace(g.Title, "").Trim(' ', '-', '_');
+                string displayBase = Regex.Replace(MultiDiscTagRegex.Replace(g.Title, " "), @"[\s_\-]+", " ").Trim();
                 if (string.IsNullOrWhiteSpace(displayBase)) displayBase = CleanRomTitle(baseStem);
 
                 candidates.Add((g, dir, $"{g.SystemId}|{dir.ToLowerInvariant()}|{baseStem.ToLowerInvariant()}", displayBase, discNum));

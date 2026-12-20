@@ -75,7 +75,19 @@ public sealed class RawMouseInput : IDisposable
     private readonly ConcurrentDictionary<IntPtr, int> _devDy = new();
 
     public bool IsAttached => _source != null;
-    public bool IsActive { get => _enabled; set => _enabled = value; }
+    public bool IsActive
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled != value)
+            {
+                _enabled = value;
+                if (!value)
+                    ResetAccumulators();
+            }
+        }
+    }
 
     public void Attach(Window window)
     {

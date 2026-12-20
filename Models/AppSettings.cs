@@ -157,6 +157,7 @@ public class AppSettings
     public bool ShowOnlyPopulatedSystems { get; set; } = false;
     public bool GroupGameVariants { get; set; } = true;
     public string LibraryViewMode { get; set; } = "grid";
+    public string ShelfTheme { get; set; } = "walnut"; // "walnut" | "hightech"
     public const string DefaultArcadeVectorResolution = "1280x960";
 
     public static readonly (string Value, string Label)[] ArcadeVectorResolutionChoices =

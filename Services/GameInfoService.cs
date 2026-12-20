@@ -230,7 +230,7 @@ public class GameInfoService
         string? vgdbDev = CleanNonGenericMeta(vgdb?.Developer);
         string? vgdbPub = CleanNonGenericMeta(vgdb?.Publisher);
 
-        string? year = ExtractYear(arcade?.Year) ?? ExtractYear(releaseDate) ?? ExtractYear(wiki?.Overview);
+        string? year = ExtractYear(arcade?.Year) ?? ExtractYear(releaseDate) ?? ExtractYear(wiki?.Overview) ?? ExtractYear(wiki?.History);
         string? developer = (system?.Id == "arcade")
             ? (arcadeDev ?? vgdbDev)
             : (vgdbDev ?? arcadeDev);
@@ -250,6 +250,20 @@ public class GameInfoService
             wiki?.Overview,
             CleanDescription(vgdb?.Description),
             null);
+
+        // Fast keyless Wikidata fallback if Year / Developer / Overview are still missing
+        if (string.IsNullOrWhiteSpace(year) || string.IsNullOrWhiteSpace(developer) || string.IsNullOrWhiteSpace(overview))
+        {
+            var wd = await QueryWikidataQuickMetadataAsync(allTitles, system, ct);
+            if (wd != null)
+            {
+                year ??= wd.Year;
+                developer ??= wd.Developer;
+                publisher ??= wd.Publisher;
+                overview ??= wd.Description;
+                AddSource("Wikidata");
+            }
+        }
 
         string? history = BuildCombinedHistory(wiki?.History, CleanDescription(vgdb?.Description), overview, arcade?.History);
 
@@ -542,6 +556,7 @@ public class GameInfoService
         if (system != null && !string.IsNullOrWhiteSpace(system.ShortName))
             queries.Add($"{cleanTitle} {system.ShortName} {gameWord}");
         queries.Add($"{cleanTitle} {gameWord}");
+        queries.Add(cleanTitle);
 
         string normTarget = BoxArtService.NormalizeTitleKey(cleanTitle);
         string targetNums = ExtractDigitsSignature(normTarget);
@@ -573,6 +588,9 @@ public class GameInfoService
                     string snippet = Regex.Replace(WebUtility.HtmlDecode(rawSnippet), "<.*?>", " ");
 
                     if (pageTitle.Contains("disambigua", StringComparison.OrdinalIgnoreCase) ||
+                        pageTitle.StartsWith("List of ", StringComparison.OrdinalIgnoreCase) ||
+                        pageTitle.StartsWith("Lista di ", StringComparison.OrdinalIgnoreCase) ||
+                        pageTitle.StartsWith("Lista dei ", StringComparison.OrdinalIgnoreCase) ||
                         snippet.Contains("may refer to", StringComparison.OrdinalIgnoreCase) ||
                         snippet.Contains("può riferirsi a", StringComparison.OrdinalIgnoreCase))
                         continue;
@@ -589,14 +607,22 @@ public class GameInfoService
                     bool titleStartsMatch = normPage.StartsWith(normTarget, StringComparison.Ordinal) ||
                                             normTarget.StartsWith(normPage, StringComparison.Ordinal);
 
-                    if (sim < 0.82 && !titleStartsMatch)
+                    if (sim < 0.72 && !titleStartsMatch)
                         continue;
 
                     bool hasGameKeyword = IsVideoGameArticle(pageTitle, snippet, system);
                     if (!hasGameKeyword)
                         continue;
 
-                    double score = sim + (pageTitle.Contains(gameWord, StringComparison.OrdinalIgnoreCase) ? 0.25 : 0.0);
+                    bool mentionsPlatform = system != null && (
+                        (!string.IsNullOrWhiteSpace(system.ShortName) && system.ShortName.Length >= 3 &&
+                         Regex.IsMatch($"{pageTitle} {snippet}", $@"\b{Regex.Escape(system.ShortName)}\b", RegexOptions.IgnoreCase)) ||
+                        (!string.IsNullOrWhiteSpace(system.Name) &&
+                         $"{pageTitle} {snippet}".Contains(system.Name, StringComparison.OrdinalIgnoreCase)));
+
+                    double score = sim
+                        + (pageTitle.Contains(gameWord, StringComparison.OrdinalIgnoreCase) ? 0.25 : 0.0)
+                        + (mentionsPlatform ? 0.30 : 0.0);
                     if (score > bestScore)
                     {
                         bestScore = score;
@@ -655,8 +681,154 @@ public class GameInfoService
         }
     }
 
+    private sealed record WikidataQuickMeta(string? Year, string? Developer, string? Publisher, string? Description);
+
+    private async Task<WikidataQuickMeta?> QueryWikidataQuickMetadataAsync(
+        List<string> titleCandidates,
+        ConsoleSystem? system,
+        CancellationToken ct)
+    {
+        var primary = titleCandidates
+            .Select(BoxArtService.StripTitleTags)
+            .Select(t => Regex.Replace(t, @"\s+", " ").Trim())
+            .Where(t => t.Length >= 2)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(2)
+            .ToList();
+
+        foreach (var title in primary)
+        {
+            try
+            {
+                string searchUrl = $"https://www.wikidata.org/w/api.php?action=wbsearchentities&search={Uri.EscapeDataString(title)}&language=en&limit=5&format=json";
+                using var resp = await _boxArt.SharedHttp.GetAsync(searchUrl, ct);
+                if (!resp.IsSuccessStatusCode) continue;
+
+                string json = await resp.Content.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(json);
+                if (!doc.RootElement.TryGetProperty("search", out var arr) || arr.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                string normTarget = BoxArtService.NormalizeTitleKey(title);
+                string targetNums = ExtractDigitsSignature(normTarget);
+
+                foreach (var hit in arr.EnumerateArray())
+                {
+                    string qid = GetJsonString(hit, "id") ?? "";
+                    string label = GetJsonString(hit, "label") ?? "";
+                    string desc = GetJsonString(hit, "description") ?? "";
+                    if (string.IsNullOrWhiteSpace(qid)) continue;
+
+                    if (!Regex.IsMatch(desc, @"\b(video\s*game|arcade|computer\s+game|adventure\s+game|action\s+game|puzzle\s+game|strategy\s+game|simulation\s+game|racing\s+game|fighting\s+game|role-playing\s+game|shooter|platformer|videogioco|avventura\s+grafica)\b", RegexOptions.IgnoreCase))
+                        continue;
+
+                    string normLabel = BoxArtService.NormalizeTitleKey(BoxArtService.StripTitleTags(label));
+                    if (ExtractDigitsSignature(normLabel) != targetNums) continue;
+                    if (BoxArtService.TitleSimilarity(normTarget, normLabel) < 0.72) continue;
+
+                    string? year = ExtractYear(desc);
+                    string? dev = null;
+                    string? pub = null;
+
+                    try
+                    {
+                        string entityUrl = $"https://www.wikidata.org/w/api.php?action=wbgetentities&ids={Uri.EscapeDataString(qid)}&props=claims&format=json";
+                        using var er = await _boxArt.SharedHttp.GetAsync(entityUrl, ct);
+                        if (er.IsSuccessStatusCode)
+                        {
+                            using var edoc = JsonDocument.Parse(await er.Content.ReadAsStringAsync(ct));
+                            if (edoc.RootElement.TryGetProperty("entities", out var ents) &&
+                                ents.TryGetProperty(qid, out var ent) &&
+                                ent.TryGetProperty("claims", out var claims))
+                            {
+                                year ??= ExtractWikidataClaimYear(claims, "P577");
+                                string? devId = ExtractWikidataClaimEntityId(claims, "P178");
+                                string? pubId = ExtractWikidataClaimEntityId(claims, "P123");
+                                var idsToResolve = new[] { devId, pubId }.Where(s => !string.IsNullOrEmpty(s)).Distinct().ToList();
+                                if (idsToResolve.Count > 0)
+                                {
+                                    var labels = await ResolveWikidataLabelsAsync(idsToResolve!, ct);
+                                    if (devId != null && labels.TryGetValue(devId, out var dl)) dev = dl;
+                                    if (pubId != null && labels.TryGetValue(pubId, out var pl)) pub = pl;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    return new WikidataQuickMeta(year, dev, pub, CleanMeta(desc));
+                }
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    private static string? ExtractWikidataClaimYear(JsonElement claims, string prop)
+    {
+        try
+        {
+            if (!claims.TryGetProperty(prop, out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+            foreach (var item in arr.EnumerateArray())
+            {
+                if (item.TryGetProperty("mainsnak", out var ms) &&
+                    ms.TryGetProperty("datavalue", out var dv) &&
+                    dv.TryGetProperty("value", out var val) &&
+                    val.TryGetProperty("time", out var timeEl))
+                {
+                    return ExtractYear(timeEl.GetString());
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static string? ExtractWikidataClaimEntityId(JsonElement claims, string prop)
+    {
+        try
+        {
+            if (!claims.TryGetProperty(prop, out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+            foreach (var item in arr.EnumerateArray())
+            {
+                if (item.TryGetProperty("mainsnak", out var ms) &&
+                    ms.TryGetProperty("datavalue", out var dv) &&
+                    dv.TryGetProperty("value", out var val) &&
+                    val.TryGetProperty("id", out var idEl))
+                {
+                    return idEl.GetString();
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private async Task<Dictionary<string, string>> ResolveWikidataLabelsAsync(List<string> ids, CancellationToken ct)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string url = $"https://www.wikidata.org/w/api.php?action=wbgetentities&ids={Uri.EscapeDataString(string.Join("|", ids))}&props=labels&languages=en|it&format=json";
+            using var resp = await _boxArt.SharedHttp.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) return map;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("entities", out var ents)) return map;
+            foreach (var id in ids)
+            {
+                if (!ents.TryGetProperty(id, out var ent) || !ent.TryGetProperty("labels", out var lbls)) continue;
+                if (lbls.TryGetProperty("en", out var en) && en.TryGetProperty("value", out var ev) && ev.ValueKind == JsonValueKind.String)
+                    map[id] = ev.GetString()!;
+                else if (lbls.TryGetProperty("it", out var it) && it.TryGetProperty("value", out var iv) && iv.ValueKind == JsonValueKind.String)
+                    map[id] = iv.GetString()!;
+            }
+        }
+        catch { }
+        return map;
+    }
+
     private static readonly Regex VideoGameKeywordRegex = new(
-        @"\b(videogioco|videogiochi|video\s+game|arcade|console|gameplay|demoscene|home\s+computer|commodore|amiga|ms-dos|nintendo|playstation|sega|atari|snk|neo\s+geo|intellivision|colecovision|vectrex|sparattutto|shooter|platform|rpg|gioco\s+di\s+ruolo|survival\s+horror|picchiaduro|fighting\s+game|avventura\s+grafica)\b",
+        @"\b(videogioco|videogiochi|video\s+game|computer\s+game|adventure\s+game|graphic\s+adventure|point-and-click|action\s+game|puzzle\s+game|racing\s+game|strategy\s+game|simulation\s+game|sports?\s+game|role-playing\s+game|platform(?:er|\s+game)|developed\s+(?:and\s+published\s+)?by|sviluppato\s+(?:e\s+pubblicato\s+)?da|arcade|console|gameplay|demoscene|home\s+computer|commodore|amiga|ms-dos|nintendo|playstation|sega|atari|snk|neo\s+geo|intellivision|colecovision|vectrex|sparattutto|shooter|rpg|gioco\s+di\s+(?:ruolo|azione|avventura|piattaforme|guida|strategia)|gioco\s+d'(?:azione|avventura)|survival\s+horror|picchiaduro|fighting\s+game|avventura\s+grafica)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static bool IsVideoGameArticle(string pageTitle, string snippet, ConsoleSystem? system)

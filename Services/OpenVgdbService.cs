@@ -233,7 +233,11 @@ public class OpenVgdbService
                 if (hit != null) return hit;
             }
 
-            _systemIdMap.TryGetValue(system.Id, out var sysIds);
+            // Only perform title lookup when the system exists in OpenVGDB;
+            // never fall back to an unscoped cross-platform title search (which mismatches e.g. Amiga "Beach Volley" 1989 with PS1 "Beach Volleyball" 2000).
+            if (!_systemIdMap.TryGetValue(system.Id, out var sysIds) || sysIds.Count == 0)
+                return null;
+
             foreach (var rawTitle in titleCandidates.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct())
             {
                 var clean = Regex.Replace(rawTitle, @"\s*[\(\[].*?[\)\]]", "").Trim();

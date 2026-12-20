@@ -269,6 +269,20 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Tema vista Scaffale:" FontSize="12"
+                                           Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <ComboBox x:Name="ShelfThemeCombo" Grid.Column="1" Height="28" HorizontalAlignment="Stretch"
+                                          SelectionChanged="ShelfThemeCombo_SelectionChanged">
+                                    <ComboBoxItem Content="Noce scuro (Classico)" Tag="walnut"/>
+                                    <ComboBoxItem Content="Titanio &amp; LED (Moderno / Hi-Tech)" Tag="hightech"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="SteamGridDB API Key (opzionale):" FontSize="12"
                                            Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                 <TextBox x:Name="SteamGridDbKeyBox" Grid.Column="1" Style="{StaticResource SearchBoxStyle}"
