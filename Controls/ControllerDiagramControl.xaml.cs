@@ -180,7 +180,6 @@ public partial class ControllerDiagramControl : UserControl
             ControllerCanvas.Children.Add(img);
         }
 
-        double defaultHalf = HotspotSize / 2.0;
         foreach (var spot in _layout.Buttons)
         {
             if (!spot.HasHotspot) continue;

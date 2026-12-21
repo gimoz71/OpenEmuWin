@@ -3452,7 +3452,8 @@ public partial class GameCanvasView : UserControl
                 (0, false) => "Nessun supporto montato",
                 ( > 0, true) => $"{floppyCount} floppy • HD0 montato",
                 ( > 0, false) => $"{floppyCount} unità floppy montate",
-                (0, true) => "HD0 montato (boot da Hard Disk)"
+                (0, true) => "HD0 montato (boot da Hard Disk)",
+                _ => "Nessun supporto montato"
             };
         }
         else

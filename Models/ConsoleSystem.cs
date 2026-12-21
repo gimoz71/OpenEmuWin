@@ -818,6 +818,8 @@ public class ConsoleSystem
             BoxAspectRatio = 0.71,
             ControllerStyle = "psx",
             DefaultVideoFilter = VideoFilterMode.SmoothBilinear,
+            CoreAssetsUrl = "https://buildbot.libretro.com/assets/system/Dolphin.zip",
+            CoreAssetsCheckPath = @"dolphin-emu\Sys\codehandler.bin",
             CoreOptions = new()
             {
                 ["dolphin_renderer"] = "Hardware",

@@ -1277,7 +1277,7 @@ public class LibraryService
             }
             else if (ext == ".7z")
             {
-                using var arc = SharpCompress.Archives.ArchiveFactory.Open(archivePath);
+                using var arc = SharpCompress.Archives.ArchiveFactory.OpenArchive(archivePath);
                 foreach (var entry in arc.Entries)
                 {
                     if (entry.IsDirectory || entry.Key == null || IsJunkFile(entry.Key)) continue;
@@ -1740,7 +1740,7 @@ public class LibraryService
         }
         else
         {
-            using var arc = SharpCompress.Archives.ArchiveFactory.Open(archivePath);
+            using var arc = SharpCompress.Archives.ArchiveFactory.OpenArchive(archivePath);
             var entries = arc.Entries.Where(en => !en.IsDirectory && en.Key != null).ToList();
             bool hasDiscSheet = entries.Any(en =>
                 !IsJunkFile(en.Key!) &&
