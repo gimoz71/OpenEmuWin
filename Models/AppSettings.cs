@@ -146,9 +146,11 @@ public class AppSettings
     public const double DefaultRfTuning = 0.22;
     public const double DefaultRfNoise = 0.24;
     public const double DefaultRfChromaGhost = 0.35;
+    public const double DefaultInterlaceFlicker = 0.65;
     public double RfTuning { get; set; } = DefaultRfTuning;
     public double RfNoise { get; set; } = DefaultRfNoise;
     public double RfChromaGhost { get; set; } = DefaultRfChromaGhost;
+    public double InterlaceFlicker { get; set; } = DefaultInterlaceFlicker;
     public bool CaptureFilteredScreenshots { get; set; } = false;
     public bool CrtAudioFilter { get; set; } = false;
     public bool EnableCrtWarmup { get; set; } = true;

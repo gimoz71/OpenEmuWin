@@ -512,64 +512,97 @@
                 VerticalAlignment="Bottom"
                 HorizontalAlignment="Center"
                 Margin="140,0,0,88"
-                Width="350"
-                Background="#F21E2027"
-                BorderBrush="#424756"
+                Width="400"
+                Background="#F4161922"
+                BorderBrush="#3A4154"
                 BorderThickness="1"
-                CornerRadius="10"
-                Padding="14,12"
+                CornerRadius="12"
+                Padding="16,14"
                 Visibility="Collapsed">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.75" Color="Black"/>
+                <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.78" Color="Black"/>
             </Border.Effect>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                    <TextBlock Text="Gestione Dischi / Floppy" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                    <Grid Margin="0,0,0,8">
+                    <TextBlock x:Name="DiskPopupTitleText" Text="Gestione Dischi / Floppy" FontSize="13.5" FontWeight="Bold" Foreground="White"/>
+                    <TextBlock x:Name="DiskStatusText" Text="Nessun disco" FontSize="11" Foreground="#A0AABB" Margin="0,2,0,10"/>
+
+                    <!-- Section 1: Live Hot-Swap (DF0: only on Amiga) -->
+                    <Border Background="#182230" BorderBrush="#3A66A0" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,10">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DiskLiveHeaderText" Text="DF0: ATTIVO ORA (CAMBIO A CALDO)" FontSize="10" FontWeight="Bold" Foreground="#78C3FF" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Background="#1C4E38" BorderBrush="#48B884" BorderThickness="1" CornerRadius="9" Padding="7,2">
+                                    <TextBlock Text="SENZA RIAVVIO" FontSize="8.5" FontWeight="Bold" Foreground="#6EEBAA"/>
+                                </Border>
+                            </Grid>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Background="#24364E" BorderBrush="#5692E0" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="DiskLiveDot" Width="8" Height="8" Fill="#50E18C" Margin="0,0,7,0"/>
+                                        <TextBlock x:Name="DiskLiveNameText" Text="(Vuoto)" FontSize="11" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="DiskEjectBtn" Grid.Column="1" Focusable="False" Content="⏏ Espelli DF0:"
+                                        Style="{StaticResource ToolbarButtonStyle}" Height="28" Padding="10,0" FontSize="10.5"
+                                        Click="DiskEject_Click"/>
+                            </Grid>
+                            <TextBlock x:Name="DiskListHeader" Text="Dischi del set corrente (clic = cambia subito in DF0:):" FontSize="10" Foreground="#9CA8BE" Margin="0,2,0,4" Visibility="Collapsed"/>
+                            <ScrollViewer x:Name="DiskListScroll" MaxHeight="96" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="DiskListPanel"/>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 2: Amiga 4-Drive + HD0 Selector (requires restart) -->
+                    <Border x:Name="AmigaMultiDrivePanel" Visibility="Collapsed" Background="#1C1E28" BorderBrush="#3E4456" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,10">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="UNITÀ ALL'AVVIO (DF0:–DF3: &amp; HD0:)" FontSize="10" FontWeight="Bold" Foreground="#E6EAF2" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Background="#4A341A" BorderBrush="#C69850" BorderThickness="1" CornerRadius="9" Padding="7,2">
+                                    <TextBlock Text="RICHIEDE RIAVVIO" FontSize="8.5" FontWeight="Bold" Foreground="#FFC678"/>
+                                </Border>
+                            </Grid>
+                            <StackPanel x:Name="AmigaDrivesListPanel" Margin="0,0,0,7"/>
+                            <Button x:Name="ApplyMultiDriveBtn" Focusable="False" Content="▶ Applica unità e riavvia"
+                                    Style="{StaticResource ToolbarButtonStyle}" Height="29" FontSize="11" FontWeight="SemiBold"
+                                    Click="ApplyMultiDrive_Click"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 3: Library Picker -->
+                    <Grid Margin="0,0,0,5">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="DiskStatusText" Text="Nessun disco" FontSize="11" Foreground="#A5ACB9" VerticalAlignment="Center"/>
-                        <Button x:Name="DiskEjectBtn" Grid.Column="1" Focusable="False" Content="⏏ Espelli"
-                                Style="{StaticResource ToolbarButtonStyle}" Height="26" Padding="10,0" FontSize="11"
-                                Click="DiskEject_Click"/>
+                        <TextBlock Text="DALLA TUA LIBRERIA" FontSize="10" FontWeight="Bold" Foreground="#C8D0E0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="DiskLibraryHintText" Grid.Column="1" Text="" FontSize="9.5" Foreground="#8792A6" Margin="8,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </Grid>
-                    <TextBlock x:Name="DiskListHeader" Text="Cambio rapido a caldo (DF0:)" FontSize="10.5" FontWeight="SemiBold" Foreground="#78B8FF" Margin="0,0,0,4" Visibility="Collapsed"/>
-                    <ScrollViewer x:Name="DiskListScroll" MaxHeight="90" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6">
-                        <StackPanel x:Name="DiskListPanel"/>
-                    </ScrollViewer>
-
-                    <!-- Amiga 4-Drive + HD0 Selector (DF0: - DF3: & HD0:) -->
-                    <StackPanel x:Name="AmigaMultiDrivePanel" Visibility="Collapsed" Margin="0,0,0,6">
-                        <Grid Margin="0,0,0,5">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Unità Amiga (DF0:–DF3: &amp; HD0:)" FontSize="11" FontWeight="SemiBold" Foreground="#A5ACB9" VerticalAlignment="Center"/>
-                            <TextBlock Text="Seleziona slot → clicca disco" FontSize="10" Foreground="#7A8090" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                        </Grid>
-                        <StackPanel x:Name="AmigaDrivesListPanel" Margin="0,0,0,6"/>
-                        <Button x:Name="ApplyMultiDriveBtn" Focusable="False" Content="▶ Applica unità e riavvia"
-                                Style="{StaticResource ToolbarButtonStyle}" Height="27" FontSize="11"
-                                Click="ApplyMultiDrive_Click"/>
-                    </StackPanel>
-
-                    <Rectangle Height="1" Fill="#2D313D" Margin="0,2,0,8"/>
-
-                    <TextBlock Text="Dalla tua libreria" FontSize="11" FontWeight="SemiBold" Foreground="#A5ACB9" Margin="0,0,0,5"/>
                     <Grid Margin="0,0,0,6">
-                        <TextBox x:Name="DiskLibrarySearchBox" Height="26" Padding="8,3" FontSize="11.5"
-                                 Background="#14161C" Foreground="#ECEEF2" BorderBrush="#353A47" BorderThickness="1"
+                        <TextBox x:Name="DiskLibrarySearchBox" Height="27" Padding="8,3" FontSize="11.5"
+                                 Background="#101219" Foreground="#ECEEF2" BorderBrush="#383E4E" BorderThickness="1"
                                  CaretBrush="#78B8FF" TextChanged="DiskLibrarySearchBox_TextChanged"/>
-                        <TextBlock x:Name="DiskLibrarySearchPlaceholder" Text="🔍 Filtra programmi in libreria..."
-                                   FontSize="11" Foreground="#6E7482" VerticalAlignment="Center" Margin="9,0,0,0"
+                        <TextBlock x:Name="DiskLibrarySearchPlaceholder" Text="Filtra programmi in libreria…"
+                                   FontSize="11" Foreground="#788090" VerticalAlignment="Center" Margin="9,0,0,0"
                                    IsHitTestVisible="False"/>
                     </Grid>
                     <ScrollViewer MaxHeight="165" VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="DiskLibraryListPanel"/>
                     </ScrollViewer>
+                    <TextBlock x:Name="DiskLibraryCountText" Text="" FontSize="9.5" Foreground="#788090" Margin="2,5,0,0" Visibility="Collapsed"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>
@@ -760,7 +793,7 @@
                 <!-- Multi-Floppy / Multi-Disc Swap Button -->
                 <Button x:Name="DiskBtn" Focusable="False" Style="{StaticResource HudButtonStyle}"
                         Visibility="Collapsed"
-                        ToolTip="Gestione Dischi / Floppy (.m3u, .adf, .d64, .iso)"
+                        ToolTip="Gestione Dischi / Floppy (.m3u, .adf, .d64, .iso) (F9)"
                         Click="DiskMenu_Click">
                     <StackPanel HorizontalAlignment="Center">
                         <Viewbox Width="15" Height="15" Margin="0,1,0,3">

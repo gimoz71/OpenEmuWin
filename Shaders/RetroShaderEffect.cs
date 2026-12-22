@@ -128,6 +128,10 @@ public class RetroShaderEffect : ShaderEffect
             UpdateShaderValue(BackdropProperty);
             UpdateShaderValue(OverlayParamsProperty);
         }
+        else if (string.Equals(shaderFileName, "CrtLottes", StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateShaderValue(OverlayParamsProperty);
+        }
         UpdateShaderValue(SourceSizeProperty);
         UpdateShaderValue(OutputSizeProperty);
         UpdateShaderValue(TintColorProperty);

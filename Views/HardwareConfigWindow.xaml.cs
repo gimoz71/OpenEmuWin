@@ -61,6 +61,7 @@ public partial class HardwareConfigWindow : Window
             new("puae_model", "Modello Amiga", "Seleziona modello base, chipset (OCS/ECS/AGA) e Kickstart", new()
             {
                 new("", "Predefinito (Auto)"),
+                new("A1000", "Amiga 1000 (OCS, KS 1.2, 512 KB Chip)"),
                 new("A500OG", "Amiga 500 (OCS, KS 1.2, 512 KB Chip)"),
                 new("A500", "Amiga 500 (OCS, KS 1.3, 512K Chip + 512K Slow)"),
                 new("A500PLUS", "Amiga 500+ (ECS, KS 2.04, 1 MB Chip)"),
@@ -105,6 +106,19 @@ public partial class HardwareConfigWindow : Window
                 new("2", "2 MB"),
                 new("4", "4 MB"),
                 new("8", "8 MB"),
+            }),
+            new("puae_video_resolution", "Risoluzione Video", "Risoluzione orizzontale (SuperHires disponibile solo su ECS/AGA)", new()
+            {
+                new("", "Automatica (Hires)"),
+                new("lores", "Low (320px — giochi standard)"),
+                new("hires", "High (640px — Workbench / app)"),
+                new("superhires", "Super-High (1280px — solo ECS / AGA)"),
+            }),
+            new("puae_video_vresolution", "Modalità Righe / Interlacciato", "Gestione delle modalità interlacciate (320×512, 640×512, 1280×512)", new()
+            {
+                new("", "Automatica (Double su Interlaced)"),
+                new("single", "Single Line (stabile / senza flicker)"),
+                new("double", "Double Line (Interlaced nitido / Workbench)"),
             }),
         },
         "dos" => new List<OptionSpec>
@@ -320,7 +334,13 @@ public partial class HardwareConfigWindow : Window
         }
 
         // Backward compatibility: infer logical DOS machine profile from legacy raw dosbox_pure_cpu_type
-        if (_system.Id == "dos" && !currentMap.ContainsKey("openemu_dos_machine"))
+        if (_system.Id == "amiga" &&
+            currentMap.TryGetValue("openemu_amiga_machine", out string? amigaMachine) &&
+            string.Equals(amigaMachine, "A1000", StringComparison.OrdinalIgnoreCase))
+        {
+            currentMap["puae_model"] = "A1000";
+        }
+        else if (_system.Id == "dos" && !currentMap.ContainsKey("openemu_dos_machine"))
         {
             currentMap.TryGetValue("dosbox_pure_cpu_type", out string? rawCpu);
             currentMap.TryGetValue("dosbox_pure_cycles", out string? rawCycles);
@@ -429,6 +449,7 @@ public partial class HardwareConfigWindow : Window
                 FilterCombo("puae_cpu_model", val => IsAmigaCpuCompatible(model, val));
                 FilterCombo("puae_chipmem_size", val => IsAmigaChipMemCompatible(model, val));
                 FilterCombo("puae_bogomem_size", val => IsAmigaBogoMemCompatible(model, val));
+                FilterCombo("puae_video_resolution", val => IsAmigaVideoResCompatible(model, val));
             }
             else if (_system.Id == "dos")
             {
@@ -469,7 +490,7 @@ public partial class HardwareConfigWindow : Window
 
     private static bool IsAmigaCpuCompatible(string model, string cpu) => model switch
     {
-        "A500OG" or "A500" => cpu is "68000" or "68010",
+        "A1000" or "A500OG" or "A500" => cpu is "68000" or "68010",
         "A500PLUS" or "A600" => cpu is "68000" or "68010" or "68020",
         "A1200OG" or "A1200" => cpu is "68020" or "68030" or "68040" or "68060",
         "A4030" or "A4040" => cpu is "68030" or "68040" or "68060",
@@ -515,7 +536,7 @@ public partial class HardwareConfigWindow : Window
 
     private static bool IsAmigaChipMemCompatible(string model, string chip) => model switch
     {
-        "A500OG" or "A500" => chip is "1" or "2",               // OCS: 512 KB - 1 MB max
+        "A1000" or "A500OG" or "A500" => chip is "1" or "2",               // OCS: 512 KB - 1 MB max
         "A500PLUS" or "A600" => chip is "2" or "3" or "4",      // ECS: 1 MB - 2 MB
         "A1200OG" or "A1200" or "A4030" or "A4040" => chip == "4", // AGA: 2 MB
         _ => true
@@ -525,6 +546,12 @@ public partial class HardwareConfigWindow : Window
     {
         "A1200OG" or "A1200" or "A4030" or "A4040" or "A600" => bogo == "0", // Trapdoor Slow RAM non presente su A600/AGA
         _ => true
+    };
+
+    private static bool IsAmigaVideoResCompatible(string model, string res) => model switch
+    {
+        "A1000" or "A500OG" or "A500" => res is "lores" or "hires", // OCS: niente SuperHires 1280px
+        _ => true                                                   // ECS / AGA: anche SuperHires
     };
 
     private static bool IsDosCyclesCompatible(string machine, string cycles)
@@ -564,7 +591,14 @@ public partial class HardwareConfigWindow : Window
                 dict[key] = val;
         }
 
-        if (_system.Id == "dos" && dict.TryGetValue("openemu_dos_machine", out string? dosMachine))
+        if (_system.Id == "amiga" &&
+            dict.TryGetValue("puae_model", out string? amigaSel) &&
+            string.Equals(amigaSel, "A1000", StringComparison.OrdinalIgnoreCase))
+        {
+            dict["openemu_amiga_machine"] = "A1000";
+            dict["puae_model"] = "A500OG";
+        }
+        else if (_system.Id == "dos" && dict.TryGetValue("openemu_dos_machine", out string? dosMachine))
         {
             (string cpuType, string defaultCycles) = dosMachine switch
             {

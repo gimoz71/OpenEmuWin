@@ -2900,7 +2900,8 @@ public partial class MainWindow : Window
 
     private bool TryLaunchSeparateGameProcess(GameEntry game, string? initialSaveStatePath)
     {
-        if (_runningGameProcesses.TryGetValue(game.Id, out var existing))
+        bool isNoDisk = game.Id.EndsWith("__nodisk", StringComparison.Ordinal);
+        if (!isNoDisk && _runningGameProcesses.TryGetValue(game.Id, out var existing))
         {
             try
             {
@@ -2952,14 +2953,15 @@ public partial class MainWindow : Window
         if (proc == null)
             return false;
 
-        _runningGameProcesses[game.Id] = proc;
+        string trackingKey = isNoDisk ? $"{game.Id}#{proc.Id}" : game.Id;
+        _runningGameProcesses[trackingKey] = proc;
         proc.EnableRaisingEvents = true;
         proc.Exited += (_, _) =>
         {
             Dispatcher.BeginInvoke(() =>
             {
-                if (_runningGameProcesses.TryGetValue(game.Id, out var tracked) && ReferenceEquals(tracked, proc))
-                    _runningGameProcesses.Remove(game.Id);
+                if (_runningGameProcesses.TryGetValue(trackingKey, out var tracked) && ReferenceEquals(tracked, proc))
+                    _runningGameProcesses.Remove(trackingKey);
                 App.Library.ReloadExternalChanges();
                 RefreshCurrentView();
             });

@@ -2,6 +2,8 @@
 sampler2D input : register(s0);
 float2 SourceSize : register(c0);
 float2 OutputSize : register(c1);
+float NativeRowsMode : register(c4);
+float2 InterlaceParams : register(c5);
 
 float Sinc(float x)
 {
@@ -72,15 +74,17 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 {
     float2 src = max(SourceSize, float2(1.0, 1.0));
     float2 outSz = max(OutputSize, float2(1.0, 1.0));
-    float scanDiv = (src.y >= 640.0 && src.x < src.y) ? 3.0
-                  : ((src.y >= 440.0 && (src.x >= src.y || src.y >= 480.0)) ? 2.0 : 1.0);
+    float scanDiv = (NativeRowsMode > 0.5) ? 1.0
+                  : ((src.y >= 640.0 && src.x < src.y) ? 3.0
+                  : ((src.y >= 440.0 && (src.x >= src.y || src.y >= 480.0)) ? 2.0 : 1.0));
     float scanH = src.y / scanDiv;
 
     float2 pos = Warp(uv);
     float2 edgeDist = min(pos, 1.0 - pos);
     float maskEdge = smoothstep(0.0, 0.006, edgeDist.x) * smoothstep(0.0, 0.008, edgeDist.y);
 
-    float py = pos.y * scanH;
+    float isInterlaced = (NativeRowsMode > 0.5 && src.y >= 440.0 && InterlaceParams.y > 0.005) ? InterlaceParams.y : 0.0;
+    float py = pos.y * scanH + (InterlaceParams.x * 0.34 * isInterlaced);
     float rowCenter = floor(py - 0.5);
     float fy = (py - 0.5) - rowCenter;
     float fwY = clamp(max(abs(ddy(py)), scanH / outSz.y), 0.04, 0.95);
@@ -101,6 +105,13 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float s2 = Sinc(2.0 * fwY) * smoothstep(3.4, 5.5, yScale);
     float scanWave = 1.0 + scanStrength * bloom * (s1 * cos(phase) + 0.18 * s2 * cos(2.0 * phase));
     col *= max(scanWave, 0.22);
+
+    // Subtle 50Hz alternating even/odd field shimmer on true interlaced Amiga screens (1084S feel)
+    if (isInterlaced > 0.005)
+    {
+        float fieldSign = (fmod(max(floor(py), 0.0), 2.0) < 0.5) ? 1.0 : -1.0;
+        col *= 1.0 + fieldSign * InterlaceParams.x * 0.20 * isInterlaced;
+    }
 
     // Physical-pixel-locked Aperture Grille RGB triad (OutputSize passed in physical device pixels)
     float pxCol = floor(uv.x * outSz.x + 0.001);

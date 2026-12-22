@@ -80,6 +80,8 @@ public partial class GameCanvasView : UserControl
     private double _rfNoise = AppSettings.DefaultRfNoise;
     private double _rfChromaGhost = AppSettings.DefaultRfChromaGhost;
     private double _rfPhase;
+    private int _interlaceField = 1;
+    private double _interlaceFlicker = AppSettings.DefaultInterlaceFlicker;
     private string? _activeOverlayPath;
     private BezelLayout? _activeBezelLayout;
     private BitmapSource? _activeDeviceBezelImage;
@@ -94,10 +96,16 @@ public partial class GameCanvasView : UserControl
     private readonly List<string> _slotDiskNames = new();
     private readonly string?[] _amigaDrivePaths = new string?[4];
     private readonly string?[] _amigaDriveLabels = new string?[4];
+    private readonly List<string> _amigaTempFiles = new();
     private string? _amigaHddPath;
     private string? _amigaHddLabel;
     private int _selectedAmigaDrive;
-    private bool _amigaDrivesDirty;
+    private int _amigaDirtyCount;
+    private bool _amigaDrivesDirty
+    {
+        get => _amigaDirtyCount > 0;
+        set => _amigaDirtyCount = value ? Math.Max(1, _amigaDirtyCount + 1) : 0;
+    }
 
     private int _framePending;
 
@@ -615,6 +623,8 @@ public partial class GameCanvasView : UserControl
         _amigaHddLabel = null;
         _selectedAmigaDrive = 0;
         _amigaDrivesDirty = false;
+        if (!_isReloadingInPlace)
+            CleanupAmigaTempFiles();
         DiskBtn.Visibility = Visibility.Collapsed;
         OverlayBtn.Visibility = Visibility.Collapsed;
         Interlocked.Exchange(ref _framePending, 0);
@@ -817,6 +827,11 @@ public partial class GameCanvasView : UserControl
             {
                 _rfPhase = (_rfPhase + 0.09) % 6283.185;
                 _activeShader.FlickerPhase = _rfPhase;
+            }
+            else if (!_isVectorActive && _currentFilter == VideoFilterMode.CrtScanlines && _activeShader != null && IsAmigaNativeRowsActive())
+            {
+                _interlaceField = -_interlaceField;
+                _activeShader.OverlayParams = new Point(_interlaceField, _interlaceFlicker);
             }
         }
         finally
@@ -1042,6 +1057,12 @@ public partial class GameCanvasView : UserControl
             ShowToast(_cursorLocked
                 ? "Cursore catturato — tracking mouse attivo (F8 per rilasciare)"
                 : "Cursore rilasciato — tracking mouse in pausa (F8 per riattivare)");
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.F9 && DiskBtn.Visibility == Visibility.Visible)
+        {
+            DiskMenu_Click(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
@@ -1531,6 +1552,8 @@ public partial class GameCanvasView : UserControl
 
         if (_currentFilter == VideoFilterMode.CrtRfAntenna)
             AppendRfEditorToFilterPopup();
+        else if (_currentFilter == VideoFilterMode.CrtScanlines && IsAmigaNativeRowsActive())
+            AppendInterlaceEditorToFilterPopup();
 
         if (_currentSystem?.Id == "arcade" && _currentGame != null)
         {
@@ -2041,6 +2064,13 @@ public partial class GameCanvasView : UserControl
                 _activeShader.BeamSettings = new Point3D(_rfTuning, _rfNoise, _rfChromaGhost);
                 _activeShader.FlickerPhase = _rfPhase;
             }
+            else if (_activeShader != null && _currentFilter == VideoFilterMode.CrtScanlines)
+            {
+                bool nativeRows = IsAmigaNativeRowsActive();
+                _interlaceFlicker = Math.Clamp(App.Library.Settings.InterlaceFlicker, 0.0, 1.0);
+                _activeShader.FlickerPhase = nativeRows ? 1.0 : 0.0;
+                _activeShader.OverlayParams = new Point(_interlaceField, nativeRows ? _interlaceFlicker : 0.0);
+            }
             GameImage.Effect = _activeShader;
             SyncShaderSizes();
         }
@@ -2049,6 +2079,69 @@ public partial class GameCanvasView : UserControl
             _activeShader = null;
             GameImage.Effect = null;
         }
+    }
+
+    private void AppendInterlaceEditorToFilterPopup()
+    {
+        FilterOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Height = 1,
+            Fill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            Margin = new Thickness(6, 8, 6, 6)
+        });
+
+        var headerGrid = new Grid { Margin = new Thickness(8, 0, 8, 6) };
+        headerGrid.Children.Add(new TextBlock
+        {
+            Text = "CRT Interlacciato (512i)",
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 238)),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var resetBtn = new Button
+        {
+            Content = "Reset",
+            Focusable = false,
+            Style = (Style)FindResource("ToolbarButtonStyle"),
+            Padding = new Thickness(8, 2, 8, 2),
+            FontSize = 10.5,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        headerGrid.Children.Add(resetBtn);
+        FilterOptionsPanel.Children.Add(headerGrid);
+
+        _interlaceFlicker = Math.Clamp(App.Library.Settings.InterlaceFlicker, 0.0, 1.0);
+        var (flickerSlider, _) = AddPopupBeamRow("Vibrazione / Flicker", 0.00, 1.00, 0.05, _interlaceFlicker,
+            v => v <= 0.01 ? "Spento" : $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _interlaceFlicker = v;
+                App.Library.Settings.InterlaceFlicker = v;
+                if (_activeShader != null && _currentFilter == VideoFilterMode.CrtScanlines)
+                    _activeShader.OverlayParams = new Point(_interlaceField, _interlaceFlicker);
+                App.Library.ScheduleSave();
+            });
+
+        resetBtn.Click += (_, _) =>
+        {
+            _interlaceFlicker = AppSettings.DefaultInterlaceFlicker;
+            App.Library.Settings.InterlaceFlicker = _interlaceFlicker;
+            flickerSlider.Value = _interlaceFlicker;
+            if (_activeShader != null && _currentFilter == VideoFilterMode.CrtScanlines)
+                _activeShader.OverlayParams = new Point(_interlaceField, _interlaceFlicker);
+            App.Library.ScheduleSave();
+        };
+    }
+
+    private bool IsAmigaNativeRowsActive()
+    {
+        if (_currentSystem?.Id != "amiga" || _currentGame == null)
+            return false;
+        var opts = new Dictionary<string, string>(_currentSystem.CoreOptions, StringComparer.OrdinalIgnoreCase);
+        App.Library.Settings.ApplyHardwareOverrides(_currentSystem.Id, _currentGame.Id, opts);
+        return !opts.TryGetValue("puae_video_vresolution", out string? vres) ||
+               !string.Equals(vres, "single", StringComparison.OrdinalIgnoreCase);
     }
 
     private void Controls_Click(object sender, RoutedEventArgs e)
@@ -2599,6 +2692,9 @@ public partial class GameCanvasView : UserControl
         {
             case "amiga":
             {
+                if (hwOpts.TryGetValue("openemu_amiga_machine", out string? amigaMachine) &&
+                    string.Equals(amigaMachine, "A1000", StringComparison.OrdinalIgnoreCase))
+                    return "amiga_a1000";
                 if (hwOpts.TryGetValue("puae_model", out string? model) && !string.IsNullOrWhiteSpace(model))
                 {
                     if (model.StartsWith("A600", StringComparison.OrdinalIgnoreCase)) return "amiga_a600";
@@ -2738,6 +2834,7 @@ public partial class GameCanvasView : UserControl
                 string sourceLabel = systemBezelKey switch
                 {
                     "c64_breadbin" => "C64 Breadbin (TheNamec 4K)",
+                    "amiga_a1000" => "Amiga 1000 (TheNamec 4K)",
                     "amiga_a600" => "Amiga 600 (TheNamec 4K)",
                     "amiga_a1200" => "Amiga 1200 (TheNamec 4K)",
                     "amiga_a4000" => "Amiga 4000 (Custom 4K)",
@@ -3356,6 +3453,8 @@ public partial class GameCanvasView : UserControl
         _amigaHddLabel = null;
         _selectedAmigaDrive = 0;
         _amigaDrivesDirty = false;
+        if (!_isReloadingInPlace)
+            CleanupAmigaTempFiles();
         if (string.IsNullOrEmpty(romPath)) return;
         string ext = System.IO.Path.GetExtension(romPath).ToLowerInvariant();
         if (ext == ".m3u" && System.IO.File.Exists(romPath))
@@ -3439,19 +3538,39 @@ public partial class GameCanvasView : UserControl
             : System.IO.Path.GetFileNameWithoutExtension(filePath);
     }
 
+    private void CleanupAmigaTempFiles()
+    {
+        foreach (string tmp in _amigaTempFiles)
+        {
+            try { if (System.IO.File.Exists(tmp)) System.IO.File.Delete(tmp); } catch { }
+        }
+        _amigaTempFiles.Clear();
+    }
+
     private void RefreshDiskPopup()
     {
         var st = _host.GetDiskStatus();
-        DiskEjectBtn.Content = st.IsEjected ? "⏏ Inserisci" : "⏏ Espelli";
-        if (_currentSystem?.Id == "amiga")
+        bool isAmiga = _currentSystem?.Id == "amiga";
+        DiskPopupTitleText.Text = isAmiga
+            ? "Gestione Dischi — Amiga"
+            : $"Gestione Dischi — {_currentSystem?.ShortName ?? "Sistema"}";
+        DiskLiveHeaderText.Text = isAmiga
+            ? "DF0: ATTIVO ORA (CAMBIO A CALDO)"
+            : "DISCO ATTIVO ORA (CAMBIO A CALDO)";
+        DiskEjectBtn.Content = isAmiga
+            ? (st.IsEjected ? "⏏ Inserisci DF0:" : "⏏ Espelli DF0:")
+            : (st.IsEjected ? "⏏ Inserisci" : "⏏ Espelli");
+
+        if (isAmiga)
         {
             int floppyCount = _amigaDrivePaths.Count(p => !string.IsNullOrEmpty(p));
             bool hasHd = !string.IsNullOrEmpty(_amigaHddPath);
+            string floppyWord = floppyCount == 1 ? "1 floppy montato" : $"{floppyCount} floppy montati";
             DiskStatusText.Text = (floppyCount, hasHd) switch
             {
                 (0, false) => "Nessun supporto montato",
-                ( > 0, true) => $"{floppyCount} floppy • HD0 montato",
-                ( > 0, false) => $"{floppyCount} unità floppy montate",
+                ( > 0, true) => $"{floppyWord} • HD0 montato • Stato live PUAE",
+                ( > 0, false) => $"{floppyWord} • Stato live PUAE",
                 (0, true) => "HD0 montato (boot da Hard Disk)",
                 _ => "Nessun supporto montato"
             };
@@ -3463,6 +3582,22 @@ public partial class GameCanvasView : UserControl
                 : st.IsEjected
                     ? $"Sportello aperto ({st.Count} dischi)"
                     : $"Disco attivo: {st.CurrentIndex + 1} / {st.Count}";
+        }
+
+        // Update live DF0:/active disc indicator box
+        if (st.Count == 0 || st.IsEjected)
+        {
+            DiskLiveDot.Fill = new SolidColorBrush(Color.FromRgb(235, 168, 72));
+            DiskLiveNameText.Text = st.Count == 0 ? "(Nessun disco)" : "(Sportello aperto)";
+        }
+        else
+        {
+            DiskLiveDot.Fill = new SolidColorBrush(Color.FromRgb(80, 225, 140));
+            int curIdx = (int)st.CurrentIndex;
+            string curLabel = curIdx >= 0 && curIdx < st.Labels.Count ? st.Labels[curIdx] : $"Disco {curIdx + 1}";
+            if (curLabel.StartsWith("Disco ", StringComparison.OrdinalIgnoreCase) && curIdx < _slotDiskNames.Count && !string.IsNullOrWhiteSpace(_slotDiskNames[curIdx]))
+                curLabel = _slotDiskNames[curIdx];
+            DiskLiveNameText.Text = curLabel;
         }
 
         DiskListPanel.Children.Clear();
@@ -3481,12 +3616,12 @@ public partial class GameCanvasView : UserControl
                 Margin = new Thickness(0, 0, 0, 4),
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(10, 0, 10, 0),
-                Content = isCurrent ? $"●  {slotName}" : $"    {slotName}",
-                Foreground = new SolidColorBrush(isCurrent ? Color.FromRgb(120, 184, 255) : Color.FromRgb(236, 238, 242)),
-                Background = new SolidColorBrush(isCurrent ? Color.FromRgb(42, 54, 78) : Color.FromRgb(38, 41, 52)),
-                BorderBrush = new SolidColorBrush(isCurrent ? Color.FromRgb(82, 136, 220) : Color.FromRgb(64, 69, 86)),
+                Content = isCurrent ? $"●  {slotName}  (inserito)" : $"    {slotName}",
+                Foreground = new SolidColorBrush(isCurrent ? Color.FromRgb(135, 200, 255) : Color.FromRgb(230, 234, 242)),
+                Background = new SolidColorBrush(isCurrent ? Color.FromRgb(38, 58, 84) : Color.FromRgb(34, 38, 49)),
+                BorderBrush = new SolidColorBrush(isCurrent ? Color.FromRgb(90, 150, 225) : Color.FromRgb(62, 68, 84)),
                 BorderThickness = new Thickness(1),
-                FontSize = 11.5,
+                FontSize = 11,
                 ToolTip = slotName
             };
             string toastName = slotName;
@@ -3494,8 +3629,12 @@ public partial class GameCanvasView : UserControl
             {
                 if (_host.SwitchDisk(idx))
                 {
+                    if (isAmiga && idx < 4 && !string.IsNullOrEmpty(toastName))
+                    {
+                        _amigaDriveLabels[0] = toastName;
+                    }
                     RefreshDiskPopup();
-                    ShowToast($"Inserito: {toastName}");
+                    ShowToast($"Inserito in DF0: {toastName}");
                 }
             };
             DiskListPanel.Children.Add(btn);
@@ -3522,7 +3661,7 @@ public partial class GameCanvasView : UserControl
             : new SolidColorBrush(Color.FromRgb(64, 70, 86));
         ApplyMultiDriveBtn.Foreground = Brushes.White;
         ApplyMultiDriveBtn.Content = _amigaDrivesDirty
-            ? "▶ Applica unità e riavvia *"
+            ? (_amigaDirtyCount == 1 ? "▶ Applica unità e riavvia  (1 modifica)" : $"▶ Applica unità e riavvia  ({_amigaDirtyCount} modifiche)")
             : "▶ Applica unità e riavvia";
 
         AmigaDrivesListPanel.Children.Clear();
@@ -3671,6 +3810,7 @@ public partial class GameCanvasView : UserControl
         if (hasHd)
         {
             string tempUae = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"openemuwin_amiga_cfg_{Guid.NewGuid():N}.uae");
+            _amigaTempFiles.Add(tempUae);
             var uaeLines = new List<string>
             {
                 $"hardfile2=rw,DH0:{_amigaHddPath},32,1,2,512,0,,uae0"
@@ -3698,6 +3838,7 @@ public partial class GameCanvasView : UserControl
         else if (assigned.Count > 1)
         {
             string tempM3u = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"openemuwin_amiga_drives_{Guid.NewGuid():N}.m3u");
+            _amigaTempFiles.Add(tempM3u);
             System.IO.File.WriteAllLines(tempM3u, assigned.Select(a => a.Path));
             targetRomPath = tempM3u;
         }
@@ -3780,8 +3921,20 @@ public partial class GameCanvasView : UserControl
             }
         }
 
+        bool isAmiga = _currentSystem?.Id == "amiga";
+        if (isAmiga)
+        {
+            string slotLabel = _selectedAmigaDrive == 4 ? "HD0:" : $"DF{Math.Clamp(_selectedAmigaDrive, 0, 3)}:";
+            DiskLibraryHintText.Text = $"Clic = {slotLabel} • Tasto blu = DF0: a caldo";
+        }
+        else
+        {
+            DiskLibraryHintText.Text = "Clic = inserisci subito";
+        }
+
         if (candidates.Count == 0)
         {
+            DiskLibraryCountText.Visibility = Visibility.Collapsed;
             DiskLibraryListPanel.Children.Add(new TextBlock
             {
                 Text = string.IsNullOrEmpty(filter)
@@ -3795,7 +3948,19 @@ public partial class GameCanvasView : UserControl
             return;
         }
 
-        foreach (var item in candidates.Take(80))
+        const int maxShown = 80;
+        if (candidates.Count > maxShown)
+        {
+            DiskLibraryCountText.Text = $"Mostrati {maxShown} di {candidates.Count} file • usa la ricerca per filtrare";
+            DiskLibraryCountText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DiskLibraryCountText.Text = $"{candidates.Count} file disponibili";
+            DiskLibraryCountText.Visibility = Visibility.Visible;
+        }
+
+        foreach (var item in candidates.Take(maxShown))
         {
             bool isHdf = item.FilePath.EndsWith(".hdf", StringComparison.OrdinalIgnoreCase);
             bool showQuickHotSwap = _currentSystem?.Id == "amiga" && !isHdf;
@@ -3871,14 +4036,15 @@ public partial class GameCanvasView : UserControl
                 var zapBtn = new Button
                 {
                     Focusable = false,
-                    Width = 27,
+                    Width = 76,
                     Height = 27,
                     Margin = new Thickness(4, 0, 0, 0),
-                    Content = "⚡",
-                    FontSize = 11,
-                    Foreground = new SolidColorBrush(Color.FromRgb(120, 200, 255)),
-                    Background = new SolidColorBrush(Color.FromRgb(30, 42, 60)),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(64, 96, 140)),
+                    Content = "DF0: rapido",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(145, 208, 255)),
+                    Background = new SolidColorBrush(Color.FromRgb(28, 48, 72)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(72, 126, 190)),
                     BorderThickness = new Thickness(1),
                     ToolTip = "Inserisci subito a caldo in DF0: senza riavviare"
                 };

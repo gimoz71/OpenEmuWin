@@ -104,6 +104,7 @@ public class OverlayService
     private static readonly Dictionary<string, string> ExternalSystemBezelUrls = new(StringComparer.OrdinalIgnoreCase)
     {
         ["c64_breadbin"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_C64-Breadbin/assets/overlay_curved_day.png",
+        ["amiga_a1000"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga1000/assets/overlay_curved_day.png",
         ["amiga_a600"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga600/assets/overlay_curved_day.png",
         ["amiga_a1200"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga1200/assets/overlay_curved_day.png",
         ["amiga_cd32"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_AmigaCD32/assets/overlay_curved_day.png",
