@@ -120,6 +120,12 @@ public partial class HardwareConfigWindow : Window
                 new("single", "Single Line (stabile / senza flicker)"),
                 new("double", "Double Line (Interlaced nitido / Workbench)"),
             }),
+            new("puae_joyport_order", "Ordine Porte Joystick", "Scambia Porta 1 e Porta 2 se un gioco cerca il joystick sull'altra porta", new()
+            {
+                new("", "Predefinito (1234 — Standard)"),
+                new("1234", "Standard (P1 → Porta Joystick, P2 → Porta Mouse)"),
+                new("2143", "Invertito (scambia P1 e P2)"),
+            }),
         },
         "dos" => new List<OptionSpec>
         {

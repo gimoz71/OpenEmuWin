@@ -330,7 +330,23 @@ public partial class ControllerDiagramControl : UserControl
 
             if (detected != null)
             {
-                _profile.GamepadMap[_listeningButton.Value] = detected;
+                var target = _listeningButton.Value;
+                bool targetIsStick = target is RetroButton.LStickUp or RetroButton.LStickDown or RetroButton.LStickLeft or RetroButton.LStickRight
+                                           or RetroButton.RStickUp or RetroButton.RStickDown or RetroButton.RStickLeft or RetroButton.RStickRight;
+                // Clear conflicting duplicate bindings on other non-stick buttons (e.g. hidden L/R on Amiga
+                // colliding with newly assigned Fuoco 1 / Fuoco 2 on USB arcade encoders).
+                if (!targetIsStick)
+                {
+                    foreach (var otherKey in _profile.GamepadMap.Keys.ToList())
+                    {
+                        if (otherKey == target) continue;
+                        bool otherIsStick = otherKey is RetroButton.LStickUp or RetroButton.LStickDown or RetroButton.LStickLeft or RetroButton.LStickRight
+                                                     or RetroButton.RStickUp or RetroButton.RStickDown or RetroButton.RStickLeft or RetroButton.RStickRight;
+                        if (!otherIsStick && string.Equals(_profile.GamepadMap[otherKey], detected, StringComparison.OrdinalIgnoreCase))
+                            _profile.GamepadMap[otherKey] = "";
+                    }
+                }
+                _profile.GamepadMap[target] = detected;
                 _listeningButton = null;
                 ListenPromptText.Text = $"✓ Assegnato: {UsbJoystickReader.FormatBindingLabel(detected)}";
                 ListenPromptText.Foreground = new SolidColorBrush(Color.FromRgb(76, 195, 138));

@@ -1275,6 +1275,8 @@ public class ConsoleSystem
             {
                 ["puae_model"] = "auto",
                 ["puae_video_standard"] = "PAL",
+                ["puae_joyport"] = "joystick",
+                ["puae_joyport_order"] = "1234",
                 ["puae_mapper_vkbd"] = "none"
             }
         },

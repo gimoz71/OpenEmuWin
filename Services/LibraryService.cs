@@ -1216,7 +1216,6 @@ public class LibraryService
         diskSettings.GameOverlayOpacityOverrides = new Dictionary<string, double>(Settings.GameOverlayOpacityOverrides);
         diskSettings.GameCustomOverlays = new Dictionary<string, string>(Settings.GameCustomOverlays);
         diskSettings.Volume = Settings.Volume;
-        diskSettings.SystemControls = Settings.SystemControls;
         diskSettings.MaintainAspectRatio = Settings.MaintainAspectRatio;
         diskSettings.IntegerScaling = Settings.IntegerScaling;
         diskSettings.AutoSaveOnExit = Settings.AutoSaveOnExit;

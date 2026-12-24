@@ -775,6 +775,15 @@ public sealed class LibretroHost : IDisposable
                 }
             }
 
+            if (_retroSetControllerPortDevice != null)
+            {
+                for (uint p = 0; p < MaxInputPorts; p++)
+                {
+                    try { _retroSetControllerPortDevice(p, LibretroNative.RETRO_DEVICE_JOYPAD); }
+                    catch { }
+                }
+            }
+
             LoadSram();
 
             var avInfo = new LibretroNative.RetroSystemAvInfo();
