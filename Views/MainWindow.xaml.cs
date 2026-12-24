@@ -353,6 +353,7 @@ public partial class MainWindow : Window
         App.Library.GameArtUpdated += OnGameArtUpdated;
         App.Library.GameMetadataUpdated += OnGameMetadataUpdated;
 
+        Title = GetAppTitle();
         RebuildSidebar();
         RefreshCurrentView();
 
@@ -2957,7 +2958,7 @@ public partial class MainWindow : Window
             GameCanvas.StopGame();
             GameCanvas.Visibility = Visibility.Collapsed;
             LibraryShell.Visibility = Visibility.Visible;
-            Title = "OpenEmuWin";
+            Title = GetAppTitle();
             string extraHint = system.Id == "arcade"
                 ? $"\n\nCore attivo: {usedCore.Name}.\nPer i giochi Arcade/MAME assicurati che il romset sia compatibile e che eventuali parent/BIOS (es. neogeo.zip) siano nella stessa cartella delle ROM o in BIOS. Puoi cambiare core Arcade in Preferenze → Gioco o Core."
                 : "";
@@ -3041,12 +3042,19 @@ public partial class MainWindow : Window
         return true;
     }
 
+    private static string GetAppTitle()
+    {
+        var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+        string ver = v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.9";
+        return $"OpenEmuWin v{ver}";
+    }
+
     private void OnGameStopRequested()
     {
         if (_isFullscreen) ToggleFullscreen();
         GameCanvas.Visibility = Visibility.Collapsed;
         LibraryShell.Visibility = Visibility.Visible;
-        Title = "OpenEmuWin";
+        Title = GetAppTitle();
         RefreshCurrentView();
     }
 

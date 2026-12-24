@@ -507,12 +507,12 @@
             </StackPanel>
         </Border>
 
-        <!-- Multi-Floppy / Multi-Disc Control Popup -->
+        <!-- Multi-Floppy / Multi-Disc Control Popup (auto-sized, single clean scrollbar) -->
         <Border x:Name="DiskPopup"
                 VerticalAlignment="Bottom"
                 HorizontalAlignment="Center"
-                Margin="140,0,0,88"
-                Width="400"
+                Margin="140,20,0,88"
+                Width="410"
                 Background="#F4161922"
                 BorderBrush="#3A4154"
                 BorderThickness="1"
@@ -522,8 +522,15 @@
             <Border.Effect>
                 <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.78" Color="Black"/>
             </Border.Effect>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
                     <TextBlock x:Name="DiskPopupTitleText" Text="Gestione Dischi / Floppy" FontSize="13.5" FontWeight="Bold" Foreground="White"/>
                     <TextBlock x:Name="DiskStatusText" Text="Nessun disco" FontSize="11" Foreground="#A0AABB" Margin="0,2,0,10"/>
 
@@ -581,8 +588,10 @@
                                     Click="ApplyMultiDrive_Click"/>
                         </StackPanel>
                     </Border>
+                </StackPanel>
 
-                    <!-- Section 3: Library Picker -->
+                <!-- Section 3 Header + Search -->
+                <StackPanel Grid.Row="1">
                     <Grid Margin="0,0,0,5">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -599,12 +608,15 @@
                                    FontSize="11" Foreground="#788090" VerticalAlignment="Center" Margin="9,0,0,0"
                                    IsHitTestVisible="False"/>
                     </Grid>
-                    <ScrollViewer MaxHeight="165" VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="DiskLibraryListPanel"/>
-                    </ScrollViewer>
-                    <TextBlock x:Name="DiskLibraryCountText" Text="" FontSize="9.5" Foreground="#788090" Margin="2,5,0,0" Visibility="Collapsed"/>
                 </StackPanel>
-            </ScrollViewer>
+
+                <!-- Single Scrollable Library List (auto-fits available popup height) -->
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MinHeight="90">
+                    <StackPanel x:Name="DiskLibraryListPanel"/>
+                </ScrollViewer>
+
+                <TextBlock x:Name="DiskLibraryCountText" Grid.Row="3" Text="" FontSize="9.5" Foreground="#788090" Margin="2,5,0,0" Visibility="Collapsed"/>
+            </Grid>
         </Border>
 
         <!-- Authentic OpenEmu Floating Translucent HUD Pill -->

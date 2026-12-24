@@ -3549,6 +3549,8 @@ public partial class GameCanvasView : UserControl
 
     private void RefreshDiskPopup()
     {
+        if (ActualHeight > 240)
+            DiskPopup.MaxHeight = Math.Max(360, ActualHeight - 116);
         var st = _host.GetDiskStatus();
         bool isAmiga = _currentSystem?.Id == "amiga";
         DiskPopupTitleText.Text = isAmiga

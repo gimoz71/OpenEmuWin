@@ -143,6 +143,13 @@
                             <TextBlock Text="Core" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </RadioButton>
+
+                    <RadioButton x:Name="TabAboutBtn" GroupName="PrefTabs" Style="{StaticResource PrefSegmentTabStyle}" Checked="TabChanged">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="ℹ" FontSize="16" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Info" FontSize="11.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </RadioButton>
                 </UniformGrid>
             </Border>
         </Border>
@@ -743,6 +750,104 @@
                                  Foreground="{StaticResource AccentBlueBrush}" Background="#252830" BorderThickness="0"/>
                 </StackPanel>
             </Grid>
+
+            <!-- 5. ABOUT / LINKS TAB -->
+            <ScrollViewer x:Name="PanelAbout" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <!-- App Card -->
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="10" Padding="18,16" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Image Source="pack://application:,,,/OpenEmuWin;component/Assets/AppIcon.ico" Width="48" Height="48" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="OpenEmuWin" FontSize="18" FontWeight="Bold" Foreground="White"/>
+                                    <Border Background="#1F3A5E" BorderBrush="#467EC2" BorderThickness="1" CornerRadius="6" Padding="7,1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="AboutVersionText" Text="v1.9.6" FontSize="11" FontWeight="SemiBold" Foreground="#90C8FF"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="Ispirato a OpenEmu per macOS — frontend retro-gaming e libreria multi-sistema per Windows basata su Libretro." FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,10"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Repository GitHub" Style="{StaticResource AccentButtonStyle}" Height="28" Padding="12,0" FontSize="11.5" Margin="0,0,8,0"
+                                            Tag="https://github.com/gimoz71/OpenEmuWin" Click="OpenExternalLink_Click"/>
+                                    <Button Content="Release e aggiornamenti" Style="{StaticResource SubtleButtonStyle}" Height="28" Padding="12,0" FontSize="11.5"
+                                            Tag="https://github.com/gimoz71/OpenEmuWin/releases" Click="OpenExternalLink_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Credits & Upstream Links -->
+                    <TextBlock Text="RISORSE, CORE &amp; CREDITI" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="2,4,0,6"/>
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,4">
+                                <StackPanel Margin="0,0,72,0">
+                                    <TextBlock Text="OpenEmu (macOS) — Progetto originale" FontSize="12.5" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock Text="Ringraziamenti speciali al team e allo sviluppatore originale di OpenEmu per il design e l'ispirazione." FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Button Content="Apri" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" Height="25" Padding="12,0" FontSize="11"
+                                        Tag="https://github.com/OpenEmu/OpenEmu" Click="OpenExternalLink_Click"/>
+                            </Grid>
+                            <Rectangle Height="1" Fill="#262932" Margin="0,6"/>
+                            <Grid Margin="0,4">
+                                <StackPanel>
+                                    <TextBlock Text="Libretro / RetroArch Buildbot" FontSize="12.5" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock Text="Core di emulazione e risorse ufficiali (Dolphin, PPSSPP, blueMSX, ecc.)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Button Content="Apri" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" Height="25" Padding="12,0" FontSize="11"
+                                        Tag="https://buildbot.libretro.com/" Click="OpenExternalLink_Click"/>
+                            </Grid>
+                            <Rectangle Height="1" Fill="#262932" Margin="0,6"/>
+                            <Grid Margin="0,4">
+                                <StackPanel>
+                                    <TextBlock Text="Libretro Thumbnails" FontSize="12.5" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock Text="Copertine box art scaricate automaticamente per console e computer" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Button Content="Apri" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" Height="25" Padding="12,0" FontSize="11"
+                                        Tag="https://github.com/libretro-thumbnails" Click="OpenExternalLink_Click"/>
+                            </Grid>
+                            <Rectangle Height="1" Fill="#262932" Margin="0,6"/>
+                            <Grid Margin="0,4">
+                                <StackPanel>
+                                    <TextBlock Text="Duimon RetroArch Overlays" FontSize="12.5" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock Text="Bezel CRT curvi 4K per console, TV e home computer" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Button Content="Apri" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" Height="25" Padding="12,0" FontSize="11"
+                                        Tag="https://github.com/Duimon/Retroarch-Overlays" Click="OpenExternalLink_Click"/>
+                            </Grid>
+                            <Rectangle Height="1" Fill="#262932" Margin="0,6"/>
+                            <Grid Margin="0,4">
+                                <StackPanel>
+                                    <TextBlock Text="TheNamec Mega Bezel Commodore Pack" FontSize="12.5" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock Text="Bezel CRT curvi 4K per Commodore 64 Breadbin, Amiga 1000/600/1200 e CD32" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Button Content="Apri" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" Height="25" Padding="12,0" FontSize="11"
+                                        Tag="https://github.com/TheNamec/megabezel-commodore-pack" Click="OpenExternalLink_Click"/>
+                            </Grid>
+                            <Rectangle Height="1" Fill="#262932" Margin="0,6"/>
+                            <Grid Margin="0,4">
+                                <StackPanel>
+                                    <TextBlock Text="MAME Realistic Bezel Artwork" FontSize="12.5" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock Text="Artwork e bezel cabinato arcade (.lay + PNG)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <Button Content="Apri" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" Height="25" Padding="12,0" FontSize="11"
+                                        Tag="https://github.com/estefan3112/MAME-Realistic-Bezel-Artwork" Click="OpenExternalLink_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Open Source Libraries -->
+                    <TextBlock Text="LIBRERIE OPEN SOURCE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="2,4,0,6"/>
+                    <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                        <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" LineHeight="19"
+                                   Text=".NET 8 / WPF • SharpCompress • Microsoft.Data.Sqlite &amp; SQLitePCLRaw • NAudio • Metadati via OpenVGDB, Wikipedia &amp; Wikidata"/>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Window>

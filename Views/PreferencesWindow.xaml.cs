@@ -33,6 +33,9 @@ public partial class PreferencesWindow : Window
         PopulateGameplayTab(initialControlsSystemId);
         PopulateControlsTab(initialControlsSystemId);
         PopulateCoresTab();
+        var ver = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+        if (ver != null)
+            AboutVersionText.Text = $"v{ver.Major}.{ver.Minor}.{ver.Build}";
         _isInitializing = false;
 
         if (initialTab == "Controls")
@@ -41,6 +44,8 @@ public partial class PreferencesWindow : Window
             TabCoresBtn.IsChecked = true;
         else if (initialTab == "Gameplay")
             TabGameplayBtn.IsChecked = true;
+        else if (initialTab == "About")
+            TabAboutBtn.IsChecked = true;
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -55,6 +60,16 @@ public partial class PreferencesWindow : Window
         PanelGameplay.Visibility = TabGameplayBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelControls.Visibility = TabControlsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelCores.Visibility = TabCoresBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelAbout.Visibility = TabAboutBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OpenExternalLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string url } && !string.IsNullOrWhiteSpace(url))
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch { }
+        }
     }
 
     // =========================================================================

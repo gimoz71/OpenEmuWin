@@ -1,6 +1,6 @@
 # OpenEmu for Windows (`OpenEmuWin`)
 
-Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x64), costruito in **.NET 8 / WPF** con look & feel autentico ispirato a **OpenEmu**.
+Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x64), costruito in **.NET 8 / WPF** con design e UX ispirati al progetto originale [**OpenEmu** per macOS](https://github.com/OpenEmu/OpenEmu).
 
 ---
 
@@ -116,6 +116,7 @@ dotnet build OpenEmuWin.sln -c Release
 | :--- | :--- |
 | `F5` | Salvataggio rapido (Quick Save) |
 | `F7` | Caricamento ultimo stato (Quick Load) |
+| `F9` | Apri / chiudi **Gestione Dischi / Floppy** *(anche con Tastiera ON)* |
 | `F11` | Schermo intero (attiva / disattiva) |
 | `F12` / `Shift+F12` | Scatta screenshot (`Shift+F12` include shader CRT / Overlay) |
 | `Ctrl+P` / `Pausa` | Metti in pausa / riprendi (`Spazio` riprende quando in pausa) |
@@ -123,6 +124,17 @@ dotnet build OpenEmuWin.sln -c Release
 | `Scroll Lock` | Attiva / disattiva **Tastiera PC Passthrough** *(Home Computer)* |
 | `Ctrl + Alt` | Rilascia il mouse desktop catturato dall'emulatore *(Home Computer)* |
 | `Esc` | Chiudi popup / esci da schermo intero / chiudi gioco |
+
+---
+
+## Crediti e ringraziamenti
+
+- [**OpenEmu (macOS)**](https://github.com/OpenEmu/OpenEmu) — progetto originale a cui OpenEmuWin si ispira per design, organizzazione della libreria ed esperienza utente. Un ringraziamento speciale al team e agli sviluppatori originali.
+- [**Libretro / RetroArch Buildbot**](https://buildbot.libretro.com/) — core di emulazione e risorse ufficiali (Dolphin, PPSSPP, blueMSX, ecc.).
+- [**Libretro Thumbnails**](https://github.com/libretro-thumbnails) — copertine box art scaricate automaticamente.
+- [**Duimon RetroArch Overlays**](https://github.com/Duimon/Retroarch-Overlays) — bezel CRT curvi 4K per console, TV e home computer.
+- [**TheNamec Mega Bezel Commodore Pack**](https://github.com/TheNamec/megabezel-commodore-pack) — bezel CRT curvi 4K per Commodore 64 Breadbin, Amiga 1000/600/1200 e CD32.
+- [**MAME Realistic Bezel Artwork**](https://github.com/estefan3112/MAME-Realistic-Bezel-Artwork) — artwork e bezel cabinato arcade (`.lay` + PNG).
 
 ---
 
