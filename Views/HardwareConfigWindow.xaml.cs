@@ -324,13 +324,22 @@ public partial class HardwareConfigWindow : Window
 
         var specs = GetSpecsForSystem(_system.Id);
         var currentMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (_game != null && App.Library.Settings.GameHardwareOptions.TryGetValue(_game.Id, out var gMap))
-        {
-            foreach (var kv in gMap) currentMap[kv.Key] = kv.Value;
-        }
-        else if (_game == null && App.Library.Settings.SystemHardwareOptions.TryGetValue(_system.Id, out var sMap))
+        // Always start from system-level defaults so in-game HW reflects what is actually running!
+        if (App.Library.Settings.SystemHardwareOptions.TryGetValue(_system.Id, out var sMap))
         {
             foreach (var kv in sMap) currentMap[kv.Key] = kv.Value;
+        }
+        bool hasGameOverride = false;
+        if (_game != null && App.Library.Settings.GameHardwareOptions.TryGetValue(_game.Id, out var gMap) && gMap.Count > 0)
+        {
+            hasGameOverride = true;
+            foreach (var kv in gMap) currentMap[kv.Key] = kv.Value;
+        }
+        if (_game != null)
+        {
+            SubtitleText.Text = hasGameOverride
+                ? $"Override attivo per questo titolo ({_system.ShortName} — priorità sul default di sistema)"
+                : $"Configurazione attiva ereditata dal default di {_system.ShortName} (salvando crei un override per questo titolo)";
         }
 
         // Backward compatibility: infer logical DOS machine profile from legacy raw dosbox_pure_cpu_type
