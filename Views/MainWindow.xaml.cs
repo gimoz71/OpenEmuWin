@@ -70,6 +70,8 @@ public partial class MainWindow : Window
     private List<GameInfoScreenshot> _lightboxShots = new();
     private int _lightboxIndex;
     private GamepadUiNavigator? _gamepadNav;
+    private bool _gamepadInSidebar;
+    private RadioButton? _gamepadHighlightedSidebarItem;
     private sealed class GameCardHolder
     {
         public GameEntry Game { get; }
@@ -356,7 +358,10 @@ public partial class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
-            _gamepadNav = new GamepadUiNavigator(this, () => !IsGameRunning);
+            _gamepadNav = new GamepadUiNavigator(this, () => !IsGameRunning)
+            {
+                UseConfirmChordMode = true
+            };
             _gamepadNav.ActionTriggered += OnMainWindowGamepadAction;
             _gamepadNav.Start();
             await RunStartupScanAsync();
@@ -386,10 +391,46 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Spatial 1-button chord context switch: Hold Action + Left = Sidebar, Hold Action + Right = Games
+        if (action == GamepadUiAction.FocusSidebar)
+        {
+            SetGamepadSidebarFocus(true);
+            return;
+        }
+        if (action == GamepadUiAction.FocusGames)
+        {
+            SetGamepadSidebarFocus(false);
+            if (_currentDisplayedGames.Count > 0)
+                SelectGameByGamepadIndex(Math.Max(0, _inspectedGame != null ? _currentDisplayedGames.FindIndex(g => g.Id == _inspectedGame.Id) : 0));
+            return;
+        }
+
         // LB / RB: cycle through all Sidebar sections (Consoles, All Games, Favorites, Recent, SaveStates, Screenshots, Collections)
         if (action is GamepadUiAction.PrevSection or GamepadUiAction.NextSection)
         {
-            CycleSidebarSection(action == GamepadUiAction.NextSection ? 1 : -1);
+            CycleSidebarSection(action == GamepadUiAction.NextSection ? 1 : -1, keepSidebarFocus: _gamepadInSidebar);
+            return;
+        }
+
+        if (_gamepadInSidebar)
+        {
+            if (action == GamepadUiAction.Up)
+            {
+                CycleSidebarSection(-1, keepSidebarFocus: true);
+                return;
+            }
+            if (action == GamepadUiAction.Down)
+            {
+                CycleSidebarSection(1, keepSidebarFocus: true);
+                return;
+            }
+            if (action is GamepadUiAction.Confirm or GamepadUiAction.Start)
+            {
+                SetGamepadSidebarFocus(false);
+                if (_currentDisplayedGames.Count > 0)
+                    SelectGameByGamepadIndex(0);
+                return;
+            }
             return;
         }
 
@@ -397,8 +438,6 @@ public partial class MainWindow : Window
         {
             if (GameInfoPanel.Visibility == Visibility.Visible)
                 CloseGameInfoPanel();
-            else if (NavAllGames.IsChecked != true)
-                NavAllGames.IsChecked = true;
             return;
         }
 
@@ -424,7 +463,9 @@ public partial class MainWindow : Window
             {
                 double itemW = GamesWrapPanel.ItemWidth > 10 ? GamesWrapPanel.ItemWidth : 180;
                 double panelW = GamesWrapPanel.ActualWidth > 10 ? GamesWrapPanel.ActualWidth : GamesGridScroll.ViewportWidth;
-                int cols = Math.Max(1, (int)Math.Floor(panelW / itemW));
+                var pad = GamesWrapPanel.ContentPadding;
+                double innerW = Math.Max(0.0, panelW - pad.Left - pad.Right);
+                int cols = Controls.ElasticGridPanel.ComputeColumns(innerW, itemW, GamesWrapPanel.MinHorizontalGap);
                 int delta = action switch
                 {
                     GamepadUiAction.Left => -1,
@@ -486,7 +527,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CycleSidebarSection(int step)
+    private List<RadioButton> GetVisibleSidebarRadios()
     {
         var radios = new List<RadioButton>();
         foreach (var ch in ConsolesSidebarPanel.Children)
@@ -500,13 +541,44 @@ public partial class MainWindow : Window
         if (NavScreenshots.Visibility == Visibility.Visible) radios.Add(NavScreenshots);
         foreach (var ch in CollectionsSidebarPanel.Children)
             if (ch is RadioButton rb && rb.Visibility == Visibility.Visible) radios.Add(rb);
+        return radios;
+    }
 
+    private void SetGamepadSidebarFocus(bool active)
+    {
+        if (_gamepadHighlightedSidebarItem != null)
+        {
+            _gamepadHighlightedSidebarItem.ClearValue(Border.BorderBrushProperty);
+            _gamepadHighlightedSidebarItem.ClearValue(Border.BorderThicknessProperty);
+            _gamepadHighlightedSidebarItem = null;
+        }
+
+        _gamepadInSidebar = active;
+        if (!active) return;
+
+        var radios = GetVisibleSidebarRadios();
+        var current = radios.FirstOrDefault(r => r.IsChecked == true) ?? radios.FirstOrDefault();
+        if (current != null)
+        {
+            current.BorderBrush = new SolidColorBrush(Color.FromRgb(120, 184, 255));
+            current.BorderThickness = new Thickness(1.5);
+            current.BringIntoView();
+            current.Focus();
+            _gamepadHighlightedSidebarItem = current;
+        }
+    }
+
+    private void CycleSidebarSection(int step, bool keepSidebarFocus = false)
+    {
+        var radios = GetVisibleSidebarRadios();
         if (radios.Count == 0) return;
         int cur = radios.FindIndex(r => r.IsChecked == true);
         int next = cur < 0 ? 0 : (cur + step + radios.Count) % radios.Count;
         radios[next].IsChecked = true;
         radios[next].BringIntoView();
-        if (_currentDisplayedGames.Count > 0)
+        if (keepSidebarFocus)
+            SetGamepadSidebarFocus(true);
+        else if (_currentDisplayedGames.Count > 0)
             SelectGameByGamepadIndex(0);
     }
 
