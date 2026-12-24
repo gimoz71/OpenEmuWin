@@ -1,10 +1,27 @@
-# OpenEmu for Windows (`OpenEmuWin`)
+# OpenEmuWin
 
-Libreria retro-gaming multi-console e frontend **Libretro** per Windows 10/11 (x64), costruito in **.NET 8 / WPF** con design e UX ispirati al progetto originale [**OpenEmu** per macOS](https://github.com/OpenEmu/OpenEmu).
+**OpenEmuWin** nasce con un'idea semplice: portare su Windows la stessa esperienza pulita, intuitiva e curata di [**OpenEmu** per macOS](https://github.com/OpenEmu/OpenEmu). Niente configurazioni complicate o cartelle sparse: trascini i tuoi giochi nella finestra, l'app li riconosce, scarica automaticamente le copertine e gli emulatori necessari, e tu puoi iniziare subito a giocare.
+
+Puoi organizzare la tua collezione in **Griglia**, **Elenco** o nella vista **Scaffale** (in stile legno *Noce scuro* o moderno *Titanio & LED*), giocare a tutto schermo con cornici **CRT curve 4K** fedeli ai veri monitor e televisori dell'epoca, salvare la partita in qualsiasi momento e controllare l'interfaccia anche direttamente con il controller o uno stick arcade.
+
+### Che cosa puoi giocare
+OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinati arcade e computer storici:
+
+- **Console classiche**: Atari 2600 / 5200 / 7800, Intellivision, ColecoVision, Vectrex, NES, Super Nintendo, Nintendo 64, GameCube, Master System, Mega Drive / Genesis, Saturn, Dreamcast, PlayStation (PS1), PC Engine / PC-FX, 3DO e Atari Jaguar.
+- **Portatili**: Game Boy, Game Boy Color, Game Boy Advance, Game Gear, Nintendo DS, PlayStation Portable (PSP), Atari Lynx, Neo Geo Pocket, WonderSwan e Virtual Boy.
+- **Sala giochi (Arcade)**: MAME e FinalBurn Neo, con cornici cabinato, shader CRT dedicati e supporto per giochi vettoriali e trackball/mouse.
+- **Home Computer & Retro PC**: Commodore Amiga (1000, 500, 500+, 600, 1200, 4000, CD32), Commodore 64, MS-DOS (PC XT / AT / 386 / 486 / Pentium), ScummVM, MSX / MSX2, ZX Spectrum, Atari ST / STE e Amstrad CPC — con tastiera, mouse, cambio floppy e configurazione hardware per singolo programma.
+
+### Perché usarlo
+- **Plug & play e portatile**: basta un singolo eseguibile `OpenEmuWin.exe`. Salva tutto accanto a sé, così puoi portarti l'intera libreria anche su un SSD o una chiavetta USB.
+- **Tutto si scarica da solo**: core di emulazione, copertine, descrizioni, bezel curvi e overlay si recuperano automaticamente la prima volta che servono.
+- **Pensato sia per mouse sia per controller**: navighi comodamente con mouse/tastiera, controller Xbox o joystick arcade (anche a 1 o 2 tasti grazie alla combo integrata).
 
 ---
 
-## Funzionalità principali
+## Dettagli tecnici
+
+### Funzionalità principali
 
 - **Console, Arcade e Home Computer integrati** (incluse **8 piattaforme Home Computer & Retro PC** aggiunte nella v1.6) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**) e organizzazione portatile per sistema di `BIOS\`, `Saves\` e media.
 - **Splash Screen trasparente all'avvio** e **Navigazione completa da Controller** (XInput / USB DirectInput) in libreria e con menu rapido in-game (`Select + Start` / `L3 + R3`).
