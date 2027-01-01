@@ -1579,7 +1579,8 @@ public partial class GameCanvasView : UserControl
             (VideoFilterMode.CrtScanlines,   "CRT Trinitron",      "Scanlines Gaussiane + Aperture Grille"),
             (VideoFilterMode.CrtArcade,      "CRT Arcade PVM",     "Slot Mask + Curvatura + Bloom"),
             (VideoFilterMode.CrtRfAntenna,   "CRT Antenna RF",     "Cavo coassiale + Neve + Ghosting"),
-            (VideoFilterMode.LcdGrid,        "LCD Portatile",      "Griglia pixel + subpixel RGB")
+            (VideoFilterMode.LcdGrid,        "LCD Portatile",      "Griglia pixel + subpixel RGB"),
+            (VideoFilterMode.LedVisor,       "Visore LED",         "Micro-spaziatura 224 LED + alone ottico")
         };
 
         foreach (var (mode, title, subtitle) in options)
@@ -1600,7 +1601,7 @@ public partial class GameCanvasView : UserControl
         else if (_currentFilter == VideoFilterMode.CrtScanlines && IsAmigaNativeRowsActive())
             AppendInterlaceEditorToFilterPopup();
 
-        if (IsCrtRasterFilterActive())
+        if (IsCrtRasterFilterActive() || IsLedVisorFilterActive())
             AppendCrtTubeEffectsEditorToFilterPopup();
 
         if (IsBezelReflectionEligible() && GameOverlayImage.Visibility == Visibility.Visible)
@@ -2101,6 +2102,7 @@ public partial class GameCanvasView : UserControl
             VideoFilterMode.CrtArcade => "PVM",
             VideoFilterMode.CrtRfAntenna => "RF",
             VideoFilterMode.LcdGrid => "LCD",
+            VideoFilterMode.LedVisor => "LED",
             _ => "Pixel"
         };
 
@@ -2142,23 +2144,42 @@ public partial class GameCanvasView : UserControl
                 _currentFilter == VideoFilterMode.CrtRfAntenna);
     }
 
+    private bool IsLedVisorFilterActive()
+    {
+        return !_isVectorActive && _currentFilter == VideoFilterMode.LedVisor;
+    }
+
     private void UpdateCrtScreenEffectsVisualState()
     {
         string? gameId = _currentGame?.Id;
-        _crtBloom = App.Library.Settings.GetEffectiveCrtBloom(gameId);
-        _crtBloomSpread = App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
-        _crtGlassGlare = App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
+        bool isLed = IsLedVisorFilterActive();
+        bool isCrt = IsCrtRasterFilterActive();
 
-        if (IsCrtRasterFilterActive())
+        _crtBloom = isLed
+            ? App.Library.Settings.GetEffectiveLedVisorGlow(gameId)
+            : App.Library.Settings.GetEffectiveCrtBloom(gameId);
+        _crtBloomSpread = isLed
+            ? App.Library.Settings.GetEffectiveLedVisorSpread(gameId)
+            : App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
+        _crtGlassGlare = isCrt ? App.Library.Settings.GetEffectiveCrtGlassGlare(gameId) : 0.0;
+
+        if (isCrt || isLed)
         {
             CrtBloomImage.Source = _crtScreenEffects.BloomBitmap;
             CrtBloomImage.Visibility = _crtBloom > 0.005 ? Visibility.Visible : Visibility.Collapsed;
             if (_crtBloom <= 0.005)
                 _crtScreenEffects.ClearBloom();
 
-            CrtGlassGlareImage.Source = CrtScreenEffectsEngine.GetGlassGlareBitmap();
-            CrtGlassGlareImage.Opacity = _crtGlassGlare;
-            CrtGlassGlareImage.Visibility = _crtGlassGlare > 0.005 ? Visibility.Visible : Visibility.Collapsed;
+            if (isCrt)
+            {
+                CrtGlassGlareImage.Source = CrtScreenEffectsEngine.GetGlassGlareBitmap();
+                CrtGlassGlareImage.Opacity = _crtGlassGlare;
+                CrtGlassGlareImage.Visibility = _crtGlassGlare > 0.005 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else
+            {
+                CrtGlassGlareImage.Visibility = Visibility.Collapsed;
+            }
             SyncCrtScreenEffectBounds();
         }
         else
@@ -2179,12 +2200,14 @@ public partial class GameCanvasView : UserControl
         });
 
         string? gameId = _currentGame?.Id;
+        bool isLed = IsLedVisorFilterActive();
         bool hasOverride = App.Library.Settings.HasGameCrtOverride(gameId);
+        string sectionBase = isLed ? "Visore LED" : "Tubo CRT";
 
         var headerGrid = new Grid { Margin = new Thickness(8, 0, 8, 6) };
         var titleBlock = new TextBlock
         {
-            Text = hasOverride ? "Tubo CRT (Personalizzato)" : "Tubo CRT (Predefinito)",
+            Text = hasOverride ? $"{sectionBase} (Personalizzato)" : $"{sectionBase} (Predefinito)",
             FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(hasOverride ? Color.FromRgb(120, 184, 255) : Color.FromRgb(220, 226, 238)),
@@ -2204,17 +2227,21 @@ public partial class GameCanvasView : UserControl
         headerGrid.Children.Add(resetBtn);
         FilterOptionsPanel.Children.Add(headerGrid);
 
-        _crtBloom = App.Library.Settings.GetEffectiveCrtBloom(gameId);
-        _crtBloomSpread = App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
-        _crtGlassGlare = App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
+        _crtBloom = isLed
+            ? App.Library.Settings.GetEffectiveLedVisorGlow(gameId)
+            : App.Library.Settings.GetEffectiveCrtBloom(gameId);
+        _crtBloomSpread = isLed
+            ? App.Library.Settings.GetEffectiveLedVisorSpread(gameId)
+            : App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
+        _crtGlassGlare = isLed ? 0.0 : App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
 
         void MarkCustomHeader()
         {
-            titleBlock.Text = "Tubo CRT (Personalizzato)";
+            titleBlock.Text = $"{sectionBase} (Personalizzato)";
             titleBlock.Foreground = new SolidColorBrush(Color.FromRgb(120, 184, 255));
         }
 
-        var (bloomSlider, _) = AddPopupBeamRow("Bloom / Glow Fosfori", 0.00, 1.00, 0.01, _crtBloom,
+        var (bloomSlider, _) = AddPopupBeamRow(isLed ? "Alone / Glow LED" : "Bloom / Glow Fosfori", 0.00, 1.00, 0.01, _crtBloom,
             v => v <= 0.005 ? "Spento" : $"{Math.Round(v * 100):0}%",
             v =>
             {
@@ -2232,7 +2259,7 @@ public partial class GameCanvasView : UserControl
                 App.Library.ScheduleSave();
             });
 
-        var (bloomSpreadSlider, _) = AddPopupBeamRow("Diffusione Bloom", 0.00, 1.00, 0.05, _crtBloomSpread,
+        var (bloomSpreadSlider, _) = AddPopupBeamRow(isLed ? "Diffusione Alone LED" : "Diffusione Bloom", 0.00, 1.00, 0.05, _crtBloomSpread,
             v => v <= 0.15 ? "Stretto" : (v >= 0.85 ? "Ampio" : $"{Math.Round(v * 100):0}%"),
             v =>
             {
@@ -2249,41 +2276,55 @@ public partial class GameCanvasView : UserControl
                 App.Library.ScheduleSave();
             });
 
-        var (glareSlider, _) = AddPopupBeamRow("Riflesso Vetro CRT", 0.00, 1.00, 0.05, _crtGlassGlare,
-            v => v <= 0.01 ? "Spento" : $"{Math.Round(v * 100):0}%",
-            v =>
-            {
-                _crtGlassGlare = v;
-                if (!string.IsNullOrEmpty(gameId))
+        Slider? glareSlider = null;
+        if (!isLed)
+        {
+            (glareSlider, _) = AddPopupBeamRow("Riflesso Vetro CRT", 0.00, 1.00, 0.05, _crtGlassGlare,
+                v => v <= 0.01 ? "Spento" : $"{Math.Round(v * 100):0}%",
+                v =>
                 {
-                    App.Library.Settings.SetGameCrtOverride(gameId, ov => ov.CrtGlassGlare = v);
-                    MarkCustomHeader();
-                }
-                else
-                {
-                    App.Library.Settings.CrtGlassGlare = v;
-                }
-                UpdateCrtScreenEffectsVisualState();
-                App.Library.ScheduleSave();
-            });
+                    _crtGlassGlare = v;
+                    if (!string.IsNullOrEmpty(gameId))
+                    {
+                        App.Library.Settings.SetGameCrtOverride(gameId, ov => ov.CrtGlassGlare = v);
+                        MarkCustomHeader();
+                    }
+                    else
+                    {
+                        App.Library.Settings.CrtGlassGlare = v;
+                    }
+                    UpdateCrtScreenEffectsVisualState();
+                    App.Library.ScheduleSave();
+                });
+        }
 
         resetBtn.Click += (_, _) =>
         {
             if (!string.IsNullOrEmpty(gameId))
                 App.Library.Settings.ClearGameCrtOverride(gameId);
+            else if (isLed)
+            {
+                App.Library.Settings.LedVisorGlow = AppSettings.DefaultLedVisorGlow;
+                App.Library.Settings.LedVisorSpread = AppSettings.DefaultLedVisorSpread;
+            }
             else
             {
                 App.Library.Settings.CrtBloom = AppSettings.DefaultCrtBloom;
                 App.Library.Settings.CrtBloomSpread = AppSettings.DefaultCrtBloomSpread;
                 App.Library.Settings.CrtGlassGlare = AppSettings.DefaultCrtGlassGlare;
             }
-            _crtBloom = App.Library.Settings.GetEffectiveCrtBloom(gameId);
-            _crtBloomSpread = App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
-            _crtGlassGlare = App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
+            _crtBloom = isLed
+                ? App.Library.Settings.GetEffectiveLedVisorGlow(gameId)
+                : App.Library.Settings.GetEffectiveCrtBloom(gameId);
+            _crtBloomSpread = isLed
+                ? App.Library.Settings.GetEffectiveLedVisorSpread(gameId)
+                : App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
+            _crtGlassGlare = isLed ? 0.0 : App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
             bloomSlider.Value = _crtBloom;
             bloomSpreadSlider.Value = _crtBloomSpread;
-            glareSlider.Value = _crtGlassGlare;
-            titleBlock.Text = "Tubo CRT (Predefinito)";
+            if (glareSlider != null)
+                glareSlider.Value = _crtGlassGlare;
+            titleBlock.Text = $"{sectionBase} (Predefinito)";
             titleBlock.Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 238));
             UpdateCrtScreenEffectsVisualState();
             App.Library.ScheduleSave();

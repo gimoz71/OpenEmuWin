@@ -617,6 +617,7 @@ public partial class ConsoleInfoWindow : Window
             : sys.DefaultVideoFilter switch
             {
                 VideoFilterMode.LcdGrid => "LCD Portatile",
+                VideoFilterMode.LedVisor => "Visore LED",
                 VideoFilterMode.CrtArcade => "CRT Arcade PVM",
                 VideoFilterMode.CrtRfAntenna => "TV CRT (Antenna RF)",
                 VideoFilterMode.SmoothBilinear => "480p / TV CRT",

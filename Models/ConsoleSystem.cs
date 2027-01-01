@@ -14,7 +14,8 @@ public enum VideoFilterMode
     LcdGrid = 3,
     CrtArcade = 4,
     CrtRfAntenna = 5,
-    Bicubic = 6
+    Bicubic = 6,
+    LedVisor = 7
 }
 
 public enum VectorDisplayStyle
@@ -88,7 +89,8 @@ public class ConsoleSystem
             VideoFilterMode.LcdGrid => "Display nativo: LCD portatile integrato (predefinito: LCD Portatile)",
             VideoFilterMode.CrtArcade => "Display nativo: Monitor Arcade CRT (predefinito: CRT Arcade PVM)",
             VideoFilterMode.CrtRfAntenna => "Display nativo: TV CRT via cavo Antenna RF (predefinito: CRT Antenna RF)",
-            VideoFilterMode.NearestPixel => "Display nativo: Visore LED / Pixel nativi (predefinito: Pixel Perfetto)",
+            VideoFilterMode.LedVisor => "Display nativo: Visore LED 224p (predefinito: Visore LED)",
+            VideoFilterMode.NearestPixel => "Display nativo: Pixel nativi (predefinito: Pixel Perfetto)",
             VideoFilterMode.SmoothBilinear => "Display nativo: Progressivo / Alta risoluzione (predefinito: Sharp Bilinear)",
             _ => "Display nativo: TV CRT (predefinito: CRT Trinitron)"
         };
@@ -848,7 +850,7 @@ public class ConsoleSystem
             AspectRatio = 384.0 / 224.0,
             BoxAspectRatio = 1.0,
             ControllerStyle = "snes",
-            DefaultVideoFilter = VideoFilterMode.NearestPixel
+            DefaultVideoFilter = VideoFilterMode.LedVisor
         },
         new ConsoleSystem
         {

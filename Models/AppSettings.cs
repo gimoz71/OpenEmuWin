@@ -162,6 +162,8 @@ public class AppSettings
     public const double DefaultCrtBloom = 0.05;
     public const double DefaultCrtBloomSpread = 0.50;
     public const double DefaultCrtGlassGlare = 0.20;
+    public const double DefaultLedVisorGlow = 0.18;
+    public const double DefaultLedVisorSpread = 0.35;
     public double RfTuning { get; set; } = DefaultRfTuning;
     public double RfNoise { get; set; } = DefaultRfNoise;
     public double RfChromaGhost { get; set; } = DefaultRfChromaGhost;
@@ -173,7 +175,29 @@ public class AppSettings
     public double CrtBloom { get; set; } = DefaultCrtBloom;
     public double CrtBloomSpread { get; set; } = DefaultCrtBloomSpread;
     public double CrtGlassGlare { get; set; } = DefaultCrtGlassGlare;
+    public double LedVisorGlow { get; set; } = DefaultLedVisorGlow;
+    public double LedVisorSpread { get; set; } = DefaultLedVisorSpread;
     public Dictionary<string, CrtGameEffectOverride> GameCrtEffectOverrides { get; set; } = new();
+
+    public double GetEffectiveLedVisorGlow(string? gameId)
+    {
+        if (!string.IsNullOrEmpty(gameId) &&
+            GameCrtEffectOverrides != null &&
+            GameCrtEffectOverrides.TryGetValue(gameId, out var ov) &&
+            ov.CrtBloom.HasValue)
+            return Math.Clamp(ov.CrtBloom.Value, 0.0, 1.0);
+        return Math.Clamp(LedVisorGlow, 0.0, 1.0);
+    }
+
+    public double GetEffectiveLedVisorSpread(string? gameId)
+    {
+        if (!string.IsNullOrEmpty(gameId) &&
+            GameCrtEffectOverrides != null &&
+            GameCrtEffectOverrides.TryGetValue(gameId, out var ov) &&
+            ov.CrtBloomSpread.HasValue)
+            return Math.Clamp(ov.CrtBloomSpread.Value, 0.0, 1.0);
+        return Math.Clamp(LedVisorSpread, 0.0, 1.0);
+    }
 
     public double GetEffectiveCrtBloom(string? gameId)
     {

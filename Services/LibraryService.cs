@@ -1187,6 +1187,8 @@ public class LibraryService
         diskSettings.CrtBloom = Settings.CrtBloom;
         diskSettings.CrtBloomSpread = Settings.CrtBloomSpread;
         diskSettings.CrtGlassGlare = Settings.CrtGlassGlare;
+        diskSettings.LedVisorGlow = Settings.LedVisorGlow;
+        diskSettings.LedVisorSpread = Settings.LedVisorSpread;
         diskSettings.GameCrtEffectOverrides = new Dictionary<string, CrtGameEffectOverride>(Settings.GameCrtEffectOverrides ?? new());
         diskSettings.GameVectorOverrides ??= new();
         foreach (var kv in Settings.GameVectorOverrides)

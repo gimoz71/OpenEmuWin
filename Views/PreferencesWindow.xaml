@@ -579,6 +579,52 @@
                                 </Border>
                             </StackPanel>
 
+                            <!-- 1b. LED Visor Subsection (inside Aspetto Video & Shader, shown ONLY when Visore LED is selected) -->
+                            <StackPanel x:Name="LedVisorSection" Visibility="Collapsed">
+                                <Rectangle Height="1" Fill="#282C36" Margin="0,14,0,12"/>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Visore LED (Virtual Boy 224p)" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Valori predefiniti globali per micro-griglia LED e alone ottico rosso (personalizzabili per singolo gioco dall'HUD)."
+                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Ripristina LED" Style="{StaticResource SubtleButtonStyle}"
+                                            Height="26" Padding="10,0" FontSize="11.5" VerticalAlignment="Center" Margin="10,0,0,0"
+                                            Click="ResetLedVisorDefaults_Click"/>
+                                </Grid>
+
+                                <Grid Margin="0,2,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="64"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Alone / Glow LED:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefLedGlowSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="LedVisorSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefLedGlowText" Grid.Column="2" Text="18%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
+
+                                <Grid Margin="0,4,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="64"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Diffusione Alone LED:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefLedSpreadSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="LedVisorSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefLedSpreadText" Grid.Column="2" Text="35%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
+                            </StackPanel>
+
                             <!-- 2. Vector Beam Calibration Subsection (inside Aspetto Video & Shader, AFTER Raster on Arcade) -->
                             <StackPanel x:Name="VectorBeamSection" Visibility="Collapsed">
                                 <Rectangle Height="1" Fill="#282C36" Margin="0,14,0,12"/>

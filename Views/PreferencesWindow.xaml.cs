@@ -661,7 +661,8 @@ public partial class PreferencesWindow : Window
                     (VideoFilterMode.CrtScanlines,   "CRT Trinitron (Aperture Grille + Scanlines)"),
                     (VideoFilterMode.CrtArcade,      "CRT Arcade PVM (Slot Mask + Curvatura)"),
                     (VideoFilterMode.CrtRfAntenna,   "CRT Antenna RF (Cavo Coassiale + Disturbi)"),
-                    (VideoFilterMode.LcdGrid,        "LCD Portatile (Matrice Subpixel RGB)")
+                    (VideoFilterMode.LcdGrid,        "LCD Portatile (Matrice Subpixel RGB)"),
+                    (VideoFilterMode.LedVisor,       "Visore LED (Micro-griglia LED + Alone)")
                 };
                 var activeMode = App.Library.Settings.GetVideoFilterFor(sys);
                 foreach (var (mode, label) in rasterItems)
@@ -983,10 +984,13 @@ public partial class PreferencesWindow : Window
                                 activeMode == VideoFilterMode.CrtArcade ||
                                 activeMode == VideoFilterMode.CrtRfAntenna);
             bool isRf = !sys.IsVectorDisplay && activeMode == VideoFilterMode.CrtRfAntenna;
+            bool isLed = !sys.IsVectorDisplay && activeMode == VideoFilterMode.LedVisor;
 
             CrtRasterSection.Visibility = isCrtRaster ? Visibility.Visible : Visibility.Collapsed;
             if (RfSubSection != null)
                 RfSubSection.Visibility = isRf ? Visibility.Visible : Visibility.Collapsed;
+            if (LedVisorSection != null)
+                LedVisorSection.Visibility = isLed ? Visibility.Visible : Visibility.Collapsed;
 
             if (CrtRasterFilterBadgeText != null)
             {
@@ -1010,7 +1014,12 @@ public partial class PreferencesWindow : Window
             PrefRfTuningSlider.Value = Math.Clamp(s.RfTuning, 0.0, 1.0);
             PrefRfNoiseSlider.Value = Math.Clamp(s.RfNoise, 0.0, 1.0);
             PrefRfChromaSlider.Value = Math.Clamp(s.RfChromaGhost, 0.0, 1.0);
+            if (PrefLedGlowSlider != null)
+                PrefLedGlowSlider.Value = Math.Clamp(s.LedVisorGlow, 0.0, 1.0);
+            if (PrefLedSpreadSlider != null)
+                PrefLedSpreadSlider.Value = Math.Clamp(s.LedVisorSpread, 0.0, 1.0);
             UpdateCrtRasterValueLabels();
+            UpdateLedVisorValueLabels();
         }
         finally
         {
@@ -1070,6 +1079,36 @@ public partial class PreferencesWindow : Window
         s.RfNoise = AppSettings.DefaultRfNoise;
         s.RfChromaGhost = AppSettings.DefaultRfChromaGhost;
         s.GameCrtEffectOverrides?.Clear();
+        PopulateCrtRasterControls();
+        App.Library.Save();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void UpdateLedVisorValueLabels()
+    {
+        if (PrefLedGlowSlider == null || PrefLedSpreadSlider == null ||
+            PrefLedGlowText == null || PrefLedSpreadText == null)
+            return;
+        double g = PrefLedGlowSlider.Value;
+        double sp = PrefLedSpreadSlider.Value;
+        PrefLedGlowText.Text = g <= 0.005 ? "Spento" : $"{Math.Round(g * 100):0}%";
+        PrefLedSpreadText.Text = sp <= 0.15 ? "Stretto" : (sp >= 0.85 ? "Ampio" : $"{Math.Round(sp * 100):0}%");
+    }
+
+    private void LedVisorSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateLedVisorValueLabels();
+        if (_isInitializing) return;
+        App.Library.Settings.LedVisorGlow = Math.Clamp(PrefLedGlowSlider.Value, 0.0, 1.0);
+        App.Library.Settings.LedVisorSpread = Math.Clamp(PrefLedSpreadSlider.Value, 0.0, 1.0);
+        App.Library.ScheduleSave();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void ResetLedVisorDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        App.Library.Settings.LedVisorGlow = AppSettings.DefaultLedVisorGlow;
+        App.Library.Settings.LedVisorSpread = AppSettings.DefaultLedVisorSpread;
         PopulateCrtRasterControls();
         App.Library.Save();
         SettingsUpdated?.Invoke();
