@@ -31,11 +31,13 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
   - Vista griglia con zoom dinamico, highlight animato della selezione e proporzioni reali delle copertine (con placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM) + vista elenco.
   - Riconoscimento giochi via OpenVGDB / database No-Intro, download automatico delle copertine da `libretro-thumbnails`, GameTDB, SteamGridDB e **selettore copertina online** multi-sorgente.
   - Importazione drag & drop, selettore file **+ Aggiungi ROM**, raggruppamento automatico set multi-disco in sottocartelle `.m3u`, scansione cartelle con barra live e supporto `.zip`/`.7z` + rilevamento ISO PS1 vs PSP.
-- **Bezel Engine a 2 livelli (v1.7) & Overlay separati**:
+- **Bezel Engine a 2 livelli, Riflesso Dinamico & Overlay separati**:
   - Cornici realistiche per Arcade (`BezelProject` / layout MAME `.lay`), 40 sistemi `Duimon` 4K (console CRT, portatili, doppio schermo NDS e `GCE_Vectrex_Zoomed`) e fallback procedurale offline ad alta risoluzione (`DeviceBezelService`).
+  - **Riflesso dinamico in tempo reale sulla plastica della cornice (`BezelReflectionEngine`)**: mappa di distanza euclidea levigata, normali continue sugli spigoli a 45° e blending additivo hardware-accelerato con regolazioni live in Preferenze e HUD (*Luminosità*, *Sfocatura plastica*, *Ampiezza*, *Risoluzione* `384p/576p/768p/1024p`).
   - Rendering separato dell'area di gioco centrata (`GameViewportBox`) così i filtri CRT non vengono mai applicati ai bezel esterni; impostazioni dedicate in **Preferenze** (*Mostra cornici* / *Solo a schermo intero*) indipendenti dagli overlay sopra schermo (Vectrex, Odyssey², Vector Arcade, PNG custom).
-- **Shader GPU dedicati (`ps_3_0`) con pipeline anti-moiré e DPI fisico**:
-  - **TV CRT** (`CRT Trinitron`), **Antenna RF** (`CRT Antenna RF` con slider Sintonia/Neve/Ghosting), **Arcade** (`CRT Arcade PVM` Slot Mask + TATE), **Portatili LCD** (`LCD Portatile`), **Sharp Bilinear**, nuovo **Bicubico HD** (`Catmull-Rom 16-tap` lineare anti-ringing per grafica 3D) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido`).
+- **Shader GPU dedicati (`ps_3_0`) & Effetti Tubo CRT / Visore LED**:
+  - **TV CRT** (`CRT Trinitron`), **Antenna RF** (`CRT Antenna RF` con slider Sintonia/Neve/Ghosting), **Arcade** (`CRT Arcade PVM` Slot Mask + TATE), **Portatili LCD** (`LCD Portatile`), **Visore LED** (`LedVisor` 224p per Virtual Boy con micro-spaziatura e alone ottico rosso), **Sharp Bilinear**, **Bicubico HD** (`Catmull-Rom 16-tap` lineare anti-ringing per grafica 3D) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido`).
+  - **Bloom / Glow fosfori & Riflesso vetro curvo CRT (`CrtScreenEffectsEngine`)**: predefiniti globali configurabili nella scheda unificata **Preferenze → Aspetto Video & Shader**, con personalizzazione per singolo gioco dall'HUD in-game e supporto **flickering interlacciato** reale.
 - **Supporto completo Home Computer & Retro PC (v1.6)**:
   - **Tastiera PC Passthrough** (`Scroll Lock` o pulsante HUD) e **Mouse Desktop** con rilascio rapido `Ctrl + Alt`.
   - **Avvio senza disco** (BASIC, AmigaDOS/Workbench, MS-DOS, launcher ScummVM).
@@ -60,10 +62,11 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 | **Sega Game Gear** | Genesis Plus GX | `.gg` | LCD Portatile | — |
 | **Nintendo DS** | melonDS | `.nds` | LCD Portatile | — |
 | **Sony PlayStation (PS1)** | PCSX ReARMed | `.cue`, `.iso`, `.chd`, `.pbp`, `.m3u`, `.img`, `.ccd` | CRT Trinitron | BIOS PS1 opzionale (`scph5501.bin` / `scph5502.bin` in BIOS per massima compatibilità) |
-| **Atari 2600** | Stella | `.a26`, `.bin` | CRT Trinitron | — |
-| **Intellivision** | FreeIntv | `.int`, `.bin`, `.rom` | CRT Trinitron | Richiesti `exec.bin`, `grom.bin` in BIOS |
-| **ColecoVision** | Gearcoleco | `.col`, `.cv`, `.rom`, `.bin` | CRT Trinitron | Richiesto `colecovision.rom` in BIOS |
+| **Atari 2600** | Stella | `.a26`, `.bin` | CRT Antenna RF | — |
+| **Intellivision** | FreeIntv | `.int`, `.bin`, `.rom` | CRT Antenna RF | Richiesti `exec.bin`, `grom.bin` in BIOS |
+| **ColecoVision** | Gearcoleco | `.col`, `.cv`, `.rom`, `.bin` | CRT Antenna RF | Richiesto `colecovision.rom` in BIOS |
 | **Vectrex** | VecX | `.vec`, `.gam`, `.bin` | Vector CRT P4 | Persistenza fosfori integrata |
+| **Virtual Boy** | Beetle VB | `.vb`, `.vboy`, `.bin` | Visore LED | Micro-griglia 224 LED + alone ottico rosso regolabile |
 | **Arcade** | MAME 2003-Plus *(anche MAME Current, FinalBurn Neo)* | `.zip`, `.7z` | CRT Arcade PVM | Eventuali parent/BIOS (es. `neogeo.zip`) nella cartella ROM o BIOS |
 | **Nintendo 64** | Mupen64Plus-Next | `.z64`, `.n64`, `.v64` | CRT Trinitron | Plugin software `angrylion` + `cxd4` |
 | **Sony PSP** | PPSSPP | `.iso`, `.cso` | LCD Portatile | Rendering hardware OpenGL (`960×544`); asset `PPSSPP.zip` scaricati automaticamente |
@@ -72,14 +75,14 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 
 | Sistema | Core Libretro predefinito | Estensioni | Filtro predefinito | Note / BIOS |
 | :--- | :--- | :--- | :--- | :--- |
-| **Commodore Amiga** | PUAE | `.adf`, `.ipf`, `.dms`, `.hdf`, `.lha`, `.m3u`, `.uae` | CRT Scanlines | Kickstart ROM (`kick34005.A500`, `kick40068.A1200`, ecc.) in `BIOS\`; supporto `DF0:–DF3:` + `HD0:` |
-| **Commodore 64** | VICE x64sc *(anche VICE x64)* | `.d64`, `.g64`, `.d81`, `.t64`, `.tap`, `.prg`, `.crt`, `.m3u` | CRT Scanlines | — |
-| **MS-DOS / Retro PC** | DOSBox Pure | `.zip`, `.dosz`, `.exe`, `.com`, `.bat`, `.iso`, `.cue`, `.img`, `.ima` | CRT Scanlines | Configurazione CPU/RAM e supporto mouse desktop |
-| **ScummVM** | ScummVM | `.scummvm` | Smooth Bilinear | Motore avventure grafiche punta-e-clicca LucasArts/Sierra/Revolution |
-| **MSX / MSX2** | blueMSX | `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u` | CRT Scanlines | Risorse `blueMSX.zip` (`Machines/` + `Databases/`) scaricate automaticamente in `BIOS\` |
-| **Sinclair ZX Spectrum** | FUSE | `.tzx`, `.tap`, `.z80`, `.sna`, `.trd`, `.dsk`, `.m3u` | CRT Scanlines | Selezione modello 48K / 128K / +2A / +3 |
-| **Atari ST / STE** | Hatari | `.st`, `.msa`, `.stx`, `.ipf`, `.m3u` | CRT Scanlines | BIOS `tos.img` (TOS 1.04 / 1.62 / 2.06 o EmuTOS) in `BIOS\` |
-| **Amstrad CPC** | Caprice32 | `.dsk`, `.cdt`, `.sna`, `.m3u` | CRT Scanlines | Selezione modello 464 / 664 / 6128 / 6128+ |
+| **Commodore Amiga** | PUAE | `.adf`, `.ipf`, `.dms`, `.hdf`, `.lha`, `.m3u`, `.uae` | CRT Trinitron | Kickstart ROM (`kick34005.A500`, `kick40068.A1200`, ecc.) in `BIOS\`; supporto `DF0:–DF3:` + `HD0:` |
+| **Commodore 64** | VICE x64sc *(anche VICE x64)* | `.d64`, `.g64`, `.d81`, `.t64`, `.tap`, `.prg`, `.crt`, `.m3u` | CRT Trinitron | — |
+| **MS-DOS / Retro PC** | DOSBox Pure | `.zip`, `.dosz`, `.exe`, `.com`, `.bat`, `.iso`, `.cue`, `.img`, `.ima` | CRT Arcade PVM | Configurazione CPU/RAM e supporto mouse desktop |
+| **ScummVM** | ScummVM | `.scummvm` | Sharp Bilinear | Motore avventure grafiche punta-e-clicca LucasArts/Sierra/Revolution |
+| **MSX / MSX2** | blueMSX | `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u` | CRT Trinitron | Risorse `blueMSX.zip` (`Machines/` + `Databases/`) scaricate automaticamente in `BIOS\` |
+| **Sinclair ZX Spectrum** | FUSE | `.tzx`, `.tap`, `.z80`, `.sna`, `.trd`, `.dsk`, `.m3u` | CRT Trinitron | Selezione modello 48K / 128K / +2A / +3 |
+| **Atari ST / STE** | Hatari | `.st`, `.msa`, `.stx`, `.ipf`, `.m3u` | CRT Trinitron | BIOS `tos.img` (TOS 1.04 / 1.62 / 2.06 o EmuTOS) in `BIOS\` |
+| **Amstrad CPC** | Caprice32 | `.dsk`, `.cdt`, `.sna`, `.m3u` | CRT Trinitron | Selezione modello 464 / 664 / 6128 / 6128+ |
 
 ---
 
@@ -92,7 +95,7 @@ OpenEmuWin/
 ├── Core/                    # LibretroHost, LibretroShimLoader, CoreManager, XInput/USB joystick readers
 ├── Models/                  # ConsoleSystem, GameEntry, SaveStateEntry, AppSettings
 ├── Native/                  # Shim C puro (LibretroShim.c / LibretroShim.dll) + FBO OpenGL offscreen + LED interface
-├── Services/                # LibraryService, BoxArtService, ConsoleInfoService, GameInfoService, OpenVgdbService, NoIntroDatService
+├── Services/                # LibraryService, BoxArtService, BezelReflectionEngine, CrtScreenEffectsEngine, ConsoleInfoService, GameInfoService, OpenVgdbService, NoIntroDatService
 ├── Shaders/                 # Sorgenti HLSL (.fx) e shader compilati ps_3_0 (.ps)
 ├── Themes/                  # Tema scuro OpenEmu (OpenEmuTheme.xaml)
 ├── Views/                   # MainWindow, PreferencesWindow, HardwareConfigWindow, GameInfoWindow, CoverPickerWindow, ConsoleInfoWindow
