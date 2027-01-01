@@ -88,6 +88,8 @@ public class ConsoleSystem
             VideoFilterMode.LcdGrid => "Display nativo: LCD portatile integrato (predefinito: LCD Portatile)",
             VideoFilterMode.CrtArcade => "Display nativo: Monitor Arcade CRT (predefinito: CRT Arcade PVM)",
             VideoFilterMode.CrtRfAntenna => "Display nativo: TV CRT via cavo Antenna RF (predefinito: CRT Antenna RF)",
+            VideoFilterMode.NearestPixel => "Display nativo: Visore LED / Pixel nativi (predefinito: Pixel Perfetto)",
+            VideoFilterMode.SmoothBilinear => "Display nativo: Progressivo / Alta risoluzione (predefinito: Sharp Bilinear)",
             _ => "Display nativo: TV CRT (predefinito: CRT Trinitron)"
         };
     /// <summary>GitHub libretro-thumbnails repository names (in priority order).</summary>

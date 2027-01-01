@@ -462,23 +462,137 @@
                             <CheckBox x:Name="AspectRatioCheck" Content="Mantieni proporzioni originali della console (globale)"
                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5" Margin="0,2,0,0"
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
-                        </StackPanel>
-                    </Border>
 
-                    <!-- Vector Beam Calibration Card (shown for Vectrex & Arcade MAME Vector) -->
-                    <StackPanel x:Name="VectorBeamSection" Visibility="Collapsed">
-                        <Grid Margin="0,18,0,10">
-                            <StackPanel>
-                                <TextBlock Text="Monitor Vector CRT (Vectrex &amp; Arcade MAME X-Y)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                <TextBlock Text="I parametri del fascio CRT si applicano a tutti i monitor vettoriali (Vectrex e giochi Arcade X-Y)."
-                                           FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                            <!-- 1. Raster CRT Tube & RF Subsection (inside Aspetto Video & Shader, BEFORE Vector on Arcade) -->
+                            <StackPanel x:Name="CrtRasterSection" Visibility="Collapsed">
+                                <Rectangle Height="1" Fill="#282C36" Margin="0,14,0,12"/>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Tubo CRT Raster" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <Border Background="#13151A" BorderBrush="#2D323E" BorderThickness="1" CornerRadius="9"
+                                                    Padding="8,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="CrtRasterFilterBadgeText" Text="CRT Trinitron"
+                                                           FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="PrefCrtOverridesHintText"
+                                                   Text="Valori predefiniti globali per i CRT raster (esclusi vettoriali). Dall'HUD in gioco puoi personalizzare il singolo titolo."
+                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Ripristina CRT" Style="{StaticResource SubtleButtonStyle}"
+                                            Height="26" Padding="10,0" FontSize="11.5" VerticalAlignment="Center" Margin="10,0,0,0"
+                                            ToolTip="Ripristina Glow, Vetro CRT, Antenna RF ai valori di fabbrica e azzera eventuali personalizzazioni per singolo gioco"
+                                            Click="ResetCrtRasterDefaults_Click"/>
+                                </Grid>
+
+                                <Grid Margin="0,2,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="64"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Bloom / Glow Fosfori:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefCrtBloomSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="CrtRasterSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefCrtBloomText" Grid.Column="2" Text="5%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
+
+                                <Grid Margin="0,4,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="64"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Diffusione Bloom:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefCrtBloomSpreadSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="CrtRasterSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefCrtBloomSpreadText" Grid.Column="2" Text="50%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
+
+                                <Grid Margin="0,4,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="64"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Riflesso Vetro CRT:" VerticalAlignment="Center" FontSize="12"/>
+                                    <Slider x:Name="PrefCrtGlassGlareSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="CrtRasterSlider_ValueChanged"/>
+                                    <TextBlock x:Name="PrefCrtGlassGlareText" Grid.Column="2" Text="20%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                </Grid>
+
+                                <!-- Contextual Antenna RF sub-panel (shown ONLY when CRT Antenna RF is selected) -->
+                                <Border x:Name="RfSubSection" Visibility="Collapsed"
+                                        Background="#131519" BorderBrush="#282C36" BorderThickness="1" CornerRadius="6"
+                                        Padding="12,10" Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Segnale Antenna RF (Cavo Coassiale)" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8"/>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="188"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="64"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Sintonia Fine (Deriva):" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <Slider x:Name="PrefRfTuningSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                                    VerticalAlignment="Center" ValueChanged="CrtRasterSlider_ValueChanged"/>
+                                            <TextBlock x:Name="PrefRfTuningText" Grid.Column="2" Text="22%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,4,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="188"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="64"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Neve / Rumore RF:" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <Slider x:Name="PrefRfNoiseSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                                    VerticalAlignment="Center" ValueChanged="CrtRasterSlider_ValueChanged"/>
+                                            <TextBlock x:Name="PrefRfNoiseText" Grid.Column="2" Text="24%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="188"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="64"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Sbavatura &amp; Ghost:" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <Slider x:Name="PrefRfChromaSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                                    VerticalAlignment="Center" ValueChanged="CrtRasterSlider_ValueChanged"/>
+                                            <TextBlock x:Name="PrefRfChromaText" Grid.Column="2" Text="35%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
-                            <Button Content="Ripristina beam" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
-                                    HorizontalAlignment="Right" VerticalAlignment="Center" Click="ResetVectorBeam_Click"/>
-                        </Grid>
 
-                        <Border Background="#1A1C20" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="8" Padding="16">
-                            <StackPanel>
+                            <!-- 2. Vector Beam Calibration Subsection (inside Aspetto Video & Shader, AFTER Raster on Arcade) -->
+                            <StackPanel x:Name="VectorBeamSection" Visibility="Collapsed">
+                                <Rectangle Height="1" Fill="#282C36" Margin="0,14,0,12"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock x:Name="VectorSectionTitleText" Text="Monitor Vector CRT (Vectrex &amp; Arcade MAME X-Y)" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock Text="I parametri del fascio CRT si applicano a tutti i monitor vettoriali (Vectrex e giochi Arcade X-Y)."
+                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <Button Content="Ripristina beam" Style="{StaticResource SubtleButtonStyle}" Height="26" Padding="10,0"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center" Click="ResetVectorBeam_Click"/>
+                                </Grid>
+
                                 <Grid x:Name="ArcadeVectorStyleRow" Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>
@@ -502,7 +616,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="56"/>
+                                        <ColumnDefinition Width="64"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Larghezza Beam (px):" VerticalAlignment="Center" FontSize="12"/>
                                     <Slider x:Name="PrefBeamWidthSlider" Grid.Column="1" Minimum="0.35" Maximum="2.50" TickFrequency="0.05" IsSnapToTickEnabled="True"
@@ -515,7 +629,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="56"/>
+                                        <ColumnDefinition Width="64"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Glow / Bloom Fosfori:" VerticalAlignment="Center" FontSize="12"/>
                                     <Slider x:Name="PrefBeamGlowSlider" Grid.Column="1" Minimum="0" Maximum="2.00" TickFrequency="0.05" IsSnapToTickEnabled="True"
@@ -528,7 +642,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="56"/>
+                                        <ColumnDefinition Width="64"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Flickering CRT Originale:" VerticalAlignment="Center" FontSize="12"/>
                                     <Slider x:Name="PrefBeamFlickerSlider" Grid.Column="1" Minimum="0" Maximum="1.00" TickFrequency="0.02" IsSnapToTickEnabled="True"
@@ -537,11 +651,11 @@
                                                FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
                                 </Grid>
 
-                                <Grid Margin="0,4,0,4">
+                                <Grid Margin="0,4,0,2">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="56"/>
+                                        <ColumnDefinition Width="64"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Persistenza Fosfori:" VerticalAlignment="Center" FontSize="12"/>
                                     <Slider x:Name="PrefBeamPersistenceSlider" Grid.Column="1" Minimum="0" Maximum="0.90" TickFrequency="0.02" IsSnapToTickEnabled="True"
@@ -550,8 +664,8 @@
                                                FontSize="12" Foreground="#78B8FF" FontWeight="SemiBold"/>
                                 </Grid>
                             </StackPanel>
-                        </Border>
-                    </StackPanel>
+                        </StackPanel>
+                    </Border>
 
                     <!-- Gameplay Behavior & Saves Card (separated cleanly from Video/Shaders) -->
                     <StackPanel Margin="0,18,0,10">
@@ -596,19 +710,59 @@
                                       Checked="GameplayOption_Changed" Unchecked="GameplayOption_Changed"/>
 
                             <StackPanel Margin="24,0,0,0" IsEnabled="{Binding IsChecked, ElementName=DeviceBezelsCheck}">
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Riflesso dinamico dello schermo sulla cornice CRT (esclusi portatili LCD)"
+                                               FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Content="Ripristina" Style="{StaticResource SubtleButtonStyle}"
+                                            Height="24" Padding="9,0" FontSize="11" Click="ResetBezelReflection_Click"/>
+                                </Grid>
+
                                 <Grid Margin="0,0,0,2">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Luminosità riflesso dinamico sulla cornice CRT (0% = spento):"
+                                    <TextBlock Text="Luminosità riflesso (0% = spento):"
                                                FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="BezelReflectionValueText" Grid.Column="1" Text="65%"
                                                FontSize="12" FontWeight="SemiBold" Foreground="#78B8FF"/>
                                 </Grid>
                                 <Slider x:Name="BezelReflectionSlider" Minimum="0" Maximum="100" Value="65"
-                                        TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,0,0,8"
+                                        TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,0,0,6"
                                         ValueChanged="BezelReflectionSlider_ValueChanged"/>
+
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Sfocatura plastica (Lucida → Opaca):"
+                                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="BezelReflectionSoftnessText" Grid.Column="1" Text="50%"
+                                               FontSize="12" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                                </Grid>
+                                <Slider x:Name="BezelReflectionSoftnessSlider" Minimum="0" Maximum="100" Value="50"
+                                        TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,0,0,6"
+                                        ValueChanged="BezelReflectionSoftnessSlider_ValueChanged"/>
+
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Ampiezza riflesso:"
+                                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="BezelReflectionSpreadText" Grid.Column="1" Text="100%"
+                                               FontSize="12" FontWeight="SemiBold" Foreground="#78B8FF"/>
+                                </Grid>
+                                <Slider x:Name="BezelReflectionSpreadSlider" Minimum="50" Maximum="150" Value="100"
+                                        TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,0,0,8"
+                                        ValueChanged="BezelReflectionSpreadSlider_ValueChanged"/>
+
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>

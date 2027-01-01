@@ -25,6 +25,24 @@
                         <ScaleTransform x:Name="GameImageWarmupScale" ScaleX="1" ScaleY="1"/>
                     </Image.RenderTransform>
                 </Image>
+
+                <!-- CRT Phosphor Bloom / Halation (additive Pbgra32, A=0, aligned to GameImage) -->
+                <Image x:Name="CrtBloomImage"
+                       Stretch="Fill"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False"
+                       Visibility="Collapsed"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                <!-- CRT Curved Glass Ambient Glare (static additive Pbgra32, A=0, aligned to GameImage) -->
+                <Image x:Name="CrtGlassGlareImage"
+                       Stretch="Fill"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False"
+                       Visibility="Collapsed"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
             </Grid>
 
             <!-- GPU Game Overlay / Screen Film Layer (Vectrex, Arcade, Odyssey2, custom PNG) -->

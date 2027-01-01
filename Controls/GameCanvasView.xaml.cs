@@ -88,6 +88,10 @@ public partial class GameCanvasView : UserControl
     private double _bezelReflectionSpread = AppSettings.DefaultBezelReflectionSpread;
     private int _bezelReflectionQuality = AppSettings.DefaultBezelReflectionQuality;
     private string? _bezelReflectionKey;
+    private readonly CrtScreenEffectsEngine _crtScreenEffects = new();
+    private double _crtBloom = AppSettings.DefaultCrtBloom;
+    private double _crtBloomSpread = AppSettings.DefaultCrtBloomSpread;
+    private double _crtGlassGlare = AppSettings.DefaultCrtGlassGlare;
     private string? _activeOverlayPath;
     private BezelLayout? _activeBezelLayout;
     private BitmapSource? _activeDeviceBezelImage;
@@ -646,6 +650,11 @@ public partial class GameCanvasView : UserControl
         _bezelReflectionKey = null;
         BezelReflectionImage.Source = null;
         BezelReflectionImage.Visibility = Visibility.Collapsed;
+        _crtScreenEffects.Reset();
+        CrtBloomImage.Source = null;
+        CrtBloomImage.Visibility = Visibility.Collapsed;
+        CrtGlassGlareImage.Source = null;
+        CrtGlassGlareImage.Visibility = Visibility.Collapsed;
         _activeBezelLayout = null;
         _activeOverlayPath = null;
         _activeDeviceBezelImage = null;
@@ -829,6 +838,9 @@ public partial class GameCanvasView : UserControl
             if (_bezelReflection.IsReady && BezelReflectionImage.Visibility == Visibility.Visible)
                 _bezelReflection.UpdateFromFrame(uiBgra, width, height, _bezelReflectionIntensity, _bezelReflectionSoftness);
 
+            if (CrtBloomImage.Visibility == Visibility.Visible)
+                _crtScreenEffects.UpdateBloomFromFrame(uiBgra, width, height, _crtBloom, _crtBloomSpread);
+
             if (_isVectorActive && _activeShader != null &&
                 _currentVectorStyle != VectorDisplayStyle.VectorClean &&
                 _beamFlicker > 0.001)
@@ -856,7 +868,19 @@ public partial class GameCanvasView : UserControl
     private void GameImage_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         SyncShaderSizes();
+        SyncCrtScreenEffectBounds();
         SyncOverlayImageBounds();
+    }
+
+    private void SyncCrtScreenEffectBounds()
+    {
+        if (GameImage.ActualWidth > 1 && GameImage.ActualHeight > 1)
+        {
+            CrtBloomImage.Width = GameImage.ActualWidth;
+            CrtBloomImage.Height = GameImage.ActualHeight;
+            CrtGlassGlareImage.Width = GameImage.ActualWidth;
+            CrtGlassGlareImage.Height = GameImage.ActualHeight;
+        }
     }
 
     private void SyncShaderSizes()
@@ -1576,6 +1600,9 @@ public partial class GameCanvasView : UserControl
         else if (_currentFilter == VideoFilterMode.CrtScanlines && IsAmigaNativeRowsActive())
             AppendInterlaceEditorToFilterPopup();
 
+        if (IsCrtRasterFilterActive())
+            AppendCrtTubeEffectsEditorToFilterPopup();
+
         if (IsBezelReflectionEligible() && GameOverlayImage.Visibility == Visibility.Visible)
             AppendBezelReflectionEditorToFilterPopup();
 
@@ -2058,6 +2085,7 @@ public partial class GameCanvasView : UserControl
                 _activeShader = null;
                 GameImage.Effect = null;
             }
+            UpdateCrtScreenEffectsVisualState();
             return;
         }
 
@@ -2103,6 +2131,163 @@ public partial class GameCanvasView : UserControl
             _activeShader = null;
             GameImage.Effect = null;
         }
+        UpdateCrtScreenEffectsVisualState();
+    }
+
+    private bool IsCrtRasterFilterActive()
+    {
+        return !_isVectorActive &&
+               (_currentFilter == VideoFilterMode.CrtScanlines ||
+                _currentFilter == VideoFilterMode.CrtArcade ||
+                _currentFilter == VideoFilterMode.CrtRfAntenna);
+    }
+
+    private void UpdateCrtScreenEffectsVisualState()
+    {
+        string? gameId = _currentGame?.Id;
+        _crtBloom = App.Library.Settings.GetEffectiveCrtBloom(gameId);
+        _crtBloomSpread = App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
+        _crtGlassGlare = App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
+
+        if (IsCrtRasterFilterActive())
+        {
+            CrtBloomImage.Source = _crtScreenEffects.BloomBitmap;
+            CrtBloomImage.Visibility = _crtBloom > 0.005 ? Visibility.Visible : Visibility.Collapsed;
+            if (_crtBloom <= 0.005)
+                _crtScreenEffects.ClearBloom();
+
+            CrtGlassGlareImage.Source = CrtScreenEffectsEngine.GetGlassGlareBitmap();
+            CrtGlassGlareImage.Opacity = _crtGlassGlare;
+            CrtGlassGlareImage.Visibility = _crtGlassGlare > 0.005 ? Visibility.Visible : Visibility.Collapsed;
+            SyncCrtScreenEffectBounds();
+        }
+        else
+        {
+            CrtBloomImage.Visibility = Visibility.Collapsed;
+            _crtScreenEffects.ClearBloom();
+            CrtGlassGlareImage.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void AppendCrtTubeEffectsEditorToFilterPopup()
+    {
+        FilterOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Height = 1,
+            Fill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            Margin = new Thickness(6, 8, 6, 6)
+        });
+
+        string? gameId = _currentGame?.Id;
+        bool hasOverride = App.Library.Settings.HasGameCrtOverride(gameId);
+
+        var headerGrid = new Grid { Margin = new Thickness(8, 0, 8, 6) };
+        var titleBlock = new TextBlock
+        {
+            Text = hasOverride ? "Tubo CRT (Personalizzato)" : "Tubo CRT (Predefinito)",
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(hasOverride ? Color.FromRgb(120, 184, 255) : Color.FromRgb(220, 226, 238)),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        headerGrid.Children.Add(titleBlock);
+        var resetBtn = new Button
+        {
+            Content = "Usa globali",
+            Focusable = false,
+            Style = (Style)FindResource("ToolbarButtonStyle"),
+            Padding = new Thickness(8, 2, 8, 2),
+            FontSize = 10.5,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            ToolTip = "Rimuove la personalizzazione di questo gioco e usa i valori globali di Preferenze → Gioco"
+        };
+        headerGrid.Children.Add(resetBtn);
+        FilterOptionsPanel.Children.Add(headerGrid);
+
+        _crtBloom = App.Library.Settings.GetEffectiveCrtBloom(gameId);
+        _crtBloomSpread = App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
+        _crtGlassGlare = App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
+
+        void MarkCustomHeader()
+        {
+            titleBlock.Text = "Tubo CRT (Personalizzato)";
+            titleBlock.Foreground = new SolidColorBrush(Color.FromRgb(120, 184, 255));
+        }
+
+        var (bloomSlider, _) = AddPopupBeamRow("Bloom / Glow Fosfori", 0.00, 1.00, 0.01, _crtBloom,
+            v => v <= 0.005 ? "Spento" : $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _crtBloom = v;
+                if (!string.IsNullOrEmpty(gameId))
+                {
+                    App.Library.Settings.SetGameCrtOverride(gameId, ov => ov.CrtBloom = v);
+                    MarkCustomHeader();
+                }
+                else
+                {
+                    App.Library.Settings.CrtBloom = v;
+                }
+                UpdateCrtScreenEffectsVisualState();
+                App.Library.ScheduleSave();
+            });
+
+        var (bloomSpreadSlider, _) = AddPopupBeamRow("Diffusione Bloom", 0.00, 1.00, 0.05, _crtBloomSpread,
+            v => v <= 0.15 ? "Stretto" : (v >= 0.85 ? "Ampio" : $"{Math.Round(v * 100):0}%"),
+            v =>
+            {
+                _crtBloomSpread = v;
+                if (!string.IsNullOrEmpty(gameId))
+                {
+                    App.Library.Settings.SetGameCrtOverride(gameId, ov => ov.CrtBloomSpread = v);
+                    MarkCustomHeader();
+                }
+                else
+                {
+                    App.Library.Settings.CrtBloomSpread = v;
+                }
+                App.Library.ScheduleSave();
+            });
+
+        var (glareSlider, _) = AddPopupBeamRow("Riflesso Vetro CRT", 0.00, 1.00, 0.05, _crtGlassGlare,
+            v => v <= 0.01 ? "Spento" : $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _crtGlassGlare = v;
+                if (!string.IsNullOrEmpty(gameId))
+                {
+                    App.Library.Settings.SetGameCrtOverride(gameId, ov => ov.CrtGlassGlare = v);
+                    MarkCustomHeader();
+                }
+                else
+                {
+                    App.Library.Settings.CrtGlassGlare = v;
+                }
+                UpdateCrtScreenEffectsVisualState();
+                App.Library.ScheduleSave();
+            });
+
+        resetBtn.Click += (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(gameId))
+                App.Library.Settings.ClearGameCrtOverride(gameId);
+            else
+            {
+                App.Library.Settings.CrtBloom = AppSettings.DefaultCrtBloom;
+                App.Library.Settings.CrtBloomSpread = AppSettings.DefaultCrtBloomSpread;
+                App.Library.Settings.CrtGlassGlare = AppSettings.DefaultCrtGlassGlare;
+            }
+            _crtBloom = App.Library.Settings.GetEffectiveCrtBloom(gameId);
+            _crtBloomSpread = App.Library.Settings.GetEffectiveCrtBloomSpread(gameId);
+            _crtGlassGlare = App.Library.Settings.GetEffectiveCrtGlassGlare(gameId);
+            bloomSlider.Value = _crtBloom;
+            bloomSpreadSlider.Value = _crtBloomSpread;
+            glareSlider.Value = _crtGlassGlare;
+            titleBlock.Text = "Tubo CRT (Predefinito)";
+            titleBlock.Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 238));
+            UpdateCrtScreenEffectsVisualState();
+            App.Library.ScheduleSave();
+        };
     }
 
     private void AppendInterlaceEditorToFilterPopup()
@@ -2163,7 +2348,9 @@ public partial class GameCanvasView : UserControl
         return _activeBezelLayout is { Kind: BezelKind.CabinetBezel } &&
                !_suppressBezelFrameInWindow &&
                _currentSystem != null &&
-               _currentSystem.DefaultVideoFilter != VideoFilterMode.LcdGrid;
+               _currentSystem.DefaultVideoFilter != VideoFilterMode.LcdGrid &&
+               !string.Equals(_currentSystem.Id, "virtualboy", StringComparison.OrdinalIgnoreCase) &&
+               _currentFilter != VideoFilterMode.LcdGrid;
     }
 
     private void RebuildBezelReflectionNow()

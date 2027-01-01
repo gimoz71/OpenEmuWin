@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Windows.Input;
 
@@ -123,6 +124,13 @@ public class InputMappingProfile
     };
 }
 
+public sealed class CrtGameEffectOverride
+{
+    public double? CrtBloom { get; set; }
+    public double? CrtBloomSpread { get; set; }
+    public double? CrtGlassGlare { get; set; }
+}
+
 public class AppSettings
 {
     public List<string> EnabledSystems { get; set; } = new()
@@ -151,6 +159,9 @@ public class AppSettings
     public const double DefaultBezelReflectionSoftness = 0.50;
     public const double DefaultBezelReflectionSpread = 1.00;
     public const int DefaultBezelReflectionQuality = 2; // 0=384p, 1=576p, 2=768p, 3=1024p
+    public const double DefaultCrtBloom = 0.05;
+    public const double DefaultCrtBloomSpread = 0.50;
+    public const double DefaultCrtGlassGlare = 0.20;
     public double RfTuning { get; set; } = DefaultRfTuning;
     public double RfNoise { get; set; } = DefaultRfNoise;
     public double RfChromaGhost { get; set; } = DefaultRfChromaGhost;
@@ -159,6 +170,66 @@ public class AppSettings
     public double BezelReflectionSoftness { get; set; } = DefaultBezelReflectionSoftness;
     public double BezelReflectionSpread { get; set; } = DefaultBezelReflectionSpread;
     public int BezelReflectionQuality { get; set; } = DefaultBezelReflectionQuality;
+    public double CrtBloom { get; set; } = DefaultCrtBloom;
+    public double CrtBloomSpread { get; set; } = DefaultCrtBloomSpread;
+    public double CrtGlassGlare { get; set; } = DefaultCrtGlassGlare;
+    public Dictionary<string, CrtGameEffectOverride> GameCrtEffectOverrides { get; set; } = new();
+
+    public double GetEffectiveCrtBloom(string? gameId)
+    {
+        if (!string.IsNullOrEmpty(gameId) &&
+            GameCrtEffectOverrides != null &&
+            GameCrtEffectOverrides.TryGetValue(gameId, out var ov) &&
+            ov.CrtBloom.HasValue)
+            return Math.Clamp(ov.CrtBloom.Value, 0.0, 1.0);
+        return Math.Clamp(CrtBloom, 0.0, 1.0);
+    }
+
+    public double GetEffectiveCrtBloomSpread(string? gameId)
+    {
+        if (!string.IsNullOrEmpty(gameId) &&
+            GameCrtEffectOverrides != null &&
+            GameCrtEffectOverrides.TryGetValue(gameId, out var ov) &&
+            ov.CrtBloomSpread.HasValue)
+            return Math.Clamp(ov.CrtBloomSpread.Value, 0.0, 1.0);
+        return Math.Clamp(CrtBloomSpread, 0.0, 1.0);
+    }
+
+    public double GetEffectiveCrtGlassGlare(string? gameId)
+    {
+        if (!string.IsNullOrEmpty(gameId) &&
+            GameCrtEffectOverrides != null &&
+            GameCrtEffectOverrides.TryGetValue(gameId, out var ov) &&
+            ov.CrtGlassGlare.HasValue)
+            return Math.Clamp(ov.CrtGlassGlare.Value, 0.0, 1.0);
+        return Math.Clamp(CrtGlassGlare, 0.0, 1.0);
+    }
+
+    public bool HasGameCrtOverride(string? gameId)
+    {
+        return !string.IsNullOrEmpty(gameId) &&
+               GameCrtEffectOverrides != null &&
+               GameCrtEffectOverrides.TryGetValue(gameId, out var ov) &&
+               (ov.CrtBloom.HasValue || ov.CrtBloomSpread.HasValue || ov.CrtGlassGlare.HasValue);
+    }
+
+    public void SetGameCrtOverride(string gameId, Action<CrtGameEffectOverride> mutator)
+    {
+        if (string.IsNullOrEmpty(gameId)) return;
+        GameCrtEffectOverrides ??= new();
+        if (!GameCrtEffectOverrides.TryGetValue(gameId, out var ov))
+        {
+            ov = new CrtGameEffectOverride();
+            GameCrtEffectOverrides[gameId] = ov;
+        }
+        mutator(ov);
+    }
+
+    public void ClearGameCrtOverride(string gameId)
+    {
+        if (string.IsNullOrEmpty(gameId) || GameCrtEffectOverrides == null) return;
+        GameCrtEffectOverrides.Remove(gameId);
+    }
     public bool CaptureFilteredScreenshots { get; set; } = false;
     public bool CrtAudioFilter { get; set; } = false;
     public bool EnableCrtWarmup { get; set; } = true;

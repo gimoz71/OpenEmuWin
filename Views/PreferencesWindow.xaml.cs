@@ -591,6 +591,7 @@ public partial class PreferencesWindow : Window
 
         PopulateFilterComboForSelectedSystem();
         PopulateVectorBeamControls();
+        PopulateCrtRasterControls();
         AspectRatioCheck.IsChecked = App.Library.Settings.MaintainAspectRatio;
         AutoSaveCheck.IsChecked = App.Library.Settings.AutoSaveOnExit;
         SeparateWindowCheck.IsChecked = App.Library.Settings.SeparateGameWindow;
@@ -603,6 +604,12 @@ public partial class PreferencesWindow : Window
         double reflPct = Math.Round(Math.Clamp(App.Library.Settings.BezelReflectionIntensity, 0.0, 1.0) * 100.0);
         BezelReflectionSlider.Value = reflPct;
         BezelReflectionValueText.Text = reflPct <= 0.5 ? "Spento" : $"{reflPct:0}%";
+        double softPct = Math.Round(Math.Clamp(App.Library.Settings.BezelReflectionSoftness, 0.0, 1.0) * 100.0);
+        BezelReflectionSoftnessSlider.Value = softPct;
+        BezelReflectionSoftnessText.Text = softPct <= 15 ? "Lucida" : (softPct >= 85 ? "Opaca" : $"{softPct:0}%");
+        double spreadPct = Math.Round(Math.Clamp(App.Library.Settings.BezelReflectionSpread, 0.50, 1.50) * 100.0);
+        BezelReflectionSpreadSlider.Value = spreadPct;
+        BezelReflectionSpreadText.Text = $"{spreadPct:0}%";
         int reflQual = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 3);
         BezelReflectionQualityCombo.SelectedIndex = reflQual;
     }
@@ -698,6 +705,7 @@ public partial class PreferencesWindow : Window
         if (_isInitializing) return;
         PopulateFilterComboForSelectedSystem();
         PopulateVectorBeamControls();
+        PopulateCrtRasterControls();
     }
 
     private void PopulateVectorBeamControls()
@@ -709,6 +717,11 @@ public partial class PreferencesWindow : Window
         VectorBeamSection.Visibility = (sys.IsVectorDisplay || isArcade)
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        if (VectorSectionTitleText != null)
+            VectorSectionTitleText.Text = sys.IsVectorDisplay
+                ? "Monitor Vector CRT (Vectrex)"
+                : "Monitor Vector CRT (Giochi Arcade MAME X-Y)";
 
         // Show Arcade Vector X-Y style & resolution only on Arcade (Vectrex already selects its Vector style in FilterCombo above)
         if (ArcadeVectorStyleRow != null)
@@ -825,6 +838,7 @@ public partial class PreferencesWindow : Window
         App.Library.Save();
         PopulateFilterComboForSelectedSystem();
         PopulateVectorBeamControls();
+        PopulateCrtRasterControls();
         SettingsUpdated?.Invoke();
     }
 
@@ -849,6 +863,7 @@ public partial class PreferencesWindow : Window
             App.Library.Settings.SetVideoFilterFor(sys.Id, mode);
             App.Library.Save();
             UpdateGameplayFilterHint(sys);
+            PopulateCrtRasterControls();
             SettingsUpdated?.Invoke();
         }
     }
@@ -867,6 +882,8 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.VectorStyle = VectorDisplayStyle.VectorCrtP4;
         App.Library.Save();
         PopulateFilterComboForSelectedSystem();
+        PopulateVectorBeamControls();
+        PopulateCrtRasterControls();
         SettingsUpdated?.Invoke();
     }
 
@@ -896,11 +913,165 @@ public partial class PreferencesWindow : Window
         SettingsUpdated?.Invoke();
     }
 
+    private void BezelReflectionSoftnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (BezelReflectionSoftnessText != null)
+            BezelReflectionSoftnessText.Text = e.NewValue <= 15 ? "Lucida" : (e.NewValue >= 85 ? "Opaca" : $"{Math.Round(e.NewValue):0}%");
+        if (_isInitializing) return;
+        App.Library.Settings.BezelReflectionSoftness = Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
+        App.Library.ScheduleSave();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void BezelReflectionSpreadSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (BezelReflectionSpreadText != null)
+            BezelReflectionSpreadText.Text = $"{Math.Round(e.NewValue):0}%";
+        if (_isInitializing) return;
+        App.Library.Settings.BezelReflectionSpread = Math.Clamp(e.NewValue / 100.0, 0.50, 1.50);
+        App.Library.ScheduleSave();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void ResetBezelReflection_Click(object sender, RoutedEventArgs e)
+    {
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+        try
+        {
+            var s = App.Library.Settings;
+            s.BezelReflectionIntensity = AppSettings.DefaultBezelReflectionIntensity;
+            s.BezelReflectionSoftness = AppSettings.DefaultBezelReflectionSoftness;
+            s.BezelReflectionSpread = AppSettings.DefaultBezelReflectionSpread;
+            s.BezelReflectionQuality = AppSettings.DefaultBezelReflectionQuality;
+
+            double reflPct = Math.Round(s.BezelReflectionIntensity * 100.0);
+            BezelReflectionSlider.Value = reflPct;
+            BezelReflectionValueText.Text = $"{reflPct:0}%";
+            double softPct = Math.Round(s.BezelReflectionSoftness * 100.0);
+            BezelReflectionSoftnessSlider.Value = softPct;
+            BezelReflectionSoftnessText.Text = $"{softPct:0}%";
+            double spreadPct = Math.Round(s.BezelReflectionSpread * 100.0);
+            BezelReflectionSpreadSlider.Value = spreadPct;
+            BezelReflectionSpreadText.Text = $"{spreadPct:0}%";
+            BezelReflectionQualityCombo.SelectedIndex = s.BezelReflectionQuality;
+        }
+        finally
+        {
+            _isInitializing = prevInit;
+        }
+        App.Library.Save();
+        SettingsUpdated?.Invoke();
+    }
+
     private void BezelReflectionQualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing || BezelReflectionQualityCombo.SelectedIndex < 0) return;
         App.Library.Settings.BezelReflectionQuality = Math.Clamp(BezelReflectionQualityCombo.SelectedIndex, 0, 3);
         App.Library.ScheduleSave();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void PopulateCrtRasterControls()
+    {
+        var sys = GetSelectedGameplaySystem();
+        if (CrtRasterSection != null && sys != null)
+        {
+            VideoFilterMode activeMode = App.Library.Settings.GetVideoFilterFor(sys);
+            bool isCrtRaster = !sys.IsVectorDisplay &&
+                               (activeMode == VideoFilterMode.CrtScanlines ||
+                                activeMode == VideoFilterMode.CrtArcade ||
+                                activeMode == VideoFilterMode.CrtRfAntenna);
+            bool isRf = !sys.IsVectorDisplay && activeMode == VideoFilterMode.CrtRfAntenna;
+
+            CrtRasterSection.Visibility = isCrtRaster ? Visibility.Visible : Visibility.Collapsed;
+            if (RfSubSection != null)
+                RfSubSection.Visibility = isRf ? Visibility.Visible : Visibility.Collapsed;
+
+            if (CrtRasterFilterBadgeText != null)
+            {
+                CrtRasterFilterBadgeText.Text = activeMode switch
+                {
+                    VideoFilterMode.CrtArcade => "CRT Arcade PVM",
+                    VideoFilterMode.CrtRfAntenna => "CRT Antenna RF",
+                    _ => "CRT Trinitron"
+                };
+            }
+        }
+
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+        try
+        {
+            var s = App.Library.Settings;
+            PrefCrtBloomSlider.Value = Math.Clamp(s.CrtBloom, 0.0, 1.0);
+            PrefCrtBloomSpreadSlider.Value = Math.Clamp(s.CrtBloomSpread, 0.0, 1.0);
+            PrefCrtGlassGlareSlider.Value = Math.Clamp(s.CrtGlassGlare, 0.0, 1.0);
+            PrefRfTuningSlider.Value = Math.Clamp(s.RfTuning, 0.0, 1.0);
+            PrefRfNoiseSlider.Value = Math.Clamp(s.RfNoise, 0.0, 1.0);
+            PrefRfChromaSlider.Value = Math.Clamp(s.RfChromaGhost, 0.0, 1.0);
+            UpdateCrtRasterValueLabels();
+        }
+        finally
+        {
+            _isInitializing = prevInit;
+        }
+    }
+
+    private void UpdateCrtRasterValueLabels()
+    {
+        if (PrefCrtBloomSlider == null || PrefCrtBloomSpreadSlider == null || PrefCrtGlassGlareSlider == null ||
+            PrefRfTuningSlider == null || PrefRfNoiseSlider == null || PrefRfChromaSlider == null ||
+            PrefCrtBloomText == null || PrefCrtBloomSpreadText == null || PrefCrtGlassGlareText == null ||
+            PrefRfTuningText == null || PrefRfNoiseText == null || PrefRfChromaText == null ||
+            PrefCrtOverridesHintText == null)
+            return;
+
+        double bloom = PrefCrtBloomSlider.Value;
+        double spread = PrefCrtBloomSpreadSlider.Value;
+        double glare = PrefCrtGlassGlareSlider.Value;
+        PrefCrtBloomText.Text = bloom <= 0.005 ? "Spento" : $"{Math.Round(bloom * 100):0}%";
+        PrefCrtBloomSpreadText.Text = spread <= 0.15 ? "Stretto" : (spread >= 0.85 ? "Ampio" : $"{Math.Round(spread * 100):0}%");
+        PrefCrtGlassGlareText.Text = glare <= 0.01 ? "Spento" : $"{Math.Round(glare * 100):0}%";
+        PrefRfTuningText.Text = $"{Math.Round(PrefRfTuningSlider.Value * 100):0}%";
+        PrefRfNoiseText.Text = $"{Math.Round(PrefRfNoiseSlider.Value * 100):0}%";
+        PrefRfChromaText.Text = $"{Math.Round(PrefRfChromaSlider.Value * 100):0}%";
+
+        int ovCount = App.Library.Settings.GameCrtEffectOverrides?.Count ?? 0;
+        PrefCrtOverridesHintText.Text = ovCount > 0
+            ? $"Valori predefiniti globali per tutti i CRT raster (esclusi vettoriali). Attivi {ovCount} override per singolo gioco (usa 'Ripristina predefiniti CRT' per azzerarli tutti)."
+            : "Valori predefiniti globali per tutti i CRT raster (esclusi vettoriali). Dall'HUD in gioco puoi personalizzare il singolo titolo.";
+    }
+
+    private void CrtRasterSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PrefCrtBloomText == null) return;
+        UpdateCrtRasterValueLabels();
+        if (_isInitializing) return;
+
+        var s = App.Library.Settings;
+        s.CrtBloom = Math.Clamp(PrefCrtBloomSlider.Value, 0.0, 1.0);
+        s.CrtBloomSpread = Math.Clamp(PrefCrtBloomSpreadSlider.Value, 0.0, 1.0);
+        s.CrtGlassGlare = Math.Clamp(PrefCrtGlassGlareSlider.Value, 0.0, 1.0);
+        s.RfTuning = Math.Clamp(PrefRfTuningSlider.Value, 0.0, 1.0);
+        s.RfNoise = Math.Clamp(PrefRfNoiseSlider.Value, 0.0, 1.0);
+        s.RfChromaGhost = Math.Clamp(PrefRfChromaSlider.Value, 0.0, 1.0);
+        App.Library.ScheduleSave();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void ResetCrtRasterDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        var s = App.Library.Settings;
+        s.CrtBloom = AppSettings.DefaultCrtBloom;
+        s.CrtBloomSpread = AppSettings.DefaultCrtBloomSpread;
+        s.CrtGlassGlare = AppSettings.DefaultCrtGlassGlare;
+        s.RfTuning = AppSettings.DefaultRfTuning;
+        s.RfNoise = AppSettings.DefaultRfNoise;
+        s.RfChromaGhost = AppSettings.DefaultRfChromaGhost;
+        s.GameCrtEffectOverrides?.Clear();
+        PopulateCrtRasterControls();
+        App.Library.Save();
         SettingsUpdated?.Invoke();
     }
 

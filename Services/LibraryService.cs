@@ -1176,6 +1176,18 @@ public class LibraryService
         diskSettings.VectorGlow = Settings.VectorGlow;
         diskSettings.VectorFlicker = Settings.VectorFlicker;
         diskSettings.VectorPersistence = Settings.VectorPersistence;
+        diskSettings.RfTuning = Settings.RfTuning;
+        diskSettings.RfNoise = Settings.RfNoise;
+        diskSettings.RfChromaGhost = Settings.RfChromaGhost;
+        diskSettings.InterlaceFlicker = Settings.InterlaceFlicker;
+        diskSettings.BezelReflectionIntensity = Settings.BezelReflectionIntensity;
+        diskSettings.BezelReflectionSoftness = Settings.BezelReflectionSoftness;
+        diskSettings.BezelReflectionSpread = Settings.BezelReflectionSpread;
+        diskSettings.BezelReflectionQuality = Settings.BezelReflectionQuality;
+        diskSettings.CrtBloom = Settings.CrtBloom;
+        diskSettings.CrtBloomSpread = Settings.CrtBloomSpread;
+        diskSettings.CrtGlassGlare = Settings.CrtGlassGlare;
+        diskSettings.GameCrtEffectOverrides = new Dictionary<string, CrtGameEffectOverride>(Settings.GameCrtEffectOverrides ?? new());
         diskSettings.GameVectorOverrides ??= new();
         foreach (var kv in Settings.GameVectorOverrides)
             diskSettings.GameVectorOverrides[kv.Key] = kv.Value;
