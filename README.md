@@ -73,7 +73,7 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 | Sistema | Core Libretro predefinito | Estensioni | Filtro predefinito | Note / BIOS |
 | :--- | :--- | :--- | :--- | :--- |
 | **Commodore Amiga** | PUAE | `.adf`, `.ipf`, `.dms`, `.hdf`, `.lha`, `.m3u`, `.uae` | CRT Scanlines | Kickstart ROM (`kick34005.A500`, `kick40068.A1200`, ecc.) in `BIOS\`; supporto `DF0:–DF3:` + `HD0:` |
-| **Commodore 64** | VICE x64 | `.d64`, `.g64`, `.d81`, `.t64`, `.tap`, `.prg`, `.crt`, `.m3u` | CRT Scanlines | — |
+| **Commodore 64** | VICE x64sc *(anche VICE x64)* | `.d64`, `.g64`, `.d81`, `.t64`, `.tap`, `.prg`, `.crt`, `.m3u` | CRT Scanlines | — |
 | **MS-DOS / Retro PC** | DOSBox Pure | `.zip`, `.dosz`, `.exe`, `.com`, `.bat`, `.iso`, `.cue`, `.img`, `.ima` | CRT Scanlines | Configurazione CPU/RAM e supporto mouse desktop |
 | **ScummVM** | ScummVM | `.scummvm` | Smooth Bilinear | Motore avventure grafiche punta-e-clicca LucasArts/Sierra/Revolution |
 | **MSX / MSX2** | blueMSX | `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u` | CRT Scanlines | Risorse `blueMSX.zip` (`Machines/` + `Databases/`) scaricate automaticamente in `BIOS\` |

@@ -1286,9 +1286,9 @@ public class ConsoleSystem
             Name = "Commodore 64",
             ShortName = "C64",
             Manufacturer = "Commodore",
-            CoreName = "VICE x64",
-            CoreDllName = "vice_x64_libretro.dll",
-            CoreDownloadFile = "vice_x64_libretro.dll.zip",
+            CoreName = "VICE x64sc",
+            CoreDllName = "vice_x64sc_libretro.dll",
+            CoreDownloadFile = "vice_x64sc_libretro.dll.zip",
             ThumbnailSystemName = "Commodore - 64",
             ThumbnailRepos = new[] { "Commodore_-_64" },
             OpenVgdbSystemNames = new[] { "Commodore 64", "C64" },
@@ -1306,6 +1306,37 @@ public class ConsoleSystem
                 ["vice_Controller"] = "joystick",
                 ["vice_joyport"] = "2",
                 ["vice_autoloadwarp"] = "enabled"
+            },
+            AvailableCores = new List<EmulatorCoreInfo>
+            {
+                new()
+                {
+                    Id = "vice_x64sc",
+                    Name = "VICE x64sc",
+                    DllName = "vice_x64sc_libretro.dll",
+                    DownloadFile = "vice_x64sc_libretro.dll.zip",
+                    Description = "Consigliato • accuratezza cycle-exact (VIC-II/CPU/CIA)",
+                    CoreOptions = new()
+                    {
+                        ["vice_Controller"] = "joystick",
+                        ["vice_joyport"] = "2",
+                        ["vice_autoloadwarp"] = "enabled"
+                    }
+                },
+                new()
+                {
+                    Id = "vice_x64",
+                    Name = "VICE x64",
+                    DllName = "vice_x64_libretro.dll",
+                    DownloadFile = "vice_x64_libretro.dll.zip",
+                    Description = "Veloce • minore carico CPU per sistemi datati",
+                    CoreOptions = new()
+                    {
+                        ["vice_Controller"] = "joystick",
+                        ["vice_joyport"] = "2",
+                        ["vice_autoloadwarp"] = "enabled"
+                    }
+                }
             }
         },
         new ConsoleSystem

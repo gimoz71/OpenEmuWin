@@ -36,6 +36,15 @@
                    Visibility="Collapsed"
                    RenderOptions.BitmapScalingMode="HighQuality"/>
 
+            <!-- Real-time additive screen-to-bezel plastic reflection layer (Pbgra32, A=0) -->
+            <Image x:Name="BezelReflectionImage"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsHitTestVisible="False"
+                   Visibility="Collapsed"
+                   RenderOptions.BitmapScalingMode="HighQuality"/>
+
             <!-- CRT Tube Warmup Flash Bar -->
             <Rectangle x:Name="CrtWarmupFlash"
                        Fill="White"

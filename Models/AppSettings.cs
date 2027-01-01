@@ -147,10 +147,18 @@ public class AppSettings
     public const double DefaultRfNoise = 0.24;
     public const double DefaultRfChromaGhost = 0.35;
     public const double DefaultInterlaceFlicker = 0.65;
+    public const double DefaultBezelReflectionIntensity = 0.65;
+    public const double DefaultBezelReflectionSoftness = 0.50;
+    public const double DefaultBezelReflectionSpread = 1.00;
+    public const int DefaultBezelReflectionQuality = 2; // 0=384p, 1=576p, 2=768p, 3=1024p
     public double RfTuning { get; set; } = DefaultRfTuning;
     public double RfNoise { get; set; } = DefaultRfNoise;
     public double RfChromaGhost { get; set; } = DefaultRfChromaGhost;
     public double InterlaceFlicker { get; set; } = DefaultInterlaceFlicker;
+    public double BezelReflectionIntensity { get; set; } = DefaultBezelReflectionIntensity;
+    public double BezelReflectionSoftness { get; set; } = DefaultBezelReflectionSoftness;
+    public double BezelReflectionSpread { get; set; } = DefaultBezelReflectionSpread;
+    public int BezelReflectionQuality { get; set; } = DefaultBezelReflectionQuality;
     public bool CaptureFilteredScreenshots { get; set; } = false;
     public bool CrtAudioFilter { get; set; } = false;
     public bool EnableCrtWarmup { get; set; } = true;

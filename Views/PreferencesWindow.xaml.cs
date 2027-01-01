@@ -600,6 +600,11 @@ public partial class PreferencesWindow : Window
         CrtAudioCheck.IsChecked = App.Library.Settings.CrtAudioFilter;
         DeviceBezelsCheck.IsChecked = App.Library.Settings.EnableDeviceBezels;
         BezelOnlyFullscreenCheck.IsChecked = App.Library.Settings.BezelOnlyInFullscreen;
+        double reflPct = Math.Round(Math.Clamp(App.Library.Settings.BezelReflectionIntensity, 0.0, 1.0) * 100.0);
+        BezelReflectionSlider.Value = reflPct;
+        BezelReflectionValueText.Text = reflPct <= 0.5 ? "Spento" : $"{reflPct:0}%";
+        int reflQual = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 3);
+        BezelReflectionQualityCombo.SelectedIndex = reflQual;
     }
 
     private ConsoleSystem? GetSelectedGameplaySystem()
@@ -878,6 +883,24 @@ public partial class PreferencesWindow : Window
         App.Library.Settings.EnableDeviceBezels = DeviceBezelsCheck.IsChecked == true;
         App.Library.Settings.BezelOnlyInFullscreen = BezelOnlyFullscreenCheck.IsChecked == true;
         App.Library.Save();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void BezelReflectionSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (BezelReflectionValueText != null)
+            BezelReflectionValueText.Text = e.NewValue <= 0.5 ? "Spento" : $"{Math.Round(e.NewValue):0}%";
+        if (_isInitializing) return;
+        App.Library.Settings.BezelReflectionIntensity = Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
+        App.Library.ScheduleSave();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void BezelReflectionQualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing || BezelReflectionQualityCombo.SelectedIndex < 0) return;
+        App.Library.Settings.BezelReflectionQuality = Math.Clamp(BezelReflectionQualityCombo.SelectedIndex, 0, 3);
+        App.Library.ScheduleSave();
         SettingsUpdated?.Invoke();
     }
 

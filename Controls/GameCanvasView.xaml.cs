@@ -82,6 +82,12 @@ public partial class GameCanvasView : UserControl
     private double _rfPhase;
     private int _interlaceField = 1;
     private double _interlaceFlicker = AppSettings.DefaultInterlaceFlicker;
+    private readonly BezelReflectionEngine _bezelReflection = new();
+    private double _bezelReflectionIntensity = AppSettings.DefaultBezelReflectionIntensity;
+    private double _bezelReflectionSoftness = AppSettings.DefaultBezelReflectionSoftness;
+    private double _bezelReflectionSpread = AppSettings.DefaultBezelReflectionSpread;
+    private int _bezelReflectionQuality = AppSettings.DefaultBezelReflectionQuality;
+    private string? _bezelReflectionKey;
     private string? _activeOverlayPath;
     private BezelLayout? _activeBezelLayout;
     private BitmapSource? _activeDeviceBezelImage;
@@ -636,6 +642,10 @@ public partial class GameCanvasView : UserControl
         GameImage.Effect = null;
         GameOverlayImage.Source = null;
         GameOverlayImage.Visibility = Visibility.Collapsed;
+        _bezelReflection.Reset();
+        _bezelReflectionKey = null;
+        BezelReflectionImage.Source = null;
+        BezelReflectionImage.Visibility = Visibility.Collapsed;
         _activeBezelLayout = null;
         _activeOverlayPath = null;
         _activeDeviceBezelImage = null;
@@ -816,6 +826,9 @@ public partial class GameCanvasView : UserControl
             _bitmap = wb;
             GameImage.Source = wb;
 
+            if (_bezelReflection.IsReady && BezelReflectionImage.Visibility == Visibility.Visible)
+                _bezelReflection.UpdateFromFrame(uiBgra, width, height, _bezelReflectionIntensity, _bezelReflectionSoftness);
+
             if (_isVectorActive && _activeShader != null &&
                 _currentVectorStyle != VectorDisplayStyle.VectorClean &&
                 _beamFlicker > 0.001)
@@ -920,6 +933,12 @@ public partial class GameCanvasView : UserControl
             GameOverlayImage.Height = bezelH;
             GameOverlayImage.HorizontalAlignment = HorizontalAlignment.Center;
             GameOverlayImage.VerticalAlignment = VerticalAlignment.Center;
+
+            BezelReflectionImage.Stretch = Stretch.Uniform;
+            BezelReflectionImage.Width = bezelW;
+            BezelReflectionImage.Height = bezelH;
+            BezelReflectionImage.HorizontalAlignment = HorizontalAlignment.Center;
+            BezelReflectionImage.VerticalAlignment = VerticalAlignment.Center;
 
             double winLeft = bezelLeft + bezel.ScreenRect.X * bezelW;
             double winTop = bezelTop + bezel.ScreenRect.Y * bezelH;
@@ -1523,6 +1542,8 @@ public partial class GameCanvasView : UserControl
                 };
                 FilterOptionsPanel.Children.Add(switchToRaster);
             }
+            if (IsBezelReflectionEligible() && GameOverlayImage.Visibility == Visibility.Visible)
+                AppendBezelReflectionEditorToFilterPopup();
             return;
         }
 
@@ -1554,6 +1575,9 @@ public partial class GameCanvasView : UserControl
             AppendRfEditorToFilterPopup();
         else if (_currentFilter == VideoFilterMode.CrtScanlines && IsAmigaNativeRowsActive())
             AppendInterlaceEditorToFilterPopup();
+
+        if (IsBezelReflectionEligible() && GameOverlayImage.Visibility == Visibility.Visible)
+            AppendBezelReflectionEditorToFilterPopup();
 
         if (_currentSystem?.Id == "arcade" && _currentGame != null)
         {
@@ -2130,6 +2154,171 @@ public partial class GameCanvasView : UserControl
             flickerSlider.Value = _interlaceFlicker;
             if (_activeShader != null && _currentFilter == VideoFilterMode.CrtScanlines)
                 _activeShader.OverlayParams = new Point(_interlaceField, _interlaceFlicker);
+            App.Library.ScheduleSave();
+        };
+    }
+
+    private bool IsBezelReflectionEligible()
+    {
+        return _activeBezelLayout is { Kind: BezelKind.CabinetBezel } &&
+               !_suppressBezelFrameInWindow &&
+               _currentSystem != null &&
+               _currentSystem.DefaultVideoFilter != VideoFilterMode.LcdGrid;
+    }
+
+    private void RebuildBezelReflectionNow()
+    {
+        if (GameOverlayImage.Source is not BitmapSource bmp || _activeBezelLayout == null || !IsBezelReflectionEligible())
+            return;
+        string key = $"{(_activeOverlayPath ?? "_device")}|{bmp.PixelWidth}x{bmp.PixelHeight}|{_activeBezelLayout.ScreenRect.X:F3},{_activeBezelLayout.ScreenRect.Y:F3},{_activeBezelLayout.ScreenRect.Width:F3},{_activeBezelLayout.ScreenRect.Height:F3}|q{_bezelReflectionQuality}|s{_bezelReflectionSpread:F2}";
+        _bezelReflection.PrepareForBezel(bmp, _activeBezelLayout.ScreenRect, _bezelReflectionQuality, _bezelReflectionSpread);
+        _bezelReflectionKey = key;
+        BezelReflectionImage.Source = _bezelReflection.ReflectionBitmap;
+        BezelReflectionImage.Visibility = _bezelReflection.IsReady && _bezelReflectionIntensity > 0.005
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (_bezelReflectionIntensity <= 0.005)
+            _bezelReflection.ClearOutput();
+    }
+
+    private void AppendBezelReflectionEditorToFilterPopup()
+    {
+        FilterOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Height = 1,
+            Fill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            Margin = new Thickness(6, 8, 6, 6)
+        });
+
+        var headerGrid = new Grid { Margin = new Thickness(8, 0, 8, 6) };
+        headerGrid.Children.Add(new TextBlock
+        {
+            Text = "Riflesso Cornice Bezel",
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 238)),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var resetBtn = new Button
+        {
+            Content = "Reset",
+            Focusable = false,
+            Style = (Style)FindResource("ToolbarButtonStyle"),
+            Padding = new Thickness(8, 2, 8, 2),
+            FontSize = 10.5,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        headerGrid.Children.Add(resetBtn);
+        FilterOptionsPanel.Children.Add(headerGrid);
+
+        _bezelReflectionIntensity = Math.Clamp(App.Library.Settings.BezelReflectionIntensity, 0.0, 1.0);
+        _bezelReflectionSoftness = Math.Clamp(App.Library.Settings.BezelReflectionSoftness, 0.0, 1.0);
+        _bezelReflectionSpread = Math.Clamp(App.Library.Settings.BezelReflectionSpread, 0.50, 1.50);
+        _bezelReflectionQuality = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 3);
+
+        var (reflSlider, _) = AddPopupBeamRow("Luminosità", 0.00, 1.00, 0.05, _bezelReflectionIntensity,
+            v => v <= 0.01 ? "Spento" : $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _bezelReflectionIntensity = v;
+                App.Library.Settings.BezelReflectionIntensity = v;
+                if (_bezelReflection.IsReady)
+                {
+                    BezelReflectionImage.Visibility = v > 0.005 ? Visibility.Visible : Visibility.Collapsed;
+                    if (v <= 0.005)
+                        _bezelReflection.ClearOutput();
+                }
+                App.Library.ScheduleSave();
+            });
+
+        var (softSlider, _) = AddPopupBeamRow("Sfocatura plastica", 0.00, 1.00, 0.05, _bezelReflectionSoftness,
+            v => v <= 0.15 ? "Lucida" : (v >= 0.85 ? "Opaca" : $"{Math.Round(v * 100):0}%"),
+            v =>
+            {
+                _bezelReflectionSoftness = v;
+                App.Library.Settings.BezelReflectionSoftness = v;
+                App.Library.ScheduleSave();
+            });
+
+        var (spreadSlider, _) = AddPopupBeamRow("Ampiezza", 0.50, 1.50, 0.05, _bezelReflectionSpread,
+            v => $"{Math.Round(v * 100):0}%",
+            v =>
+            {
+                _bezelReflectionSpread = v;
+                App.Library.Settings.BezelReflectionSpread = v;
+                RebuildBezelReflectionNow();
+                App.Library.ScheduleSave();
+            });
+
+        // Quality / resolution pill bar (384p / 576p / 768p / 1024p)
+        var qualRow = new StackPanel { Margin = new Thickness(8, 2, 8, 4) };
+        qualRow.Children.Add(new TextBlock
+        {
+            Text = "Risoluzione mappa riflessi",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.FromRgb(185, 192, 206)),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
+        var qualGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
+        string[] qualLabels = { "384p", "576p", "768p", "1024p" };
+        var qualBtns = new Button[4];
+
+        void StyleQualityButtons()
+        {
+            for (int q = 0; q < 4; q++)
+            {
+                bool active = q == _bezelReflectionQuality;
+                qualBtns[q].Background = new SolidColorBrush(active ? Color.FromRgb(45, 118, 218) : Color.FromRgb(38, 42, 54));
+                qualBtns[q].BorderBrush = new SolidColorBrush(active ? Color.FromRgb(95, 165, 255) : Color.FromRgb(64, 70, 86));
+                qualBtns[q].Foreground = Brushes.White;
+            }
+        }
+
+        for (int q = 0; q < 4; q++)
+        {
+            int chosenQ = q;
+            var qb = new Button
+            {
+                Content = qualLabels[q],
+                Focusable = false,
+                FontSize = 10.5,
+                Height = 24,
+                Margin = new Thickness(q == 0 ? 0 : 2, 0, q == 3 ? 0 : 2, 0),
+                Padding = new Thickness(0),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand
+            };
+            qb.Click += (_, _) =>
+            {
+                if (_bezelReflectionQuality == chosenQ) return;
+                _bezelReflectionQuality = chosenQ;
+                App.Library.Settings.BezelReflectionQuality = chosenQ;
+                StyleQualityButtons();
+                RebuildBezelReflectionNow();
+                App.Library.ScheduleSave();
+            };
+            qualBtns[q] = qb;
+            qualGrid.Children.Add(qb);
+        }
+        StyleQualityButtons();
+        qualRow.Children.Add(qualGrid);
+        FilterOptionsPanel.Children.Add(qualRow);
+
+        resetBtn.Click += (_, _) =>
+        {
+            _bezelReflectionIntensity = AppSettings.DefaultBezelReflectionIntensity;
+            _bezelReflectionSoftness = AppSettings.DefaultBezelReflectionSoftness;
+            _bezelReflectionSpread = AppSettings.DefaultBezelReflectionSpread;
+            _bezelReflectionQuality = AppSettings.DefaultBezelReflectionQuality;
+            App.Library.Settings.BezelReflectionIntensity = _bezelReflectionIntensity;
+            App.Library.Settings.BezelReflectionSoftness = _bezelReflectionSoftness;
+            App.Library.Settings.BezelReflectionSpread = _bezelReflectionSpread;
+            App.Library.Settings.BezelReflectionQuality = _bezelReflectionQuality;
+            reflSlider.Value = _bezelReflectionIntensity;
+            softSlider.Value = _bezelReflectionSoftness;
+            spreadSlider.Value = _bezelReflectionSpread;
+            StyleQualityButtons();
+            RebuildBezelReflectionNow();
             App.Library.ScheduleSave();
         };
     }
@@ -3010,12 +3199,44 @@ public partial class GameCanvasView : UserControl
                 GameOverlayImage.Source = bmp;
                 GameOverlayImage.Opacity = isBezelFrame ? 1.0 : opacity;
                 GameOverlayImage.Visibility = Visibility.Visible;
+
+                _bezelReflectionIntensity = Math.Clamp(App.Library.Settings.BezelReflectionIntensity, 0.0, 1.0);
+                _bezelReflectionSoftness = Math.Clamp(App.Library.Settings.BezelReflectionSoftness, 0.0, 1.0);
+                _bezelReflectionSpread = Math.Clamp(App.Library.Settings.BezelReflectionSpread, 0.50, 1.50);
+                _bezelReflectionQuality = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 3);
+                if (isBezelFrame && _activeBezelLayout != null && IsBezelReflectionEligible())
+                {
+                    string key = $"{(_activeOverlayPath ?? "_device")}|{bmp.PixelWidth}x{bmp.PixelHeight}|{_activeBezelLayout.ScreenRect.X:F3},{_activeBezelLayout.ScreenRect.Y:F3},{_activeBezelLayout.ScreenRect.Width:F3},{_activeBezelLayout.ScreenRect.Height:F3}|q{_bezelReflectionQuality}|s{_bezelReflectionSpread:F2}";
+                    if (!string.Equals(_bezelReflectionKey, key, StringComparison.Ordinal) || !_bezelReflection.IsReady)
+                    {
+                        _bezelReflection.PrepareForBezel(bmp, _activeBezelLayout.ScreenRect, _bezelReflectionQuality, _bezelReflectionSpread);
+                        _bezelReflectionKey = key;
+                    }
+                    BezelReflectionImage.Source = _bezelReflection.ReflectionBitmap;
+                    BezelReflectionImage.Visibility = _bezelReflection.IsReady && _bezelReflectionIntensity > 0.005
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                    if (_bezelReflectionIntensity <= 0.005)
+                        _bezelReflection.ClearOutput();
+                }
+                else
+                {
+                    _bezelReflection.Reset();
+                    _bezelReflectionKey = null;
+                    BezelReflectionImage.Source = null;
+                    BezelReflectionImage.Visibility = Visibility.Collapsed;
+                }
+
                 SyncOverlayImageBounds();
             }
             catch
             {
                 GameOverlayImage.Source = null;
                 GameOverlayImage.Visibility = Visibility.Collapsed;
+                _bezelReflection.Reset();
+                _bezelReflectionKey = null;
+                BezelReflectionImage.Source = null;
+                BezelReflectionImage.Visibility = Visibility.Collapsed;
                 ResetGameImageLayout();
             }
         }
@@ -3023,6 +3244,10 @@ public partial class GameCanvasView : UserControl
         {
             GameOverlayImage.Source = null;
             GameOverlayImage.Visibility = Visibility.Collapsed;
+            _bezelReflection.Reset();
+            _bezelReflectionKey = null;
+            BezelReflectionImage.Source = null;
+            BezelReflectionImage.Visibility = Visibility.Collapsed;
             ResetGameImageLayout();
         }
 
