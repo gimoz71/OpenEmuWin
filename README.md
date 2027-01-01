@@ -7,7 +7,7 @@ Puoi organizzare la tua collezione in **Griglia**, **Elenco** o nella vista **Sc
 ### Che cosa puoi giocare
 OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinati arcade e computer storici:
 
-- **Console classiche**: Atari 2600 / 5200 / 7800, Intellivision, ColecoVision, Vectrex, NES, Super Nintendo, Nintendo 64, GameCube, Master System, Mega Drive / Genesis, Saturn, Dreamcast, PlayStation (PS1), PC Engine / PC-FX, 3DO e Atari Jaguar.
+- **Console classiche**: Atari 2600 / 5200 / 7800, Odyssey² / Videopac+, Intellivision, ColecoVision, Vectrex, NES, Famicom Disk System, Super Nintendo, Nintendo 64, GameCube, SG-1000, Master System, Mega Drive / Genesis, Sega CD, Sega 32X, Saturn, PlayStation (PS1) e PC Engine / PC Engine CD / PC-FX.
 - **Portatili**: Game Boy, Game Boy Color, Game Boy Advance, Game Gear, Nintendo DS, PlayStation Portable (PSP), Atari Lynx, Neo Geo Pocket, WonderSwan e Virtual Boy.
 - **Sala giochi (Arcade)**: MAME e FinalBurn Neo, con cornici cabinato, shader CRT dedicati e supporto per giochi vettoriali e trackball/mouse.
 - **Home Computer & Retro PC**: Commodore Amiga (1000, 500, 500+, 600, 1200, 4000, CD32), Commodore 64, MS-DOS (PC XT / AT / 386 / 486 / Pentium), ScummVM, MSX / MSX2, ZX Spectrum, Atari ST / STE e Amstrad CPC — con tastiera, mouse, cambio floppy e configurazione hardware per singolo programma.
@@ -28,7 +28,8 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 - **Libreria visiva fedele a OpenEmu**:
   - Sidebar con tab paritari **`Console | Computer`**, filtro **"Solo popolati"** in alto e blocco **`LIBRERIA` + `COLLEZIONI`** sempre accessibile in basso.
   - Ordinamento rapido (`A → Z`, `Z → A`, `Sistema`, `Recenti`) in Vista Griglia e Elenco, virtualizzazione viewport-aware, `DecodePixelWidth` + cache LRU copertine.
-  - Vista griglia con zoom dinamico, highlight animato della selezione e proporzioni reali delle copertine (con placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM) + vista elenco.
+  - Vista **Griglia** con zoom dinamico, **Elenco** e **Scaffale** (*Noce scuro* o *Titanio & LED*) con highlight animato della selezione e proporzioni reali delle copertine (inclusi placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM).
+  - **RetroAchievements** integrati e **Backup / Ripristino libreria** (con diagnostica di integrità).
   - Riconoscimento giochi via OpenVGDB / database No-Intro, download automatico delle copertine da `libretro-thumbnails`, GameTDB, SteamGridDB e **selettore copertina online** multi-sorgente.
   - Importazione drag & drop, selettore file **+ Aggiungi ROM**, raggruppamento automatico set multi-disco in sottocartelle `.m3u`, scansione cartelle con barra live e supporto `.zip`/`.7z` + rilevamento ISO PS1 vs PSP.
 - **Bezel Engine a 2 livelli, Riflesso Dinamico & Overlay separati**:
@@ -54,22 +55,37 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 | Sistema | Core Libretro predefinito | Estensioni | Filtro predefinito | Note / BIOS |
 | :--- | :--- | :--- | :--- | :--- |
 | **Nintendo (NES)** | Nestopia UE | `.nes`, `.unf`, `.unif`, `.fds` | CRT Trinitron | — |
+| **Famicom Disk System** | Nestopia UE | `.fds` | CRT Trinitron | Richiesto `disksys.rom` in BIOS |
 | **Super Nintendo (SNES)** | Snes9x | `.sfc`, `.smc`, `.swc`, `.fig` | CRT Trinitron | — |
-| **Game Boy Advance** | mGBA | `.gba` | LCD Portatile | — |
+| **Nintendo 64** | Mupen64Plus-Next | `.z64`, `.n64`, `.v64` | CRT Trinitron | Plugin software `angrylion` + `cxd4` |
+| **Nintendo GameCube** | Dolphin | `.gcm`, `.iso`, `.rvz`, `.gcz`, `.ciso`, `.m3u` | Sharp Bilinear | Asset `Dolphin.zip` scaricati automaticamente |
 | **Game Boy / Color** | Gambatte | `.gb`, `.gbc` | LCD Portatile | — |
-| **Sega Genesis / Mega Drive** | Genesis Plus GX | `.md`, `.gen`, `.smd`, `.bin` | CRT Trinitron | — |
+| **Game Boy Advance** | mGBA | `.gba` | LCD Portatile | — |
+| **Nintendo DS** | melonDS | `.nds` | LCD Portatile | — |
+| **Virtual Boy** | Beetle VB | `.vb`, `.vboy`, `.bin` | Visore LED | Micro-griglia 224 LED + alone ottico rosso regolabile |
+| **Sega SG-1000** | Genesis Plus GX | `.sg` | CRT Trinitron | — |
 | **Sega Master System** | Genesis Plus GX | `.sms` | CRT Trinitron | — |
 | **Sega Game Gear** | Genesis Plus GX | `.gg` | LCD Portatile | — |
-| **Nintendo DS** | melonDS | `.nds` | LCD Portatile | — |
+| **Sega Genesis / Mega Drive** | Genesis Plus GX | `.md`, `.gen`, `.smd`, `.bin` | CRT Trinitron | — |
+| **Sega CD / Mega CD** | Genesis Plus GX | `.cue`, `.chd`, `.iso`, `.m3u` | CRT Trinitron | Richiesti BIOS Mega CD (`bios_CD_U/E/J.bin`) in BIOS |
+| **Sega 32X** | PicoDrive | `.32x` | CRT Trinitron | — |
+| **Sega Saturn** | Beetle Saturn | `.cue`, `.ccd`, `.chd`, `.m3u` | CRT Trinitron | Richiesti BIOS Saturn (`sega_101.bin`, `mpr-17933.bin`) in BIOS |
 | **Sony PlayStation (PS1)** | PCSX ReARMed | `.cue`, `.iso`, `.chd`, `.pbp`, `.m3u`, `.img`, `.ccd` | CRT Trinitron | BIOS PS1 opzionale (`scph5501.bin` / `scph5502.bin` in BIOS per massima compatibilità) |
+| **Sony PSP** | PPSSPP | `.iso`, `.cso` | LCD Portatile | Rendering hardware OpenGL (`960×544`); asset `PPSSPP.zip` scaricati automaticamente |
+| **TurboGrafx-16 / PC Engine** | Beetle PCE | `.pce`, `.sgx` | CRT Trinitron | — |
+| **TurboGrafx-CD / PC Engine CD** | Beetle PCE | `.cue`, `.ccd`, `.chd`, `.m3u` | CRT Trinitron | Richiesto `syscard3.pce` in BIOS |
+| **NEC PC-FX** | Beetle PC-FX | `.cue`, `.ccd`, `.chd`, `.m3u` | CRT Trinitron | Richiesto `pcfx.rom` in BIOS |
 | **Atari 2600** | Stella | `.a26`, `.bin` | CRT Antenna RF | — |
+| **Atari 5200** | a5200 | `.a52`, `.bin` | CRT Antenna RF | Richiesto `5200.rom` in BIOS |
+| **Atari 7800** | ProSystem | `.a78` | CRT Antenna RF | — |
+| **Atari Lynx** | Beetle Lynx | `.lnx` | LCD Portatile | Richiesto `lynxboot.img` in BIOS |
+| **Odyssey² / Videopac+** | O2EM | `.o2`, `.bin` | CRT Antenna RF | Richiesto `o2rom.bin` in BIOS |
 | **Intellivision** | FreeIntv | `.int`, `.bin`, `.rom` | CRT Antenna RF | Richiesti `exec.bin`, `grom.bin` in BIOS |
 | **ColecoVision** | Gearcoleco | `.col`, `.cv`, `.rom`, `.bin` | CRT Antenna RF | Richiesto `colecovision.rom` in BIOS |
 | **Vectrex** | VecX | `.vec`, `.gam`, `.bin` | Vector CRT P4 | Persistenza fosfori integrata |
-| **Virtual Boy** | Beetle VB | `.vb`, `.vboy`, `.bin` | Visore LED | Micro-griglia 224 LED + alone ottico rosso regolabile |
+| **NeoGeo Pocket** | Beetle NeoPop | `.ngp`, `.ngc` | LCD Portatile | — |
+| **WonderSwan** | Beetle Cygne | `.ws`, `.wsc` | LCD Portatile | — |
 | **Arcade** | MAME 2003-Plus *(anche MAME Current, FinalBurn Neo)* | `.zip`, `.7z` | CRT Arcade PVM | Eventuali parent/BIOS (es. `neogeo.zip`) nella cartella ROM o BIOS |
-| **Nintendo 64** | Mupen64Plus-Next | `.z64`, `.n64`, `.v64` | CRT Trinitron | Plugin software `angrylion` + `cxd4` |
-| **Sony PSP** | PPSSPP | `.iso`, `.cso` | LCD Portatile | Rendering hardware OpenGL (`960×544`); asset `PPSSPP.zip` scaricati automaticamente |
 
 ### Home Computer & Retro PC (v1.6)
 
@@ -105,7 +121,7 @@ OpenEmuWin/
 ### Punti chiave tecnici
 - **Isolamento callback nativi (`Native\LibretroShim.c`)**: i core che usano fiber `libco` (Mupen64Plus-Next, PPSSPP) non eseguono mai delegati .NET all'interno dello stack di una fiber, evitando conflitti con il GC di CoreCLR (`0x80131506`).
 - **OpenGL FBO offscreen via WGL**: `LibretroShim.dll` gestisce `RETRO_ENVIRONMENT_SET_HW_RENDER` creando un contesto WGL offscreen dedicato con FBO per core hardware-accelerated come PPSSPP.
-- **Triple-buffering WPF**: `GameCanvasView` usa un anello di 3 `WriteableBitmap` con `TryLock(TimeSpan.Zero)` e coalescing dei frame combinato a `timeBeginPeriod(1)` per eliminare i blocchi del render thread WPF.
+- **Ring-buffer video WPF a 4 slot**: `GameCanvasView` usa un anello di 4 `WriteableBitmap` con `TryLock(TimeSpan.Zero)` e coalescing dei frame combinato a `timeBeginPeriod(1)` per eliminare i blocchi del render thread WPF.
 
 ---
 
@@ -132,18 +148,23 @@ dotnet build OpenEmuWin.sln -c Release
 
 ## Scorciatoie in gioco
 
-| Tasto | Azione |
+| Tasto / Combo | Azione |
 | :--- | :--- |
+| `F1` | Apri / chiudi la **scheda rapida controlli** del sistema attivo |
+| `F2` | Apri il **Menu Configurazione MAME / Dip Switch** *(Arcade)* |
+| `F3` | Attiva **Service / Test Mode** *(Arcade)* |
 | `F5` | Salvataggio rapido (Quick Save) |
 | `F7` | Caricamento ultimo stato (Quick Load) |
+| `F8` | Cattura / rilascia il cursore per **Trackball / Mouse** *(Arcade)* |
 | `F9` | Apri / chiudi **Gestione Dischi / Floppy** *(anche con Tastiera ON)* |
-| `F11` | Schermo intero (attiva / disattiva) |
-| `F12` / `Shift+F12` | Scatta screenshot (`Shift+F12` include shader CRT / Overlay) |
-| `Ctrl+P` / `Pausa` | Metti in pausa / riprendi (`Spazio` riprende quando in pausa) |
+| `F11` / `Alt + Invio` | Schermo intero (attiva / disattiva) |
+| `F12` / `Shift + F12` | Scatta screenshot (`Shift + F12` forza l'inclusione di shader CRT / Overlay) |
+| `Ctrl + P` / `Pausa` | Metti in pausa / riprendi (`Spazio` riprende quando in pausa) |
 | `Tab` *(tenuto premuto)* | Avanzamento rapido `2.5x` |
 | `Scroll Lock` | Attiva / disattiva **Tastiera PC Passthrough** *(Home Computer)* |
 | `Ctrl + Alt` | Rilascia il mouse desktop catturato dall'emulatore *(Home Computer)* |
-| `Esc` | Chiudi popup / esci da schermo intero / chiudi gioco |
+| `Esc` | Chiudi popup / chiudi gioco |
+| `Select + Start` / `L3 + R3` | Apri / chiudi il **Menu rapido in-game** *(Controller)* |
 
 ---
 
