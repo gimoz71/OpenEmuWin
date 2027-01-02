@@ -109,7 +109,26 @@ public static class DataTaxonomyService
         ["qsound.zip"] = "arcade",
 
         // ScummVM
-        ["scummvm.ini"] = "scummvm"
+        ["scummvm.ini"] = "scummvm",
+
+        // Apple IIGS (MAME)
+        ["apple2gs.zip"] = "apple2gs",
+        ["votrsc01a.zip"] = "apple2gs",
+
+        // Sharp X68000 (PX68k -> keropi\)
+        ["iplrom.dat"] = "x68000",
+        ["iplrom30.dat"] = "x68000",
+        ["iplromco.dat"] = "x68000",
+        ["iplromxv.dat"] = "x68000",
+        ["cgrom.dat"] = "x68000",
+
+        // Atari 800 / XL / XE & 5200 & Lynx
+        ["atarixl.rom"] = "atari800",
+        ["ataribas.rom"] = "atari800",
+        ["atariosa.rom"] = "atari800",
+        ["atariosb.rom"] = "atari800",
+        ["5200.rom"] = "atari5200",
+        ["lynxboot.img"] = "lynx"
     };
 
     private static readonly Dictionary<string, string> CoreSubdirToSystem = new(StringComparer.OrdinalIgnoreCase)
@@ -122,7 +141,8 @@ public static class DataTaxonomyService
         ["fbneo"] = "arcade",
         ["Mupen64plus"] = "n64",
         ["vice"] = "c64",
-        ["scummvm"] = "scummvm"
+        ["scummvm"] = "scummvm",
+        ["keropi"] = "x68000"
     };
 
     /// <summary>
@@ -205,9 +225,48 @@ public static class DataTaxonomyService
     /// </summary>
     public static bool BiosFileExists(string systemBiosRoot, string systemId, string fileName)
     {
-        string perSystem = Path.Combine(GetSystemBiosDir(systemBiosRoot, systemId, create: false), fileName);
+        string sysDir = GetSystemBiosDir(systemBiosRoot, systemId, create: false);
+        string perSystem = Path.Combine(sysDir, fileName);
         if (File.Exists(perSystem))
             return true;
+
+        // If BIOS expects a subfolder (e.g. "keropi\iplrom.dat" for X68000) and the user dropped the flat file
+        // directly into BIOS\<systemId>\ or BIOS\, auto-mirror it into the expected subfolder so the core finds it.
+        string flatName = Path.GetFileName(fileName);
+        if (!string.Equals(flatName, fileName, StringComparison.OrdinalIgnoreCase))
+        {
+            string flatInSys = Path.Combine(sysDir, flatName);
+            string flatInRoot = Path.Combine(systemBiosRoot, flatName);
+            string? foundFlat = File.Exists(flatInSys) ? flatInSys : (File.Exists(flatInRoot) ? flatInRoot : null);
+            if (foundFlat != null)
+            {
+                try
+                {
+                    string? parentDir = Path.GetDirectoryName(perSystem);
+                    if (!string.IsNullOrEmpty(parentDir))
+                        Directory.CreateDirectory(parentDir);
+                    File.Copy(foundFlat, perSystem, overwrite: false);
+                    return true;
+                }
+                catch { }
+            }
+        }
+
+        // Atari 800 shares ROMs with Atari 5200 (atarixl.rom, ataribas.rom, atariosb.rom)
+        if (string.Equals(systemId, "atari800", StringComparison.OrdinalIgnoreCase))
+        {
+            string from5200 = Path.Combine(GetSystemBiosDir(systemBiosRoot, "atari5200", create: false), flatName);
+            if (File.Exists(from5200))
+            {
+                try
+                {
+                    Directory.CreateDirectory(sysDir);
+                    File.Copy(from5200, perSystem, overwrite: false);
+                    return true;
+                }
+                catch { }
+            }
+        }
 
         return File.Exists(Path.Combine(systemBiosRoot, fileName));
     }
@@ -226,22 +285,97 @@ public static class DataTaxonomyService
         string lower = fileName.ToLowerInvariant();
         if (lower.StartsWith("kick", StringComparison.Ordinal) &&
             (lower.Contains(".a500") || lower.Contains(".a600") || lower.Contains(".a1200") ||
-             lower.Contains(".a4000") || lower.EndsWith(".rom", StringComparison.Ordinal)))
+             lower.Contains(".a4000") || lower.Contains(".cd32") || lower.EndsWith(".rom", StringComparison.Ordinal)))
             return "amiga";
 
         if (lower.StartsWith("scph", StringComparison.Ordinal) && lower.EndsWith(".bin", StringComparison.Ordinal))
             return "psx";
 
-        if (lower.StartsWith("tos", StringComparison.Ordinal) && lower.EndsWith(".img", StringComparison.Ordinal))
+        if ((lower.StartsWith("tos", StringComparison.Ordinal) || lower.StartsWith("etos", StringComparison.Ordinal)) &&
+            lower.EndsWith(".img", StringComparison.Ordinal))
             return "atarist";
 
         if (lower.StartsWith("bs-x", StringComparison.Ordinal))
             return "snes";
 
         if (lower.StartsWith("bios_cd_", StringComparison.Ordinal) && lower.EndsWith(".bin", StringComparison.Ordinal))
-            return "genesis";
+            return "segacd";
+
+        // Fallback: check RequiredBios of all registered ConsoleSystems
+        foreach (var sys in OpenEmuWin.Models.ConsoleSystem.AllSystems)
+        {
+            if (sys.RequiredBios == null || sys.RequiredBios.Length == 0) continue;
+            foreach (string req in sys.RequiredBios)
+            {
+                if (string.Equals(Path.GetFileName(req), fileName, StringComparison.OrdinalIgnoreCase))
+                    return sys.Id;
+            }
+        }
 
         return null;
+    }
+
+    public sealed record BiosInstallResult(bool Installed, string FileName, string? SystemId, string? TargetPath, string? ErrorReason);
+
+    /// <summary>
+    /// Validates and installs a user-supplied BIOS file into the appropriate <c>BIOS\&lt;systemId&gt;\</c>
+    /// (including required subfolders such as <c>keropi\</c> for Sharp X68000).
+    /// </summary>
+    public static BiosInstallResult InstallBiosFile(string systemBiosRoot, string sourceFilePath)
+    {
+        string rawName = Path.GetFileName(sourceFilePath);
+        if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath))
+            return new BiosInstallResult(false, rawName, null, null, "File non trovato");
+
+        // Automatically strip browser duplicate suffixes like "apple2gs (1).zip" -> "apple2gs.zip"
+        string stem = Path.GetFileNameWithoutExtension(rawName);
+        string ext = Path.GetExtension(rawName);
+        string cleanStem = Regex.Replace(stem, @"\s*\(\d+\)$", "").Trim();
+        string fileName = string.IsNullOrEmpty(cleanStem) ? rawName : cleanStem + ext;
+
+        string? systemId = InferSystemForBiosFile(rawName) ?? InferSystemForBiosFile(fileName);
+        if (string.IsNullOrEmpty(systemId))
+            return new BiosInstallResult(false, rawName, null, null, "Non riconosciuto come BIOS noto");
+        if (InferSystemForBiosFile(rawName) != null)
+            fileName = rawName;
+
+        // Guard against accidentally saved HTML pages (e.g. GitHub blob page instead of Raw download)
+        try
+        {
+            byte[] head = new byte[32];
+            using (var fs = File.OpenRead(sourceFilePath))
+            {
+                int read = fs.Read(head, 0, head.Length);
+                if (read == 0)
+                    return new BiosInstallResult(false, fileName, systemId, null, "File vuoto");
+                string ascii = Encoding.ASCII.GetString(head, 0, read).TrimStart();
+                if (ascii.StartsWith("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) ||
+                    ascii.StartsWith("<html", StringComparison.OrdinalIgnoreCase))
+                    return new BiosInstallResult(false, fileName, systemId, null, "Sembra una pagina HTML, non un file binario (usa Download Raw)");
+            }
+        }
+        catch (Exception ex)
+        {
+            return new BiosInstallResult(false, fileName, systemId, null, ex.Message);
+        }
+
+        string sysDir = GetSystemBiosDir(systemBiosRoot, systemId, create: true);
+        string subDir = string.Equals(systemId, "x68000", StringComparison.OrdinalIgnoreCase) ? "keropi" : "";
+        string targetDir = string.IsNullOrEmpty(subDir) ? sysDir : Path.Combine(sysDir, subDir);
+        Directory.CreateDirectory(targetDir);
+        string targetPath = Path.Combine(targetDir, fileName);
+
+        try
+        {
+            if (!string.Equals(Path.GetFullPath(sourceFilePath), Path.GetFullPath(targetPath), StringComparison.OrdinalIgnoreCase))
+                File.Copy(sourceFilePath, targetPath, overwrite: true);
+
+            return new BiosInstallResult(true, fileName, systemId, targetPath, null);
+        }
+        catch (Exception ex)
+        {
+            return new BiosInstallResult(false, fileName, systemId, null, ex.Message);
+        }
     }
 
     /// <summary>

@@ -1610,9 +1610,139 @@ public partial class PreferencesWindow : Window
         Process.Start(new ProcessStartInfo("explorer.exe", App.Cores.CoresDirectory) { UseShellExecute = true });
     }
 
+    private void BrowseBiosFiles_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Seleziona uno o più file BIOS da installare",
+            Filter = "File BIOS (*.rom;*.bin;*.dat;*.img;*.zip;*.pce;*.A500;*.A1200;*.*)|*.*",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog(this) == true && dlg.FileNames.Length > 0)
+            InstallDroppedBiosPaths(dlg.FileNames);
+    }
+
+    private void BiosDropZone_DragEnter(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+            BiosDropZone.Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x2A, 0x42));
+            BiosDropZone.BorderBrush = new SolidColorBrush(Color.FromRgb(0x40, 0x9C, 0xFF));
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        }
+    }
+
+    private void BiosDropZone_DragLeave(object sender, DragEventArgs e)
+    {
+        ResetBiosDropZoneStyle();
+    }
+
+    private void BiosDropZone_Drop(object sender, DragEventArgs e)
+    {
+        ResetBiosDropZoneStyle();
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+            return;
+
+        e.Handled = true;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0)
+            InstallDroppedBiosPaths(paths);
+    }
+
+    private void ResetBiosDropZoneStyle()
+    {
+        BiosDropZone.Background = new SolidColorBrush(Color.FromRgb(0x17, 0x1A, 0x21));
+        BiosDropZone.BorderBrush = new SolidColorBrush(Color.FromRgb(0x36, 0x40, 0x52));
+    }
+
+    private void InstallDroppedBiosPaths(IEnumerable<string> droppedPaths)
+    {
+        var filesToProcess = new List<string>();
+        foreach (string p in droppedPaths)
+        {
+            if (Directory.Exists(p))
+            {
+                try { filesToProcess.AddRange(Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories)); }
+                catch { }
+            }
+            else if (File.Exists(p))
+            {
+                filesToProcess.Add(p);
+            }
+        }
+
+        if (filesToProcess.Count == 0)
+            return;
+
+        var installed = new List<OpenEmuWin.Services.DataTaxonomyService.BiosInstallResult>();
+        var failed = new List<OpenEmuWin.Services.DataTaxonomyService.BiosInstallResult>();
+
+        foreach (string file in filesToProcess)
+        {
+            var res = OpenEmuWin.Services.DataTaxonomyService.InstallBiosFile(App.Library.SystemBiosDir, file);
+            if (res.Installed)
+                installed.Add(res);
+            else
+                failed.Add(res);
+        }
+
+        if (installed.Count > 0 && failed.Count == 0)
+        {
+            string summary = installed.Count == 1
+                ? $"{installed[0].FileName} → {ConsoleSystem.GetById(installed[0].SystemId ?? "")?.ShortName ?? installed[0].SystemId}"
+                : $"{installed.Count} BIOS installati ({string.Join(", ", installed.Select(r => ConsoleSystem.GetById(r.SystemId ?? "")?.ShortName ?? r.SystemId).Distinct())})";
+            BiosDropStatusText.Text = $"✓ Installato: {summary}";
+            BiosDropStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x52, 0xD2, 0x73));
+        }
+        else if (installed.Count > 0)
+        {
+            BiosDropStatusText.Text = $"✓ {installed.Count} BIOS installati • ⚠ {failed.Count} ignorati ({failed[0].FileName}: {failed[0].ErrorReason})";
+            BiosDropStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC8, 0x57));
+        }
+        else
+        {
+            string reason = failed.Count == 1
+                ? $"{failed[0].FileName}: {failed[0].ErrorReason}"
+                : $"{failed.Count} file non riconosciuti ({failed[0].FileName}: {failed[0].ErrorReason})";
+            BiosDropStatusText.Text = $"⚠ Nessun BIOS installato — {reason}";
+            BiosDropStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x65));
+        }
+    }
+
     private void MoveLibrary_Click(object sender, RoutedEventArgs e)
     {
         OpenMoveLibraryDialog();
+    }
+
+    private void OpenMigrationWizard_Click(object sender, RoutedEventArgs e)
+    {
+        var wizard = new MigrationWizardWindow { Owner = this };
+        wizard.ShowDialog();
+        if (wizard.RestartRequested)
+        {
+            try
+            {
+                string? exe = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exe))
+                    Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+            }
+            catch { }
+            Application.Current.Shutdown();
+        }
+        else if (wizard.ImportCompleted)
+        {
+            App.Library.Load();
+            RefreshLibraryLocationText();
+            RefreshRomFoldersList();
+            PopulateCoresTab();
+            SettingsUpdated?.Invoke();
+            Close();
+        }
     }
 
     private void OpenMoveLibraryDialog()

@@ -81,6 +81,15 @@ public class OverlayService
         ["zxspectrum_p3"] = "Logo/Sinclair_ZX_Spectrum_+3/Spectrum3_Monitor.png",
         ["amstradcpc"] = "Logo/Amstrad_CPC/CPC6128_Monitor.png",
         ["amstradcpc_464"] = "Logo/Amstrad_CPC/CPC464_Monitor.png",
+        ["apple2"] = "Logo/Apple_IIe/Apple_IIe_Monitor.png",
+        ["apple2_orig"] = "Logo/Apple_II/Apple_II.png",
+        ["apple2_mono"] = "Logo/Apple_IIe/Apple_IIe_Monochrome_Monitor.png",
+        ["apple2gs"] = "Logo/Apple_IIgs/Apple_IIgs_Monitor.png",
+        ["apple2gs_woz"] = "Logo/Apple_IIgs_Woz/Apple_IIgs_Woz.png",
+        ["atari800"] = "Logo/Atari_800/Atari_800_Monitor.png",
+        ["atari800_xe"] = "Logo/Atari_XE/Atari_XE_Monitor.png",
+        ["x68000"] = "Logo/Sharp_x68000/x68000_Monitor.png",
+        ["x68000_expert"] = "Logo/Sharp_x68000/x68000_Expert_Monitor.png",
         ["dos"] = "Logo/DOSBox/DOSBox_Monitor.png",
         ["dos_xt"] = "Logo/IBM_5150/5153.png",
         ["gb"] = "Logo/Nintendo_Game_Boy/Gameboy_DMG01.png",
@@ -104,6 +113,8 @@ public class OverlayService
     private static readonly Dictionary<string, string> ExternalSystemBezelUrls = new(StringComparer.OrdinalIgnoreCase)
     {
         ["c64_breadbin"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_C64-Breadbin/assets/overlay_curved_day.png",
+        ["vic20"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_VIC20-Mark2/assets/overlay_curved_day.png",
+        ["plus4"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_C16/assets/overlay_curved_day.png",
         ["amiga_a1000"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga1000/assets/overlay_curved_day.png",
         ["amiga_a600"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga600/assets/overlay_curved_day.png",
         ["amiga_a1200"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga1200/assets/overlay_curved_day.png",
@@ -155,12 +166,12 @@ public class OverlayService
                 ExternalSystemBezelUrls.ContainsKey(overrideKey))
                 return overrideKey;
             if (string.Equals(overrideKey, "Duimon_System", StringComparison.OrdinalIgnoreCase) &&
-                system != null && DuimonSystemPaths.ContainsKey(system.Id))
+                system != null && (DuimonSystemPaths.ContainsKey(system.Id) || ExternalSystemBezelUrls.ContainsKey(system.Id)))
                 return system.Id;
             return null;
         }
 
-        if (system != null && DuimonSystemPaths.ContainsKey(system.Id))
+        if (system != null && (DuimonSystemPaths.ContainsKey(system.Id) || ExternalSystemBezelUrls.ContainsKey(system.Id)))
             return system.Id;
 
         return null;

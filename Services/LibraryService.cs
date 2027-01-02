@@ -2156,7 +2156,7 @@ public class LibraryService
             foreach (var g in snapshot)
             {
                 if (ct.IsCancellationRequested) break;
-                if (g.SystemId is not ("psx" or "psp" or "segacd" or "saturn" or "dc" or "3do" or "pcfx" or "pcecd" or "gc" or "amiga" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc")) continue;
+                if (g.SystemId is not ("psx" or "psp" or "segacd" or "saturn" or "dc" or "3do" or "pcfx" or "pcecd" or "gc" or "amiga" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc" or "apple2" or "apple2gs" or "vic20" or "plus4" or "atari800" or "x68000")) continue;
                 string fullRomPath = ResolveStoredPath(g.RomPath);
                 if (string.IsNullOrWhiteSpace(fullRomPath) || !File.Exists(fullRomPath)) continue;
                 if (string.Equals(Path.GetExtension(fullRomPath), ".m3u", StringComparison.OrdinalIgnoreCase)) continue;

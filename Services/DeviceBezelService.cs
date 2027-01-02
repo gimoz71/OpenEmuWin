@@ -47,6 +47,7 @@ public static class DeviceBezelService
                 => DeviceBezelStyle.CrtTv80s90sTrinitron,
 
             "amiga" or "c64" or "atarist" or "msx" or "zxspectrum" or "amstradcpc" or "dos"
+                or "apple2" or "apple2gs" or "vic20" or "plus4" or "atari800" or "x68000"
                 => DeviceBezelStyle.RetroMonitor1084,
 
             "gb" => DeviceBezelStyle.HandheldGameBoy,

@@ -1481,6 +1481,183 @@ public class ConsoleSystem
                 ["cap32_model"] = "6128",
                 ["cap32_autorun"] = "enabled"
             }
+        },
+        new ConsoleSystem
+        {
+            Id = "apple2",
+            Name = "Apple II / II+ / IIe",
+            ShortName = "Apple II",
+            Manufacturer = "Apple",
+            CoreName = "AppleWin",
+            CoreDllName = "applewin_libretro.dll",
+            CoreDownloadFile = "applewin_libretro.dll.zip",
+            ThumbnailSystemName = "Apple - II",
+            ThumbnailRepos = Array.Empty<string>(),
+            OpenVgdbSystemNames = new[] { "Apple II", "Apple IIe" },
+            AccentColor = "#43A047",
+            IconGlyph = "IIe",
+            Extensions = new[] { ".dsk", ".do", ".po", ".nib", ".woz", ".2mg", ".hdv", ".m3u" },
+            Hints = new[] { "apple2", "appleii", "apple ii", "apple iie", "apple iic", "applewin" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.74,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["applewin_machine"] = "Apple //e (enhanced)"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "apple2gs",
+            Name = "Apple IIGS",
+            ShortName = "Apple IIGS",
+            Manufacturer = "Apple",
+            CoreName = "MAME (Apple IIGS)",
+            CoreDllName = "mame_libretro.dll",
+            CoreDownloadFile = "mame_libretro.dll.zip",
+            ThumbnailSystemName = "Apple - IIGS",
+            ThumbnailRepos = Array.Empty<string>(),
+            OpenVgdbSystemNames = new[] { "Apple IIGS", "Apple IIgs" },
+            AccentColor = "#5C6BC0",
+            IconGlyph = "IIgs",
+            Extensions = new[] { ".2mg", ".woz", ".hdv", ".po", ".dsk", ".do", ".dc42", ".cmd", ".m3u" },
+            RequiredBios = new[] { "apple2gs.zip" },
+            Hints = new[] { "apple2gs", "apple iigs", "iigs", "gsos" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = true,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.74,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["mame_boot_from_cli"] = "enabled",
+                ["mame_boot_to_osd"] = "disabled",
+                ["mame_boot_to_bios"] = "disabled",
+                ["mame_read_config"] = "disabled",
+                ["mame_write_config"] = "disabled",
+                ["mame_softlists_enable"] = "disabled",
+                ["mame_softlists_auto_media"] = "disabled",
+                ["mame_mouse_enable"] = "enabled"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "vic20",
+            Name = "Commodore VIC-20",
+            ShortName = "VIC-20",
+            Manufacturer = "Commodore",
+            CoreName = "VICE xvic",
+            CoreDllName = "vice_xvic_libretro.dll",
+            CoreDownloadFile = "vice_xvic_libretro.dll.zip",
+            ThumbnailSystemName = "Commodore - VIC-20",
+            ThumbnailRepos = new[] { "Commodore_-_VIC-20" },
+            OpenVgdbSystemNames = new[] { "Commodore VIC-20", "VIC-20" },
+            AccentColor = "#C62828",
+            IconGlyph = "VIC",
+            Extensions = new[] { ".prg", ".d64", ".g64", ".t64", ".tap", ".crt", ".20", ".40", ".60", ".a0", ".b0", ".m3u" },
+            Hints = new[] { "vic20", "vic-20", "xvic" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["vice_vic20_memory_expansions"] = "none",
+                ["vice_autoloadwarp"] = "enabled",
+                ["vice_drive_true_emulation"] = "enabled"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "plus4",
+            Name = "Commodore 16 / Plus/4",
+            ShortName = "C16 / Plus/4",
+            Manufacturer = "Commodore",
+            CoreName = "VICE xplus4",
+            CoreDllName = "vice_xplus4_libretro.dll",
+            CoreDownloadFile = "vice_xplus4_libretro.dll.zip",
+            ThumbnailSystemName = "Commodore - Plus-4",
+            ThumbnailRepos = new[] { "Commodore_-_Plus-4" },
+            OpenVgdbSystemNames = new[] { "Commodore Plus/4", "Commodore 16" },
+            AccentColor = "#546E7A",
+            IconGlyph = "+4",
+            Extensions = new[] { ".prg", ".d64", ".g64", ".t64", ".tap", ".crt", ".p00", ".m3u" },
+            Hints = new[] { "plus4", "plus/4", "c16", "c116", "xplus4" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.72,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["vice_autoloadwarp"] = "enabled",
+                ["vice_drive_true_emulation"] = "enabled"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "atari800",
+            Name = "Atari 800 / XL / XE",
+            ShortName = "Atari 8-bit",
+            Manufacturer = "Atari",
+            CoreName = "Atari800",
+            CoreDllName = "atari800_libretro.dll",
+            CoreDownloadFile = "atari800_libretro.dll.zip",
+            ThumbnailSystemName = "Atari - 8-bit Family",
+            ThumbnailRepos = new[] { "Atari_-_8-bit_Family" },
+            OpenVgdbSystemNames = new[] { "Atari 8-bit", "Atari 800", "Atari XL" },
+            AccentColor = "#D84315",
+            IconGlyph = "800",
+            Extensions = new[] { ".atr", ".xfd", ".xex", ".car", ".cas", ".atx", ".dcm", ".m3u" },
+            RequiredBios = new[] { "atarixl.rom", "ataribas.rom" },
+            Hints = new[] { "atari800", "atari 800", "800xl", "130xe", "atari 8-bit" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = false,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.74,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["atari800_system"] = "800XL (64K)",
+                ["atari800_internalbasic"] = "enabled"
+            }
+        },
+        new ConsoleSystem
+        {
+            Id = "x68000",
+            Name = "Sharp X68000",
+            ShortName = "X68000",
+            Manufacturer = "Sharp",
+            CoreName = "PX68k",
+            CoreDllName = "px68k_libretro.dll",
+            CoreDownloadFile = "px68k_libretro.dll.zip",
+            ThumbnailSystemName = "Sharp - X68000",
+            ThumbnailRepos = new[] { "Sharp_-_X68000" },
+            OpenVgdbSystemNames = new[] { "Sharp X68000", "X68000" },
+            AccentColor = "#37474F",
+            IconGlyph = "X68K",
+            Extensions = new[] { ".dim", ".hdf", ".hdm", ".2hd", ".xdf", ".d88", ".88d", ".m3u" },
+            RequiredBios = new[] { @"keropi\iplrom.dat", @"keropi\cgrom.dat" },
+            Hints = new[] { "x68000", "x68k", "px68k", "sharp x68000" },
+            IsHomeComputer = true,
+            SupportsDesktopMouse = true,
+            AspectRatio = 4.0 / 3.0,
+            BoxAspectRatio = 0.74,
+            ControllerStyle = "atari",
+            DefaultVideoFilter = VideoFilterMode.CrtScanlines,
+            CoreOptions = new()
+            {
+                ["px68k_cpuspeed"] = "10Mhz",
+                ["px68k_ramsize"] = "2MB"
+            }
         }
     };
 

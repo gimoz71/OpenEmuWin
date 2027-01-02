@@ -1628,6 +1628,12 @@ public partial class MainWindow : Window
             "zxspectrum" => ext is ".tzx" or ".tap" ? "cassette_c64" : "floppy35_pc",
             "amstradcpc" => ext is ".cdt" ? "cassette_c64" : "floppy35_pc",
             "c64" => ext is ".tap" or ".t64" ? "cassette_c64" : "floppy525_c64",
+            "vic20" => ext is ".tap" or ".t64" ? "cassette_c64" : "floppy525_c64",
+            "plus4" => ext is ".tap" or ".t64" ? "cassette_c64" : "floppy525_c64",
+            "apple2" => "floppy525_c64",
+            "apple2gs" => "floppy35_pc",
+            "atari800" => ext is ".cas" ? "cassette_c64" : "floppy525_c64",
+            "x68000" => "floppy525_c64",
             "dos" => ext is ".iso" or ".cue" or ".chd" ? "cdrom_dos" : "floppy35_pc",
             "scummvm" => "floppy35_pc",
             _ => "floppy35_pc"
@@ -3157,7 +3163,14 @@ public partial class MainWindow : Window
 
     private void Window_PreviewDragEnter(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) && GameCanvas.Visibility != Visibility.Visible)
+        if (OwnedWindows.Count > 0 || GameCanvas.Visibility == Visibility.Visible)
+        {
+            DragOverlay.Visibility = Visibility.Collapsed;
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
             DragOverlay.Visibility = Visibility.Visible;
             e.Effects = DragDropEffects.Copy;
@@ -3172,7 +3185,11 @@ public partial class MainWindow : Window
     private async void Window_Drop(object sender, DragEventArgs e)
     {
         DragOverlay.Visibility = Visibility.Collapsed;
-        if (GameCanvas.Visibility == Visibility.Visible) return;
+        if (OwnedWindows.Count > 0 || GameCanvas.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            return;
+        }
 
         if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
@@ -3474,34 +3491,37 @@ public partial class MainWindow : Window
         RefreshCurrentView();
     }
 
-    private async void BackupLibrary_Click(object sender, RoutedEventArgs e)
+    private void BackupLibrary_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new SaveFileDialog
+        if (GameCanvas.Visibility == Visibility.Visible)
         {
-            Title = "Esporta backup rapido OpenEmuWin",
-            Filter = "Archivio ZIP (*.zip)|*.zip",
-            FileName = $"OpenEmuWin_Backup_{DateTime.Now:yyyy-MM-dd_HHmm}.zip"
-        };
-        if (dlg.ShowDialog() != true) return;
-
-        try
-        {
-            ScanStatusText.Text = "Creazione backup .zip...";
-            var res = await LibraryBackupService.CreateBackupZipAsync(App.Library, dlg.FileName);
-            ScanStatusText.Text = $"Backup completato ({LibraryBackupService.FormatBytes(res.ZipBytes)})";
             MessageBox.Show(this,
-                $"Backup portatile creato con successo!\n\n" +
-                $"File: {res.ZipPath}\n" +
-                $"Dimensione: {LibraryBackupService.FormatBytes(res.ZipBytes)}\n" +
-                $"File archiviati: {res.FilesArchived} (Battery Saves: {res.BatterySaveFiles}, Stati Salvati: {res.SaveStateFiles})\n\n" +
-                "Include settings.json, library.json, Battery Saves e Save States.",
-                "Backup Libreria", MessageBoxButton.OK, MessageBoxImage.Information);
+                "Chiudi prima il gioco attualmente in esecuzione prima di aprire Migrazione & Backup.",
+                "Migrazione & Backup", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
         }
-        catch (Exception ex)
+
+        var wizard = new MigrationWizardWindow { Owner = this };
+        wizard.ShowDialog();
+
+        if (wizard.RestartRequested)
         {
-            ScanStatusText.Text = "Errore backup .zip";
-            MessageBox.Show(this, $"Impossibile creare il backup:\n{ex.Message}", "Errore Backup",
-                MessageBoxButton.OK, MessageBoxImage.Error);
+            try
+            {
+                string? exe = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exe))
+                    Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+            }
+            catch { }
+            Application.Current.Shutdown();
+            return;
+        }
+
+        if (wizard.ImportCompleted)
+        {
+            App.Library.Load();
+            RebuildSidebar();
+            RefreshCurrentView();
         }
     }
 

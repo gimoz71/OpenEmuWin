@@ -136,7 +136,7 @@ public class AppSettings
     public List<string> EnabledSystems { get; set; } = new()
     {
         "nes", "snes", "gba", "gb", "genesis", "sms", "nds", "psx", "arcade", "dos", "amiga", "c64", "scummvm",
-        "msx", "zxspectrum", "atarist", "amstradcpc"
+        "msx", "zxspectrum", "atarist", "amstradcpc", "apple2", "apple2gs", "vic20", "plus4", "atari800", "x68000"
     };
 
     public List<string> RomFolders { get; set; } = new();
@@ -345,7 +345,8 @@ public class AppSettings
     public Dictionary<string, Dictionary<string, string>> GameHardwareOptions { get; set; } = new();
 
     public static bool SupportsHardwareConfig(string? systemId) =>
-        systemId is "amiga" or "dos" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc";
+        systemId is "amiga" or "dos" or "c64" or "msx" or "zxspectrum" or "atarist" or "amstradcpc"
+            or "apple2" or "apple2gs" or "vic20" or "plus4" or "atari800" or "x68000";
 
     public void ApplyHardwareOverrides(string systemId, string? gameId, IDictionary<string, string> target)
     {

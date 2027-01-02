@@ -1566,7 +1566,13 @@ public class BoxArtService
         ["msx"] = new("MSX", new[] { 4929 }, new[] { "Microsoft MSX", "Microsoft MSX2" }, Array.Empty<string>()),
         ["zxspectrum"] = new("ZX Spectrum", new[] { 4913 }, new[] { "Sinclair ZX Spectrum" }, new[] { "softwarelibrary_zx_spectrum" }),
         ["atarist"] = new("Atari ST", new[] { 4937 }, new[] { "Atari ST" }, Array.Empty<string>()),
-        ["amstradcpc"] = new("Amstrad CPC", new[] { 4914 }, new[] { "Amstrad CPC" }, Array.Empty<string>())
+        ["amstradcpc"] = new("Amstrad CPC", new[] { 4914 }, new[] { "Amstrad CPC" }, Array.Empty<string>()),
+        ["apple2"] = new("Apple II", new[] { 4942 }, new[] { "Apple II", "Apple IIe" }, new[] { "softwarelibrary_apple" }),
+        ["apple2gs"] = new("Apple IIGS", new[] { 4942 }, new[] { "Apple IIGS", "Apple II" }, new[] { "softwarelibrary_apple_iigs", "softwarelibrary_apple" }),
+        ["vic20"] = new("Commodore VIC-20", new[] { 4945 }, new[] { "Commodore VIC-20" }, Array.Empty<string>()),
+        ["plus4"] = new("Commodore Plus/4", new[] { 4946 }, new[] { "Commodore Plus/4", "Commodore 16" }, Array.Empty<string>()),
+        ["atari800"] = new("Atari 8-bit", new[] { 4943 }, new[] { "Atari 8-bit", "Atari 800" }, new[] { "softwarelibrary_atari_8bit" }),
+        ["x68000"] = new("Sharp X68000", new[] { 4931 }, new[] { "Sharp X68000" }, Array.Empty<string>())
     };
 
     private static PlatformSearchMeta GetPlatformSearchMeta(ConsoleSystem system) =>

@@ -474,12 +474,18 @@ public partial class GameCanvasView : UserControl
 
         await LoadAndPrepareOverlayForCurrentGameAsync(game, system);
 
+        string launchRomPath = game.RomPath;
+        if (string.Equals(system.Id, "apple2gs", StringComparison.OrdinalIgnoreCase))
+        {
+            launchRomPath = BuildAppleIigsMameCmdFile(game.RomPath, biosDir, savesDir, options);
+        }
+
         bool loadedState = false;
         await Task.Run(() =>
         {
             _host.LoadAndStart(
                 coreDllPath,
-                game.RomPath,
+                launchRomPath,
                 biosDir,
                 savesDir,
                 sramPath,
@@ -1914,6 +1920,69 @@ public partial class GameCanvasView : UserControl
         App.Library.ScheduleSave();
     }
 
+    private static string BuildAppleIigsMameCmdFile(
+        string romPath,
+        string biosDir,
+        string savesDir,
+        Dictionary<string, string> options)
+    {
+        if (!string.IsNullOrWhiteSpace(romPath) &&
+            string.Equals(Path.GetExtension(romPath), ".cmd", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(romPath))
+            return romPath;
+
+        string driver = "apple2gs";
+        if (options.TryGetValue("openemu_apple2gs_model", out string? drv) && !string.IsNullOrWhiteSpace(drv))
+            driver = drv.Trim();
+
+        string ram = "4m";
+        if (options.TryGetValue("openemu_apple2gs_ram", out string? rVal) && !string.IsNullOrWhiteSpace(rVal))
+            ram = rVal.Trim();
+
+        // Strip OpenEmuWin-only keys before passing core options to MAME
+        options.Remove("openemu_apple2gs_model");
+        options.Remove("openemu_apple2gs_ram");
+        options.Remove("openemu_apple2gs_bezel");
+
+        var args = new List<string>
+        {
+            driver,
+            "-rp", $"\"{biosDir}\"",
+            "-ramsize", ram
+        };
+
+        if (!string.IsNullOrWhiteSpace(romPath) && File.Exists(romPath))
+        {
+            string ext = Path.GetExtension(romPath).ToLowerInvariant();
+            long sizeBytes = 0;
+            try { sizeBytes = new FileInfo(romPath).Length; } catch { }
+
+            if (ext is ".dsk" or ".do")
+            {
+                args.Add("-flop1");
+                args.Add($"\"{romPath}\"");
+            }
+            else if (ext == ".hdv" || ((ext is ".po" or ".2mg") && sizeBytes > 1_200_000))
+            {
+                args.Add("-sl7");
+                args.Add("cffa2");
+                args.Add("-hard1");
+                args.Add($"\"{romPath}\"");
+            }
+            else
+            {
+                args.Add("-flop3");
+                args.Add($"\"{romPath}\"");
+            }
+        }
+
+        string cmdDir = Path.Combine(savesDir, "_mame_cmd");
+        Directory.CreateDirectory(cmdDir);
+        string cmdPath = Path.Combine(cmdDir, "apple2gs_launch.cmd");
+        File.WriteAllText(cmdPath, string.Join(" ", args));
+        return cmdPath;
+    }
+
     private static void EnsureMameCurrentNoArtworkConfig(string biosDir)
     {
         try
@@ -2120,10 +2189,11 @@ public partial class GameCanvasView : UserControl
             }
             else if (_activeShader != null && _currentFilter == VideoFilterMode.CrtScanlines)
             {
-                bool nativeRows = IsAmigaNativeRowsActive();
+                bool nativeRows = IsNativeRowsComputerActive();
+                bool amigaInterlace = IsAmigaNativeRowsActive();
                 _interlaceFlicker = Math.Clamp(App.Library.Settings.InterlaceFlicker, 0.0, 1.0);
                 _activeShader.FlickerPhase = nativeRows ? 1.0 : 0.0;
-                _activeShader.OverlayParams = new Point(_interlaceField, nativeRows ? _interlaceFlicker : 0.0);
+                _activeShader.OverlayParams = new Point(_interlaceField, amigaInterlace ? _interlaceFlicker : 0.0);
             }
             GameImage.Effect = _activeShader;
             SyncShaderSizes();
@@ -2549,6 +2619,13 @@ public partial class GameCanvasView : UserControl
             RebuildBezelReflectionNow();
             App.Library.ScheduleSave();
         };
+    }
+
+    private bool IsNativeRowsComputerActive()
+    {
+        if (_currentSystem == null) return false;
+        if (_currentSystem.Id == "amiga") return IsAmigaNativeRowsActive();
+        return _currentSystem.Id is "atarist" or "x68000" or "dos" or "apple2" or "apple2gs";
     }
 
     private bool IsAmigaNativeRowsActive()
@@ -3148,6 +3225,44 @@ public partial class GameCanvasView : UserControl
                 }
                 return null;
             }
+            case "apple2":
+            {
+                if (hwOpts.TryGetValue("applewin_video_mode", out string? vmode) &&
+                    !string.IsNullOrWhiteSpace(vmode) &&
+                    vmode.Contains("Monochrome", StringComparison.OrdinalIgnoreCase))
+                    return "apple2_mono";
+                if (hwOpts.TryGetValue("applewin_machine", out string? mach) &&
+                    !string.IsNullOrWhiteSpace(mach) &&
+                    (mach.Contains("original", StringComparison.OrdinalIgnoreCase) && !mach.Contains("//e", StringComparison.OrdinalIgnoreCase) ||
+                     mach.Contains("Plus", StringComparison.OrdinalIgnoreCase)))
+                    return "apple2_orig";
+                return null;
+            }
+            case "apple2gs":
+            {
+                if (hwOpts.TryGetValue("openemu_apple2gs_bezel", out string? bzl) &&
+                    string.Equals(bzl, "woz", StringComparison.OrdinalIgnoreCase))
+                    return "apple2gs_woz";
+                if (hwOpts.TryGetValue("openemu_apple2gs_model", out string? mdl) &&
+                    string.Equals(mdl, "apple2gsr1", StringComparison.OrdinalIgnoreCase))
+                    return "apple2gs_woz";
+                return null;
+            }
+            case "atari800":
+            {
+                if (hwOpts.TryGetValue("atari800_system", out string? sys) &&
+                    !string.IsNullOrWhiteSpace(sys) &&
+                    sys.Contains("XE", StringComparison.OrdinalIgnoreCase))
+                    return "atari800_xe";
+                return null;
+            }
+            case "x68000":
+            {
+                if ((hwOpts.TryGetValue("px68k_cpuspeed", out string? spd) && !string.IsNullOrWhiteSpace(spd) && !spd.StartsWith("10", StringComparison.OrdinalIgnoreCase)) ||
+                    (hwOpts.TryGetValue("px68k_ramsize", out string? ram) && !string.IsNullOrWhiteSpace(ram) && !ram.StartsWith("1", StringComparison.OrdinalIgnoreCase) && !ram.StartsWith("2", StringComparison.OrdinalIgnoreCase)))
+                    return "x68000_expert";
+                return null;
+            }
             case "dos":
             {
                 if (hwOpts.TryGetValue("openemu_dos_machine", out string? machine) && !string.IsNullOrWhiteSpace(machine))
@@ -3260,9 +3375,14 @@ public partial class GameCanvasView : UserControl
                     "zxspectrum_p2" => "ZX Spectrum +2 (Duimon 4K)",
                     "zxspectrum_p3" => "ZX Spectrum +3 (Duimon 4K)",
                     "amstradcpc_464" => "Amstrad CPC 464 (Duimon 4K)",
+                    "apple2_orig" => "Apple II / II+ (Duimon 4K)",
+                    "apple2_mono" => "Apple IIe Monochrome (Duimon 4K)",
+                    "apple2gs_woz" => "Apple IIGS Woz Edition (Duimon 4K)",
+                    "atari800_xe" => "Atari XE (Duimon 4K)",
+                    "x68000_expert" => "Sharp X68000 Expert (Duimon 4K)",
                     "dos_300gl" => "IBM PC 300GL (Custom 4K)",
                     "dos_xt" => "IBM PC 5153 XT/286 (Duimon 4K)",
-                    _ => "Duimon 4K"
+                    _ => system.Id is "vic20" or "plus4" ? "TheNamec 4K" : "Duimon 4K"
                 };
                 _activeBezelLayout = BezelLayoutParser.LoadForImage(duimonPath, forceScreenFilm: false, sourceName: sourceLabel, knownScreenRect: known);
             }
@@ -4705,6 +4825,45 @@ public partial class GameCanvasView : UserControl
             {
                 AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Red, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
                 AddLedSlot("tape", "TAPE", 1, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "apple2":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Amber, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("d1", "DISK 1", 1, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if (diskStatus.HasControl && diskStatus.Count > 1)
+                    AddLedSlot("d2", "DISK 2", 2, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "apple2gs":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Green, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("f35", "3.5\"", 1, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("hdd", "HDD", 2, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "vic20":
+            case "plus4":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: true, LedPalette.Red, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("d8", "DRV 8", 1, isRound: false, LedPalette.Green, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if ((_lastLedSeenMask & (1u << 3)) != 0)
+                    AddLedSlot("tape", "TAPE", 3, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "atari800":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Red, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("d1", "D1:", 1, isRound: false, LedPalette.Amber, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                break;
+            }
+            case "x68000":
+            {
+                AddLedSlot("pwr", "PWR", 0, isRound: false, LedPalette.Green, alwaysOnPower: true, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("fdd0", "FDD 0", 1, isRound: false, LedPalette.Green, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                AddLedSlot("fdd1", "FDD 1", 2, isRound: false, LedPalette.Green, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
+                if ((_lastLedSeenMask & (1u << 3)) != 0)
+                    AddLedSlot("hdd", "HDD", 3, isRound: false, LedPalette.Red, alwaysOnPower: false, supportsDim: false, errorBlinkOnRapidToggle: false);
                 break;
             }
             default:

@@ -319,6 +319,139 @@ public partial class HardwareConfigWindow : Window
                 new("576", "576 KB (DK'tronics)"),
             }),
         },
+        "apple2" => new List<OptionSpec>
+        {
+            new("applewin_machine", "Modello Apple II", "Apple //e Enhanced (128K 65C02) esegue anche la quasi totalità del software Apple IIc", new()
+            {
+                new("", "Predefinito (Apple //e Enhanced 128K — compatibile IIc)"),
+                new("Apple //e (enhanced)", "Apple //e Enhanced (128 KB, 65C02 — compatibile IIc)"),
+                new("Apple //e (original)", "Apple //e Originale (64/128 KB, 6502)"),
+                new("Apple II Plus", "Apple II Plus (48/64 KB, 1979)"),
+                new("Apple II (original)", "Apple II Originale (Integer BASIC, 1977)"),
+            }, IsPrimary: true),
+            new("applewin_video_mode", "Modalità Monitor Video", "Scegli tra monitor a colori composito/RGB o fosfori monocromatici", new()
+            {
+                new("", "Predefinito (Colore Composito)"),
+                new("Color (Composite Idealized)", "Colore Composito (NTSC Nitido)"),
+                new("Color (RGB Card/Monitor)", "Colore RGB Monitor"),
+                new("Color (Composite Monitor)", "Colore Composito Classico"),
+                new("Monochrome (Green)", "Monitor Fosfori Verdi (Apple Monitor ///)"),
+                new("Monochrome (Amber)", "Monitor Fosfori Ambra"),
+                new("Monochrome (White)", "Monitor Bianco & Nero"),
+            }),
+        },
+        "apple2gs" => new List<OptionSpec>
+        {
+            new("openemu_apple2gs_model", "Revisione ROM Apple IIGS", "ROM03 (1989, 1 MB base) è la più compatibile con GS/OS e giochi recenti; ROM01 (1987) per vecchi titoli", new()
+            {
+                new("", "Predefinito (Apple IIGS ROM03 — Consigliata)"),
+                new("apple2gs", "Apple IIGS ROM03 (1989 — 1 MB base)"),
+                new("apple2gsr1", "Apple IIGS ROM01 (1987 — Woz Edition)"),
+                new("apple2gsr0", "Apple IIGS ROM00 (1986 — Originale)"),
+            }, IsPrimary: true),
+            new("openemu_apple2gs_ram", "Espansione Memoria RAM", "4 MB o 8 MB consigliati per GS/OS e giochi con audio Ensoniq", new()
+            {
+                new("", "Predefinito (4 MB)"),
+                new("1m", "1 MB"),
+                new("4m", "4 MB (Consigliata)"),
+                new("8m", "8 MB (Massima)"),
+            }),
+            new("openemu_apple2gs_bezel", "Stile Cornice Bezel 4K", "Scegli tra il monitor Apple IIGS standard o la Woz Limited Edition", new()
+            {
+                new("", "Predefinito (Apple IIGS Standard)"),
+                new("standard", "Apple IIGS Standard (Duimon 4K)"),
+                new("woz", "Apple IIGS Woz Limited Edition (Duimon 4K)"),
+            }),
+        },
+        "vic20" => new List<OptionSpec>
+        {
+            new("vice_vic20_memory_expansions", "Espansione Memoria RAM", "Molti giochi VIC-20 richiedono espansioni specifiche (+3K, +8K, +16K)", new()
+            {
+                new("", "Predefinito (Nessuna — 5 KB base)"),
+                new("none", "Base (5 KB — 3.5 KB liberi)"),
+                new("3kB", "Espansione +3 KB"),
+                new("8kB", "Espansione +8 KB"),
+                new("16kB", "Espansione +16 KB"),
+                new("24kB", "Espansione +24 KB"),
+                new("35kB", "Espansione Massima (+35 KB)"),
+            }, IsPrimary: true),
+            new("vice_vic20_model", "Modello / Regione VIC-20", "Standard televisivo PAL (Europa) o NTSC (USA/Giappone)", new()
+            {
+                new("", "Predefinito (PAL)"),
+                new("VIC20 PAL auto", "VIC-20 PAL (Europa, 50 Hz)"),
+                new("VIC20 NTSC auto", "VIC-20 NTSC (USA, 60 Hz)"),
+                new("VIC21", "VIC-21 / Super Expander"),
+            }),
+            new("vice_drive_true_emulation", "Emulazione Drive 1541 Reale (TDE)", "Disattiva per caricamenti rapidi sui dischi standard", new()
+            {
+                new("", "Predefinito (Attivo)"),
+                new("enabled", "Attivo (Massima compatibilità)"),
+                new("disabled", "Disattivo (Caricamento rapido)"),
+            }),
+        },
+        "plus4" => new List<OptionSpec>
+        {
+            new("vice_plus4_model", "Modello Serie 264 (C16 / Plus/4)", "Scegli tra Commodore 16 (16 KB) o Plus/4 (64 KB) PAL/NTSC", new()
+            {
+                new("", "Predefinito (Plus/4 PAL 64 KB)"),
+                new("PLUS4 PAL", "Commodore Plus/4 PAL (64 KB)"),
+                new("PLUS4 NTSC", "Commodore Plus/4 NTSC (64 KB)"),
+                new("C16 PAL", "Commodore 16 PAL (16 KB)"),
+                new("C16 NTSC", "Commodore 16 NTSC (16 KB)"),
+                new("V364 NTSC", "Commodore V364 Prototipo (64 KB)"),
+            }, IsPrimary: true),
+            new("vice_drive_true_emulation", "Emulazione Drive 1551/1541 Reale", "Disattiva per caricamenti più veloci", new()
+            {
+                new("", "Predefinito (Attivo)"),
+                new("enabled", "Attivo (Massima compatibilità)"),
+                new("disabled", "Disattivo (Caricamento rapido)"),
+            }),
+        },
+        "atari800" => new List<OptionSpec>
+        {
+            new("atari800_system", "Modello Atari 8-bit", "Seleziona modello e RAM (800XL è il più compatibile, 130XE per giochi 128K)", new()
+            {
+                new("", "Predefinito (Atari 800XL — 64 KB)"),
+                new("800XL (64K)", "Atari 800XL (64 KB)"),
+                new("130XE (128K)", "Atari 130XE (128 KB)"),
+                new("400/800 (OS B)", "Atari 400/800 (OS-B, 48 KB)"),
+                new("320XE (Compy Shop)", "Atari 320XE (320 KB Compy Shop)"),
+                new("320XE (Rambo)", "Atari 320XE (320 KB Rambo)"),
+            }, IsPrimary: true),
+            new("atari800_ntscpal", "Standard Video (PAL / NTSC)", "Frequenza di refresh 50 Hz (Europa) o 60 Hz (USA)", new()
+            {
+                new("", "Predefinito (NTSC)"),
+                new("NTSC", "NTSC (60 Hz — USA)"),
+                new("PAL", "PAL (50 Hz — Europa)"),
+            }),
+            new("atari800_internalbasic", "Atari BASIC Interno", "Disattiva (equivale a tenere premuto OPTION all'avvio) per molti giochi", new()
+            {
+                new("", "Predefinito (Attivo)"),
+                new("enabled", "Attivo (Avvio con BASIC)"),
+                new("disabled", "Disattivo (Boot diretto giochi / OPTION)"),
+            }),
+        },
+        "x68000" => new List<OptionSpec>
+        {
+            new("px68k_cpuspeed", "Frequenza CPU (68000)", "10 MHz standard; 16 MHz equivale al modello X68000 XVI", new()
+            {
+                new("", "Predefinito (10 MHz — Standard)"),
+                new("10Mhz", "10 MHz (X68000 Standard / ACE / Expert)"),
+                new("16Mhz", "16 MHz (X68000 XVI)"),
+                new("25Mhz", "25 MHz (Overclock / X68030)"),
+                new("33Mhz (OC)", "33 MHz (Turbo)"),
+            }, IsPrimary: true),
+            new("px68k_ramsize", "Memoria RAM", "Espansione RAM di sistema (2 MB copre quasi tutto il catalogo)", new()
+            {
+                new("", "Predefinito (2 MB)"),
+                new("1MB", "1 MB (Originale)"),
+                new("2MB", "2 MB (Consigliata)"),
+                new("4MB", "4 MB (Expert / Giochi pesanti)"),
+                new("6MB", "6 MB"),
+                new("8MB", "8 MB"),
+                new("12MB", "12 MB (Massima)"),
+            }),
+        },
         _ => new List<OptionSpec>()
     };
 

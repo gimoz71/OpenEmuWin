@@ -46,11 +46,25 @@ float3 FetchLinear(float xIdx, float rowIdx, float srcW, float srcH, float scanD
     return c * c;
 }
 
-float3 SampleCubicRow(float posX, float rowIdx, float srcW, float srcH, float scanDiv)
+float3 SampleCubicRow(float posX, float rowIdx, float srcW, float srcH, float scanDiv, float outW)
 {
     float px = posX * srcW - 0.5;
     float baseX = floor(px);
     float t = px - baseX;
+
+    // High-res computer desktop/text modes (>= 520px, e.g. Atari ST 640px, Amiga Hi-Res, DOS, X68000):
+    // physical-pixel-exact box antialiasing (fwX = srcW / outW) gives uniform stroke width on non-integer scaling
+    if (srcW >= 520.0)
+    {
+        float3 c1 = FetchLinear(baseX,       rowIdx, srcW, srcH, scanDiv);
+        float3 c2 = FetchLinear(baseX + 1.0, rowIdx, srcW, srcH, scanDiv);
+        float fwX = clamp(srcW / max(outW, 1.0), 0.05, 0.95);
+        float sx = saturate((t - 0.5) / fwX + 0.5);
+        float3 s1 = sqrt(max(c1, 0.0));
+        float3 s2 = sqrt(max(c2, 0.0));
+        float3 sb = lerp(s1, s2, sx);
+        return sb * sb;
+    }
 
     float3 c0 = FetchLinear(baseX - 1.0, rowIdx, srcW, srcH, scanDiv);
     float3 c1 = FetchLinear(baseX,       rowIdx, srcW, srcH, scanDiv);
@@ -90,16 +104,30 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float fwY = clamp(max(abs(ddy(py)), scanH / outSz.y), 0.04, 0.95);
     float yScale = 1.0 / fwY;
 
-    float scanStrength = smoothstep(1.8, 4.0, yScale);
+    float scanStrength = (NativeRowsMode > 0.5)
+                       ? smoothstep(1.45, 2.5, yScale)
+                       : smoothstep(1.8, 4.0, yScale);
 
-    float vy = smoothstep(0.15, 0.85, fy);
-    float3 r0 = SampleCubicRow(pos.x, rowCenter,       src.x, src.y, scanDiv);
-    float3 r1 = SampleCubicRow(pos.x, rowCenter + 1.0, src.x, src.y, scanDiv);
-    float3 col = lerp(r0, r1, vy);
+    float vy = (src.x >= 520.0)
+             ? smoothstep(0.24, 0.76, fy)
+             : smoothstep(0.15, 0.85, fy);
+    float3 r0 = SampleCubicRow(pos.x, rowCenter,       src.x, src.y, scanDiv, outSz.x);
+    float3 r1 = SampleCubicRow(pos.x, rowCenter + 1.0, src.x, src.y, scanDiv, outSz.x);
+    float3 col;
+    if (src.x >= 520.0)
+    {
+        float3 sb = lerp(sqrt(max(r0, 0.0)), sqrt(max(r1, 0.0)), vy);
+        col = sb * sb;
+    }
+    else
+    {
+        col = lerp(r0, r1, vy);
+    }
 
     // Nyquist pixel-box-integrated CRT scanline carrier eliminates curved Moire rings
     float lum = dot(col, float3(0.299, 0.587, 0.114));
-    float bloom = lerp(0.42, 0.20, saturate(sqrt(lum)));
+    float brightBloom = (NativeRowsMode > 0.5) ? 0.28 : 0.20;
+    float bloom = lerp(0.42, brightBloom, saturate(sqrt(lum)));
     float phase = 6.2831853 * (py - 0.5);
     float s1 = Sinc(fwY);
     float s2 = Sinc(2.0 * fwY) * smoothstep(3.4, 5.5, yScale);
@@ -120,7 +148,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     if (gx < 0.5)      mask.r = 1.12;
     else if (gx < 1.5) mask.g = 1.12;
     else               mask.b = 1.12;
-    col *= lerp(float3(1.0, 1.0, 1.0), mask, smoothstep(1.6, 3.2, yScale) * 0.85);
+    float maskAmount = (src.x >= 520.0) ? 0.50 : 0.85;
+    col *= lerp(float3(1.0, 1.0, 1.0), mask, smoothstep(1.6, 3.2, yScale) * maskAmount);
 
     float2 vig = saturate(pos * (1.0 - pos) * 4.0);
     float vignette = sqrt(sqrt(max(vig.x * vig.y, 0.001)));

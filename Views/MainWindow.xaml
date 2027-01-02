@@ -185,7 +185,7 @@
                         </Grid>
 
                         <Button x:Name="BackupZipBtn" Style="{StaticResource ToolbarButtonStyle}" Width="30" Height="28" Padding="0" Margin="0,0,6,0" VerticalAlignment="Center"
-                                ToolTip="Backup rapido configurazione e salvataggi (.zip)" Click="BackupLibrary_Click">
+                                ToolTip="Migrazione &amp; Backup Pacchetti (.oewpack / .zip)" Click="BackupLibrary_Click">
                             <TextBlock Text="📦" FontSize="12.5"/>
                         </Button>
 
