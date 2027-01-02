@@ -155,10 +155,10 @@ public class AppSettings
     public const double DefaultRfNoise = 0.24;
     public const double DefaultRfChromaGhost = 0.35;
     public const double DefaultInterlaceFlicker = 0.65;
-    public const double DefaultBezelReflectionIntensity = 0.65;
+    public const double DefaultBezelReflectionIntensity = 0.30;
     public const double DefaultBezelReflectionSoftness = 0.50;
     public const double DefaultBezelReflectionSpread = 1.00;
-    public const int DefaultBezelReflectionQuality = 2; // 0=384p, 1=576p, 2=768p, 3=1024p
+    public const int DefaultBezelReflectionQuality = 4; // 0=384p, 1=576p, 2=768p, 3=1024p, 4=2048p
     public const double DefaultCrtBloom = 0.05;
     public const double DefaultCrtBloomSpread = 0.50;
     public const double DefaultCrtGlassGlare = 0.20;

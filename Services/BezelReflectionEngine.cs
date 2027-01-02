@@ -6,14 +6,98 @@ using OpenEmuWin.Models;
 
 namespace OpenEmuWin.Services;
 
+public enum BezelReflectionFamily
+{
+    Duimon,
+    TheNamec,
+    Custom,
+    Arcade,
+    Procedural
+}
+
 /// <summary>
 /// Real-time physically-inspired screen-to-bezel reflection renderer for 4K PNG bezels.
 /// Pre-computes a smoothed sub-pixel Euclidean distance field, continuous outward normals,
-/// 45° mitered corner creases, and plastic luminance modulation at 768px width once per bezel load,
-/// then updates a premultiplied additive (Pbgra32, A=0) reflection layer with bilinear sampling at ~30 Hz.
+/// PNG-driven seam/edge-stopping barriers (so light stays locked inside the real plastic bevel),
+/// and family-calibrated falloff profiles once per bezel load, then updates a premultiplied
+/// additive (Pbgra32, A=0) reflection layer with bilinear sampling at ~30 Hz.
 /// </summary>
 public sealed class BezelReflectionEngine
 {
+    private readonly record struct FamilyProfile(
+        float InnerGasketSkipPx,
+        float BevelWidthFactor,
+        float MaxRadiusFactor,
+        float InnerLipWeight,
+        float AmbientSpillWeight,
+        float SeamBarrierStrength,
+        float SyntheticCreaseStrength);
+
+    private static FamilyProfile GetProfile(BezelReflectionFamily family) => family switch
+    {
+        BezelReflectionFamily.TheNamec => new(
+            InnerGasketSkipPx: 1.2f,
+            BevelWidthFactor: 0.068f,
+            MaxRadiusFactor: 0.145f,
+            InnerLipWeight: 0.76f,
+            AmbientSpillWeight: 0.11f,
+            SeamBarrierStrength: 1.40f,
+            SyntheticCreaseStrength: 0.0f),
+
+        BezelReflectionFamily.Arcade => new(
+            InnerGasketSkipPx: 0.0f,
+            BevelWidthFactor: 0.055f,
+            MaxRadiusFactor: 0.120f,
+            InnerLipWeight: 0.65f,
+            AmbientSpillWeight: 0.09f,
+            SeamBarrierStrength: 1.25f,
+            SyntheticCreaseStrength: 0.0f),
+
+        BezelReflectionFamily.Custom => new(
+            InnerGasketSkipPx: 0.0f,
+            BevelWidthFactor: 0.075f,
+            MaxRadiusFactor: 0.170f,
+            InnerLipWeight: 0.72f,
+            AmbientSpillWeight: 0.14f,
+            SeamBarrierStrength: 1.15f,
+            SyntheticCreaseStrength: 0.0f),
+
+        BezelReflectionFamily.Procedural => new(
+            InnerGasketSkipPx: 0.0f,
+            BevelWidthFactor: 0.088f,
+            MaxRadiusFactor: 0.220f,
+            InnerLipWeight: 0.72f,
+            AmbientSpillWeight: 0.20f,
+            SeamBarrierStrength: 0.50f,
+            SyntheticCreaseStrength: 0.35f),
+
+        _ => new( // Duimon 4K
+            InnerGasketSkipPx: 0.0f,
+            BevelWidthFactor: 0.078f,
+            MaxRadiusFactor: 0.180f,
+            InnerLipWeight: 0.74f,
+            AmbientSpillWeight: 0.15f,
+            SeamBarrierStrength: 1.20f,
+            SyntheticCreaseStrength: 0.0f)
+    };
+
+    public static BezelReflectionFamily DetectFamily(string? sourceName, string? overlayPath, bool isArcade)
+    {
+        if (!string.IsNullOrWhiteSpace(overlayPath) && overlayPath.StartsWith("device://", StringComparison.OrdinalIgnoreCase))
+            return BezelReflectionFamily.Procedural;
+        if (!string.IsNullOrWhiteSpace(sourceName))
+        {
+            if (sourceName.Contains("TheNamec", StringComparison.OrdinalIgnoreCase))
+                return BezelReflectionFamily.TheNamec;
+            if (sourceName.Contains("Custom", StringComparison.OrdinalIgnoreCase))
+                return BezelReflectionFamily.Custom;
+            if (sourceName.Contains("Duimon", StringComparison.OrdinalIgnoreCase))
+                return BezelReflectionFamily.Duimon;
+        }
+        if (isArcade)
+            return BezelReflectionFamily.Arcade;
+        return BezelReflectionFamily.Duimon;
+    }
     private const int SampleW = 64;
     private const int SampleH = 48;
     private const int SampleCount = SampleW * SampleH;
@@ -23,6 +107,7 @@ public sealed class BezelReflectionEngine
         0 => 384,
         1 => 576,
         3 => 1024,
+        4 => 2048,
         _ => 768
     };
 
@@ -82,10 +167,15 @@ public sealed class BezelReflectionEngine
     }
 
     /// <summary>
-    /// Builds the smoothed Euclidean distance field, continuous outward normals, 45° mitered corner crease shading,
-    /// and bezel luminance modulation from a loaded bezel PNG and its screen cutout rectangle.
+    /// Builds the smoothed Euclidean distance field, continuous outward normals, PNG-driven seam-stopping
+    /// barrier map, and family-calibrated plastic luminance modulation once per bezel load.
     /// </summary>
-    public bool PrepareForBezel(BitmapSource bezelSource, NormalizedRect screenRect, int quality = 2, double spread = 1.0)
+    public bool PrepareForBezel(
+        BitmapSource bezelSource,
+        NormalizedRect screenRect,
+        int quality = 2,
+        double spread = 1.0,
+        BezelReflectionFamily family = BezelReflectionFamily.Duimon)
     {
         Reset();
         if (bezelSource == null || bezelSource.PixelWidth < 16 || bezelSource.PixelHeight < 16)
@@ -265,14 +355,86 @@ public sealed class BezelReflectionEngine
         for (int i = 0; i < total; i++)
             distRaw[i] = distSq[i] >= Inf * 0.5f ? 256f : MathF.Sqrt(distSq[i]);
 
-        int distBlurRadius = actualW >= 900 ? 4 : (actualW >= 640 ? 3 : 2);
+        int distBlurRadius = actualW >= 1600 ? 6 : (actualW >= 900 ? 4 : (actualW >= 640 ? 3 : 2));
         BlurScalarField(distRaw, distTmp, distSmooth, actualW, actualH, radius: distBlurRadius);
 
-        // Reflection geometry zones relative to screen size and user spread factor (0.50..1.50)
+        // Tight 1-pass radius-1 distance field for a stair-step-free, razor-sharp inner glass rim
+        float[] distRim = new float[total];
+        SeparableBoxBlur1D(distRaw, distTmp, distRim, actualW, actualH, radius: actualW >= 1600 ? 2 : 1);
+
+        // Reflection geometry zones relative to screen size, bezel family, and user spread factor (0.50..1.50)
+        var profile = GetProfile(family);
         float spreadScale = (float)Math.Clamp(spread, 0.50, 1.50);
         float resScale = actualW / 768f;
-        float bevelWidth = Math.Clamp(minDim * 0.088f * spreadScale, 8f * resScale, 76f * resScale);
-        float maxRadius = Math.Clamp(minDim * 0.25f * spreadScale, 20f * resScale, 200f * resScale);
+        float gasketSkip = profile.InnerGasketSkipPx * resScale;
+        float bevelWidth = Math.Clamp(minDim * profile.BevelWidthFactor * spreadScale, 7f * resScale, 70f * resScale);
+        float maxRadius = Math.Clamp(minDim * profile.MaxRadiusFactor * spreadScale, 16f * resScale, 175f * resScale);
+
+        // Precompute smoothed luminance map of the bezel PNG for automatic seam / outer-groove edge-stopping
+        float[] lumRaw = new float[total];
+        float[] lumTmp = new float[total];
+        float[] lumSmooth = new float[total];
+        for (int i = 0; i < total; i++)
+        {
+            int o = i * 4;
+            lumRaw[i] = (bezelPixels[o + 2] * 0.299f + bezelPixels[o + 1] * 0.587f + bezelPixels[o] * 0.114f) / 255f;
+        }
+        BlurScalarField(lumRaw, lumTmp, lumSmooth, actualW, actualH, radius: 1);
+
+        // Compute automatic seam-barrier transmission map via outward ray-march from the glass edge.
+        // Whenever the ray crosses a sharp structural groove/seam on the bezel PNG (after the initial gasket),
+        // transmission drops sharply so light stays naturally contained inside the real angled plastic bevel.
+        float[] barrierRaw = new float[total];
+        float[] barrierTmp = new float[total];
+        float[] barrierSmooth = new float[total];
+        float marchStep = Math.Max(1.0f, 1.25f * resScale);
+        float seamStartDist = Math.Max(gasketSkip + 3.0f * resScale, bevelWidth * 0.28f);
+
+        for (int y = 1; y < actualH - 1; y++)
+        {
+            int row = y * actualW;
+            for (int x = 1; x < actualW - 1; x++)
+            {
+                int idx = row + x;
+                if (isHole[idx]) { barrierRaw[idx] = 1f; continue; }
+                float d = distSmooth[idx];
+                if (d <= 0.25f || d > maxRadius) { barrierRaw[idx] = 0f; continue; }
+
+                if (d <= seamStartDist || profile.SeamBarrierStrength <= 0.01f)
+                {
+                    barrierRaw[idx] = 1f;
+                    continue;
+                }
+
+                float gx = distSmooth[idx + 1] - distSmooth[idx - 1];
+                float gy = distSmooth[idx + actualW] - distSmooth[idx - actualW];
+                float gLen = MathF.Sqrt(gx * gx + gy * gy);
+                float dxN = gLen > 0.001f ? gx / gLen : 0f;
+                float dyN = gLen > 0.001f ? gy / gLen : 0f;
+                float ex = x - dxN * d;
+                float ey = y - dyN * d;
+
+                float edgeEnergy = 0f;
+                float prevLum = -1f;
+                for (float s = seamStartDist; s <= d; s += marchStep)
+                {
+                    int sx = Math.Clamp((int)MathF.Round(ex + dxN * s), 0, actualW - 1);
+                    int sy = Math.Clamp((int)MathF.Round(ey + dyN * s), 0, actualH - 1);
+                    float curLum = lumSmooth[sy * actualW + sx];
+                    if (prevLum >= 0f)
+                    {
+                        float delta = MathF.Abs(curLum - prevLum);
+                        // Ignore gentle lighting gradients on smooth plastic; penalize sharp structural seams/grooves
+                        if (delta > 0.042f)
+                            edgeEnergy += (delta - 0.042f) * 9.5f;
+                    }
+                    prevLum = curLum;
+                }
+
+                barrierRaw[idx] = MathF.Exp(-edgeEnergy * profile.SeamBarrierStrength);
+            }
+        }
+        BlurScalarField(barrierRaw, barrierTmp, barrierSmooth, actualW, actualH, radius: 2);
 
         var activeList = new System.Collections.Generic.List<ActivePixel>(total / 5);
 
@@ -284,8 +446,9 @@ public sealed class BezelReflectionEngine
                 int idx = row + x;
                 if (isHole[idx]) continue;
 
-                float d = distSmooth[idx];
-                if (d <= 0.25f || d > maxRadius) continue;
+                float dRaw = distRaw[idx];
+                if (dRaw > maxRadius) continue;
+                float d = MathF.Max(distSmooth[idx], dRaw * 0.5f);
 
                 int pOff = idx * 4;
                 byte aByte = bezelPixels[pOff + 3];
@@ -325,41 +488,68 @@ public sealed class BezelReflectionEngine
                 float u1 = Math.Clamp((rx1 - holeMinX) / holeW, 0.01f, 0.99f);
                 float v1 = Math.Clamp((ry1 - holeMinY) / holeH, 0.01f, 0.99f);
 
-                // Inner bevel + outer ambient falloff
-                float tInner = Math.Clamp(d / bevelWidth, 0f, 1f);
-                float tOuter = Math.Clamp(d / maxRadius, 0f, 1f);
+                // Inner bevel + outer ambient falloff anchored directly at the glass-to-plastic edge (zero dark gap)
+                float dEff = MathF.Max(0f, dRaw - gasketSkip);
+                float tInner = Math.Clamp(dEff / bevelWidth, 0f, 1f);
+                float tOuter = Math.Clamp(dEff / maxRadius, 0f, 1f);
 
-                float innerLip = d < bevelWidth
-                    ? MathF.Pow(1f - tInner, 1.45f) * 0.72f
+                float innerLip = dEff < bevelWidth
+                    ? MathF.Pow(1f - tInner, 1.45f) * profile.InnerLipWeight
                     : 0f;
 
-                // Smooth sub-pixel entry right at the curved glass-to-plastic gasket
-                float edgeEntry = Math.Clamp((d - 0.35f) / 2.6f, 0.12f, 1f);
-                edgeEntry = edgeEntry * edgeEntry * (3f - 2f * edgeEntry);
+                // No artificial dark ramp on bezels whose solid plastic touches the glass directly;
+                // only gentle fade-in if the family explicitly skips a dark inner rubber gasket (e.g. TheNamec).
+                float edgeEntry = gasketSkip > 0.1f
+                    ? Math.Clamp(dRaw / (gasketSkip + 1.2f * resScale), 0.35f, 1f)
+                    : 1.0f;
 
-                float ambientSpill = MathF.Pow(1f - tOuter, 2.35f) * 0.24f;
+                float ambientSpill = MathF.Pow(1f - tOuter, 2.55f) * profile.AmbientSpillWeight;
 
-                // 45° mitered corner crease shading (Denise / Mega Bezel inner bezel seam)
-                float ox = x < holeMinX ? (holeMinX - x) : (x > holeMaxX ? (x - holeMaxX) : 0f);
-                float oy = y < holeMinY ? (holeMinY - y) : (y > holeMaxY ? (y - holeMaxY) : 0f);
+                // Only apply synthetic 45° corner crease on procedural offline bezels;
+                // real photographed/3D bezels (Duimon, TheNamec, Custom, Arcade) already have authentic creases!
                 float creaseMod = 1.0f;
-                if (ox > 1.0f && oy > 1.0f && d < bevelWidth * 1.35f)
+                if (profile.SyntheticCreaseStrength > 0.01f)
                 {
-                    float diagDist = MathF.Abs(ox - oy);
-                    float seamDip = MathF.Exp(-(diagDist * diagDist) / 7.5f);
-                    float ridge = MathF.Exp(-((diagDist - 4.5f) * (diagDist - 4.5f)) / 18.0f);
-                    creaseMod = 1.0f - 0.40f * seamDip + 0.11f * ridge;
+                    float ox = x < holeMinX ? (holeMinX - x) : (x > holeMaxX ? (x - holeMaxX) : 0f);
+                    float oy = y < holeMinY ? (holeMinY - y) : (y > holeMaxY ? (y - holeMaxY) : 0f);
+                    if (ox > 1.0f && oy > 1.0f && dRaw < bevelWidth * 1.35f)
+                    {
+                        float diagDist = MathF.Abs(ox - oy);
+                        float seamDip = MathF.Exp(-(diagDist * diagDist) / 7.5f);
+                        float ridge = MathF.Exp(-((diagDist - 4.5f) * (diagDist - 4.5f)) / 18.0f);
+                        creaseMod = 1.0f - profile.SyntheticCreaseStrength * seamDip + (profile.SyntheticCreaseStrength * 0.28f) * ridge;
+                    }
                 }
 
-                // Modulate by bezel pixel luminance: dark plastic catches crisp reflection,
-                // bright logos / light beige plastics stay natural without washing out to white
-                float bLum = (bezelPixels[pOff + 2] * 0.299f + bezelPixels[pOff + 1] * 0.587f + bezelPixels[pOff] * 0.114f) / 255f;
-                float matT = Math.Clamp((bLum - 0.18f) / 0.55f, 0f, 1f);
+                // Modulate by bezel pixel luminance: pure black rubber absorbs slightly,
+                // mid-tone plastics reflect vividly, bright logos/beige plastics stay natural without washing out
+                float bLum = lumRaw[idx];
+                float darkGasket = Math.Clamp((bLum - 0.02f) / 0.08f, 0.35f, 1.0f);
+                float matT = Math.Clamp((bLum - 0.20f) / 0.52f, 0f, 1f);
                 float smoothMat = matT * matT * (3f - 2f * matT);
-                float materialWeight = 1.0f - smoothMat * 0.62f;
+                float materialWeight = (1.0f - smoothMat * 0.60f) * darkGasket;
+
+                float seamMask = Math.Clamp(barrierSmooth[idx], 0.04f, 1.0f);
+
+                // 1) Monotonic contact rim highlight peaking RIGHT ON the very 1st pixel of plastic touching the CRT glass:
+                //    decays smoothly outward into the bevel with zero dark dip or gap.
+                float dRim = distRim[idx];
+                float rimDecay = Math.Max(0.95f, 1.75f * resScale);
+                float innerGlassRim = MathF.Exp(-MathF.Max(0f, dRim - 0.45f) / rimDecay) * 0.46f;
+
+                // 2) Crisp diagonal corner hollow ridge ("incavo dell'angolo", Denise-style):
+                //    focused power (^6) turns the broad corner glow into a sculpted diagonal specular crease
+                //    running from the inner glass corner toward the outer bevel corner.
+                float cornerAlign = Math.Clamp(2f * MathF.Abs(dirX) * MathF.Abs(dirY), 0f, 1f);
+                float c2 = cornerAlign * cornerAlign;
+                float cornerRidge = c2 * c2 * c2; // ^6 tight diagonal ridge
+                float cornerFalloff = MathF.Pow(1f - Math.Clamp(dEff / (bevelWidth * 1.15f), 0f, 1f), 0.95f);
+                float cornerBoost = 1.0f + cornerRidge * cornerFalloff * 0.85f;
+                float cornerSpecular = cornerRidge * cornerFalloff * 0.24f * darkGasket;
 
                 float alphaMask = aByte / 255f;
-                float gain = (innerLip + ambientSpill) * edgeEntry * creaseMod * materialWeight * alphaMask;
+                float diffuseGain = (innerLip + ambientSpill) * edgeEntry * creaseMod * materialWeight * seamMask * cornerBoost;
+                float gain = (diffuseGain + (innerGlassRim + cornerSpecular) * seamMask) * alphaMask;
 
                 if (gain < 0.004f) continue;
 
@@ -497,36 +687,55 @@ public sealed class BezelReflectionEngine
         float[] nearBuf = _blurNear;
         float[] farBuf = _blurFar;
 
-        for (int i = 0; i < active.Length; i++)
+        void ProcessRange(int start, int end)
         {
-            ref readonly ActivePixel px = ref active[i];
+            for (int i = start; i < end; i++)
+            {
+                ref readonly ActivePixel px = ref active[i];
 
-            float nr = nearBuf[px.N00]     * px.Nw00 + nearBuf[px.N10]     * px.Nw10 + nearBuf[px.N01]     * px.Nw01 + nearBuf[px.N11]     * px.Nw11;
-            float ng = nearBuf[px.N00 + 1] * px.Nw00 + nearBuf[px.N10 + 1] * px.Nw10 + nearBuf[px.N01 + 1] * px.Nw01 + nearBuf[px.N11 + 1] * px.Nw11;
-            float nb = nearBuf[px.N00 + 2] * px.Nw00 + nearBuf[px.N10 + 2] * px.Nw10 + nearBuf[px.N01 + 2] * px.Nw01 + nearBuf[px.N11 + 2] * px.Nw11;
+                float nr = nearBuf[px.N00]     * px.Nw00 + nearBuf[px.N10]     * px.Nw10 + nearBuf[px.N01]     * px.Nw01 + nearBuf[px.N11]     * px.Nw11;
+                float ng = nearBuf[px.N00 + 1] * px.Nw00 + nearBuf[px.N10 + 1] * px.Nw10 + nearBuf[px.N01 + 1] * px.Nw01 + nearBuf[px.N11 + 1] * px.Nw11;
+                float nb = nearBuf[px.N00 + 2] * px.Nw00 + nearBuf[px.N10 + 2] * px.Nw10 + nearBuf[px.N01 + 2] * px.Nw01 + nearBuf[px.N11 + 2] * px.Nw11;
 
-            float fr = farBuf[px.F00]     * px.Fw00 + farBuf[px.F10]     * px.Fw10 + farBuf[px.F01]     * px.Fw01 + farBuf[px.F11]     * px.Fw11;
-            float fg = farBuf[px.F00 + 1] * px.Fw00 + farBuf[px.F10 + 1] * px.Fw10 + farBuf[px.F01 + 1] * px.Fw01 + farBuf[px.F11 + 1] * px.Fw11;
-            float fb = farBuf[px.F00 + 2] * px.Fw00 + farBuf[px.F10 + 2] * px.Fw10 + farBuf[px.F01 + 2] * px.Fw01 + farBuf[px.F11 + 2] * px.Fw11;
+                float fr = farBuf[px.F00]     * px.Fw00 + farBuf[px.F10]     * px.Fw10 + farBuf[px.F01]     * px.Fw01 + farBuf[px.F11]     * px.Fw11;
+                float fg = farBuf[px.F00 + 1] * px.Fw00 + farBuf[px.F10 + 1] * px.Fw10 + farBuf[px.F01 + 1] * px.Fw01 + farBuf[px.F11 + 1] * px.Fw11;
+                float fb = farBuf[px.F00 + 2] * px.Fw00 + farBuf[px.F10 + 2] * px.Fw10 + farBuf[px.F01 + 2] * px.Fw01 + farBuf[px.F11 + 2] * px.Fw11;
 
-            float bw = Math.Clamp(px.BlendWide + softBias, 0f, 1f);
-            float invBw = 1f - bw;
+                float bw = Math.Clamp(px.BlendWide + softBias, 0f, 1f);
+                float invBw = 1f - bw;
 
-            float scale = px.Gain * intensityScale;
-            float r = (nr * invBw + fr * bw) * scale;
-            float g = (ng * invBw + fg * bw) * scale;
-            float b = (nb * invBw + fb * bw) * scale;
+                float scale = px.Gain * intensityScale;
+                float r = (nr * invBw + fr * bw) * scale;
+                float g = (ng * invBw + fg * bw) * scale;
+                float b = (nb * invBw + fb * bw) * scale;
 
-            // Soft Reinhard-like knee keeps saturated colors vivid without clipping to white
-            r = r / (1f + r * 0.55f);
-            g = g / (1f + g * 0.55f);
-            b = b / (1f + b * 0.55f);
+                // Soft Reinhard-like knee keeps saturated colors vivid without clipping to white
+                r = r / (1f + r * 0.55f);
+                g = g / (1f + g * 0.55f);
+                b = b / (1f + b * 0.55f);
 
-            int off = px.DstOffset;
-            dst[off]     = (byte)Math.Clamp((int)(b * 255f + 0.5f), 0, 255); // B
-            dst[off + 1] = (byte)Math.Clamp((int)(g * 255f + 0.5f), 0, 255); // G
-            dst[off + 2] = (byte)Math.Clamp((int)(r * 255f + 0.5f), 0, 255); // R
-            dst[off + 3] = 0; // A = 0 in Pbgra32 => pure hardware additive light over the 4K bezel
+                int off = px.DstOffset;
+                dst[off]     = (byte)Math.Clamp((int)(b * 255f + 0.5f), 0, 255); // B
+                dst[off + 1] = (byte)Math.Clamp((int)(g * 255f + 0.5f), 0, 255); // G
+                dst[off + 2] = (byte)Math.Clamp((int)(r * 255f + 0.5f), 0, 255); // R
+                dst[off + 3] = 0; // A = 0 in Pbgra32 => pure hardware additive light over the 4K bezel
+            }
+        }
+
+        if (active.Length >= 60_000)
+        {
+            int chunks = Math.Min(Environment.ProcessorCount, 8);
+            int chunkSize = (active.Length + chunks - 1) / chunks;
+            System.Threading.Tasks.Parallel.For(0, chunks, c =>
+            {
+                int s = c * chunkSize;
+                int e = Math.Min(active.Length, s + chunkSize);
+                if (s < e) ProcessRange(s, e);
+            });
+        }
+        else
+        {
+            ProcessRange(0, active.Length);
         }
 
         _reflectionBitmap.WritePixels(new Int32Rect(0, 0, _mapW, _mapH), dst, _mapW * 4, 0);

@@ -1485,7 +1485,7 @@ public class ConsoleSystem
         new ConsoleSystem
         {
             Id = "apple2",
-            Name = "Apple II / II+ / IIe",
+            Name = "Apple II / II+ / IIe / IIc",
             ShortName = "Apple II",
             Manufacturer = "Apple",
             CoreName = "AppleWin",

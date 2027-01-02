@@ -2468,8 +2468,9 @@ public partial class GameCanvasView : UserControl
     {
         if (GameOverlayImage.Source is not BitmapSource bmp || _activeBezelLayout == null || !IsBezelReflectionEligible())
             return;
-        string key = $"{(_activeOverlayPath ?? "_device")}|{bmp.PixelWidth}x{bmp.PixelHeight}|{_activeBezelLayout.ScreenRect.X:F3},{_activeBezelLayout.ScreenRect.Y:F3},{_activeBezelLayout.ScreenRect.Width:F3},{_activeBezelLayout.ScreenRect.Height:F3}|q{_bezelReflectionQuality}|s{_bezelReflectionSpread:F2}";
-        _bezelReflection.PrepareForBezel(bmp, _activeBezelLayout.ScreenRect, _bezelReflectionQuality, _bezelReflectionSpread);
+        var family = BezelReflectionEngine.DetectFamily(_activeBezelLayout.SourceName, _activeOverlayPath, _currentSystem?.Id == "arcade");
+        string key = $"{(_activeOverlayPath ?? "_device")}|{bmp.PixelWidth}x{bmp.PixelHeight}|{_activeBezelLayout.ScreenRect.X:F3},{_activeBezelLayout.ScreenRect.Y:F3},{_activeBezelLayout.ScreenRect.Width:F3},{_activeBezelLayout.ScreenRect.Height:F3}|q{_bezelReflectionQuality}|s{_bezelReflectionSpread:F2}|f{family}";
+        _bezelReflection.PrepareForBezel(bmp, _activeBezelLayout.ScreenRect, _bezelReflectionQuality, _bezelReflectionSpread, family);
         _bezelReflectionKey = key;
         BezelReflectionImage.Source = _bezelReflection.ReflectionBitmap;
         BezelReflectionImage.Visibility = _bezelReflection.IsReady && _bezelReflectionIntensity > 0.005
@@ -2557,13 +2558,13 @@ public partial class GameCanvasView : UserControl
             Foreground = new SolidColorBrush(Color.FromRgb(185, 192, 206)),
             Margin = new Thickness(0, 0, 0, 4)
         });
-        var qualGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
-        string[] qualLabels = { "384p", "576p", "768p", "1024p" };
-        var qualBtns = new Button[4];
+        var qualGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5 };
+        string[] qualLabels = { "384p", "576p", "768p", "1024p", "2048p" };
+        var qualBtns = new Button[5];
 
         void StyleQualityButtons()
         {
-            for (int q = 0; q < 4; q++)
+            for (int q = 0; q < 5; q++)
             {
                 bool active = q == _bezelReflectionQuality;
                 qualBtns[q].Background = new SolidColorBrush(active ? Color.FromRgb(45, 118, 218) : Color.FromRgb(38, 42, 54));
@@ -2572,16 +2573,16 @@ public partial class GameCanvasView : UserControl
             }
         }
 
-        for (int q = 0; q < 4; q++)
+        for (int q = 0; q < 5; q++)
         {
             int chosenQ = q;
             var qb = new Button
             {
                 Content = qualLabels[q],
                 Focusable = false,
-                FontSize = 10.5,
+                FontSize = 10,
                 Height = 24,
-                Margin = new Thickness(q == 0 ? 0 : 2, 0, q == 3 ? 0 : 2, 0),
+                Margin = new Thickness(q == 0 ? 0 : 1.5, 0, q == 4 ? 0 : 1.5, 0),
                 Padding = new Thickness(0),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand
@@ -3227,6 +3228,9 @@ public partial class GameCanvasView : UserControl
             }
             case "apple2":
             {
+                if (hwOpts.TryGetValue("openemu_apple2_machine", out string? a2m) &&
+                    string.Equals(a2m, "iic", StringComparison.OrdinalIgnoreCase))
+                    return "apple2_iic";
                 if (hwOpts.TryGetValue("applewin_video_mode", out string? vmode) &&
                     !string.IsNullOrWhiteSpace(vmode) &&
                     vmode.Contains("Monochrome", StringComparison.OrdinalIgnoreCase))
@@ -3375,6 +3379,7 @@ public partial class GameCanvasView : UserControl
                     "zxspectrum_p2" => "ZX Spectrum +2 (Duimon 4K)",
                     "zxspectrum_p3" => "ZX Spectrum +3 (Duimon 4K)",
                     "amstradcpc_464" => "Amstrad CPC 464 (Duimon 4K)",
+                    "apple2_iic" => "Apple Monitor //c 9\" (Custom 4K)",
                     "apple2_orig" => "Apple II / II+ (Duimon 4K)",
                     "apple2_mono" => "Apple IIe Monochrome (Duimon 4K)",
                     "apple2gs_woz" => "Apple IIGS Woz Edition (Duimon 4K)",
@@ -3551,13 +3556,14 @@ public partial class GameCanvasView : UserControl
                 _bezelReflectionIntensity = Math.Clamp(App.Library.Settings.BezelReflectionIntensity, 0.0, 1.0);
                 _bezelReflectionSoftness = Math.Clamp(App.Library.Settings.BezelReflectionSoftness, 0.0, 1.0);
                 _bezelReflectionSpread = Math.Clamp(App.Library.Settings.BezelReflectionSpread, 0.50, 1.50);
-                _bezelReflectionQuality = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 3);
+                _bezelReflectionQuality = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 4);
                 if (isBezelFrame && _activeBezelLayout != null && IsBezelReflectionEligible())
                 {
-                    string key = $"{(_activeOverlayPath ?? "_device")}|{bmp.PixelWidth}x{bmp.PixelHeight}|{_activeBezelLayout.ScreenRect.X:F3},{_activeBezelLayout.ScreenRect.Y:F3},{_activeBezelLayout.ScreenRect.Width:F3},{_activeBezelLayout.ScreenRect.Height:F3}|q{_bezelReflectionQuality}|s{_bezelReflectionSpread:F2}";
+                    var family = BezelReflectionEngine.DetectFamily(_activeBezelLayout.SourceName, _activeOverlayPath, _currentSystem?.Id == "arcade");
+                    string key = $"{(_activeOverlayPath ?? "_device")}|{bmp.PixelWidth}x{bmp.PixelHeight}|{_activeBezelLayout.ScreenRect.X:F3},{_activeBezelLayout.ScreenRect.Y:F3},{_activeBezelLayout.ScreenRect.Width:F3},{_activeBezelLayout.ScreenRect.Height:F3}|q{_bezelReflectionQuality}|s{_bezelReflectionSpread:F2}|f{family}";
                     if (!string.Equals(_bezelReflectionKey, key, StringComparison.Ordinal) || !_bezelReflection.IsReady)
                     {
-                        _bezelReflection.PrepareForBezel(bmp, _activeBezelLayout.ScreenRect, _bezelReflectionQuality, _bezelReflectionSpread);
+                        _bezelReflection.PrepareForBezel(bmp, _activeBezelLayout.ScreenRect, _bezelReflectionQuality, _bezelReflectionSpread, family);
                         _bezelReflectionKey = key;
                     }
                     BezelReflectionImage.Source = _bezelReflection.ReflectionBitmap;

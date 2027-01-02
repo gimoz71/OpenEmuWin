@@ -321,10 +321,11 @@ public partial class HardwareConfigWindow : Window
         },
         "apple2" => new List<OptionSpec>
         {
-            new("applewin_machine", "Modello Apple II", "Apple //e Enhanced (128K 65C02) esegue anche la quasi totalità del software Apple IIc", new()
+            new("applewin_machine", "Modello Apple II", "Apple //c attiva automaticamente il Monitor 9\" fosfori verdi e il bezel Snow White 4K dedicato", new()
             {
-                new("", "Predefinito (Apple //e Enhanced 128K — compatibile IIc)"),
-                new("Apple //e (enhanced)", "Apple //e Enhanced (128 KB, 65C02 — compatibile IIc)"),
+                new("", "Predefinito (Apple //e Enhanced 128K)"),
+                new("Apple //c", "Apple //c (128 KB, 65C02 — Monitor 9\" Fosfori Verdi)"),
+                new("Apple //e (enhanced)", "Apple //e Enhanced (128 KB, 65C02)"),
                 new("Apple //e (original)", "Apple //e Originale (64/128 KB, 6502)"),
                 new("Apple II Plus", "Apple II Plus (48/64 KB, 1979)"),
                 new("Apple II (original)", "Apple II Originale (Integer BASIC, 1977)"),
@@ -487,6 +488,12 @@ public partial class HardwareConfigWindow : Window
             string.Equals(amigaMachine, "A1000", StringComparison.OrdinalIgnoreCase))
         {
             currentMap["puae_model"] = "A1000";
+        }
+        else if (_system.Id == "apple2" &&
+            currentMap.TryGetValue("openemu_apple2_machine", out string? apple2Machine) &&
+            string.Equals(apple2Machine, "iic", StringComparison.OrdinalIgnoreCase))
+        {
+            currentMap["applewin_machine"] = "Apple //c";
         }
         else if (_system.Id == "dos" && !currentMap.ContainsKey("openemu_dos_machine"))
         {
@@ -745,6 +752,15 @@ public partial class HardwareConfigWindow : Window
         {
             dict["openemu_amiga_machine"] = "A1000";
             dict["puae_model"] = "A500OG";
+        }
+        else if (_system.Id == "apple2" &&
+            dict.TryGetValue("applewin_machine", out string? apple2Sel) &&
+            string.Equals(apple2Sel, "Apple //c", StringComparison.OrdinalIgnoreCase))
+        {
+            dict["openemu_apple2_machine"] = "iic";
+            dict["applewin_machine"] = "Apple //e (enhanced)";
+            if (!dict.ContainsKey("applewin_video_mode"))
+                dict["applewin_video_mode"] = "Monochrome (Green)";
         }
         else if (_system.Id == "dos" && dict.TryGetValue("openemu_dos_machine", out string? dosMachine))
         {

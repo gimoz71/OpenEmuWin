@@ -10,7 +10,7 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 - **Console classiche**: Atari 2600 / 5200 / 7800, Odyssey² / Videopac+, Intellivision, ColecoVision, Vectrex, NES, Famicom Disk System, Super Nintendo, Nintendo 64, GameCube, SG-1000, Master System, Mega Drive / Genesis, Sega CD, Sega 32X, Saturn, PlayStation (PS1) e PC Engine / PC Engine CD / PC-FX.
 - **Portatili**: Game Boy, Game Boy Color, Game Boy Advance, Game Gear, Nintendo DS, PlayStation Portable (PSP), Atari Lynx, Neo Geo Pocket, WonderSwan e Virtual Boy.
 - **Sala giochi (Arcade)**: MAME e FinalBurn Neo, con cornici cabinato, shader CRT dedicati e supporto per giochi vettoriali e trackball/mouse.
-- **Home Computer & Retro PC**: Commodore Amiga (1000, 500, 500+, 600, 1200, 4000, CD32), Commodore 64, MS-DOS (PC XT / AT / 386 / 486 / Pentium), ScummVM, MSX / MSX2, ZX Spectrum, Atari ST / STE e Amstrad CPC — con tastiera, mouse, cambio floppy e configurazione hardware per singolo programma.
+- **Home Computer & Retro PC (14 piattaforme)**: Apple II / II+ / IIe / IIc (con bezel 4K Apple Monitor //c 9" fosfori verdi), Apple IIGS, Commodore Amiga (1000, 500, 500+, 600, 1200, 4000, CD32), Commodore 64, Commodore VIC-20, Commodore 16 / Plus/4, Atari 800 / XL / XE, Atari ST / STE, Sharp X68000, MS-DOS (PC XT / AT / 386 / 486 / Pentium), ScummVM, MSX / MSX2, ZX Spectrum e Amstrad CPC — con tastiera, mouse, cambio floppy e configurazione hardware per singolo programma.
 
 ### Perché usarlo
 - **Plug & play e portatile**: basta un singolo eseguibile `OpenEmuWin.exe`. Salva tutto accanto a sé, così puoi portarti l'intera libreria anche su un SSD o una chiavetta USB.
@@ -23,28 +23,28 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 
 ### Funzionalità principali
 
-- **Console, Arcade e Home Computer integrati** (incluse **8 piattaforme Home Computer & Retro PC** aggiunte nella v1.6) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**) e organizzazione portatile per sistema di `BIOS\`, `Saves\` e media.
+- **46 sistemi tra Console, Arcade e Home Computer** (incluse **14 piattaforme Home Computer & Retro PC**) con scaricamento automatico dei core da `buildbot.libretro.com` al primo avvio (o da **Preferenze → Core**), **area Drag & Drop dedicata per l'installazione automatica dei BIOS** (con pulizia suffissi browser e controllo anti-HTML) e organizzazione portatile per sistema di `BIOS\`, `Saves\` e media.
 - **Splash Screen trasparente all'avvio** e **Navigazione completa da Controller** (XInput / USB DirectInput) in libreria e con menu rapido in-game (`Select + Start` / `L3 + R3`).
 - **Libreria visiva fedele a OpenEmu**:
   - Sidebar con tab paritari **`Console | Computer`**, filtro **"Solo popolati"** in alto e blocco **`LIBRERIA` + `COLLEZIONI`** sempre accessibile in basso.
   - Ordinamento rapido (`A → Z`, `Z → A`, `Sistema`, `Recenti`) in Vista Griglia e Elenco, virtualizzazione viewport-aware, `DecodePixelWidth` + cache LRU copertine.
   - Vista **Griglia** con zoom dinamico, **Elenco** e **Scaffale** (*Noce scuro* o *Titanio & LED*) con highlight animato della selezione e proporzioni reali delle copertine (inclusi placeholder fisici dedicati per floppy 3.5"/5.25", cassette e CD-ROM).
-  - **RetroAchievements** integrati e **Backup / Ripristino libreria** (con diagnostica di integrità).
+  - **RetroAchievements** integrati e **Wizard Migrazione & Backup (`.oewpack` / `.zip`)**: esportazione selettiva con preset *Condividi Setup* (sanitizzazione automatica credenziali/percorsi locali) e *Backup Completo* (Impostazioni, BIOS, Core, Bezel/Overlay, Libreria/Copertine, Salvataggi, ROM opzionali) + importazione guidata *Unisci (Merge intelligente)* o *Sovrascrivi* con backup `.bak` di sicurezza.
   - Riconoscimento giochi via OpenVGDB / database No-Intro, download automatico delle copertine da `libretro-thumbnails`, GameTDB, SteamGridDB e **selettore copertina online** multi-sorgente.
   - Importazione drag & drop, selettore file **+ Aggiungi ROM**, raggruppamento automatico set multi-disco in sottocartelle `.m3u`, scansione cartelle con barra live e supporto `.zip`/`.7z` + rilevamento ISO PS1 vs PSP.
-- **Bezel Engine a 2 livelli, Riflesso Dinamico & Overlay separati**:
-  - Cornici realistiche per Arcade (`BezelProject` / layout MAME `.lay`), 40 sistemi `Duimon` 4K (console CRT, portatili, doppio schermo NDS e `GCE_Vectrex_Zoomed`) e fallback procedurale offline ad alta risoluzione (`DeviceBezelService`).
-  - **Riflesso dinamico in tempo reale sulla plastica della cornice (`BezelReflectionEngine`)**: mappa di distanza euclidea levigata, normali continue sugli spigoli a 45° e blending additivo hardware-accelerato con regolazioni live in Preferenze e HUD (*Luminosità*, *Sfocatura plastica*, *Ampiezza*, *Risoluzione* `384p/576p/768p/1024p`).
+- **Bezel Engine a 2 livelli, Riflesso Dinamico 2K & Overlay separati**:
+  - Cornici realistiche per Arcade (`BezelProject` / layout MAME `.lay`), 46 sistemi `Duimon` / `TheNamec` / `Custom 4K` (inclusi *Amiga 4000*, *IBM PC 300GL* e *Apple Monitor //c 9" Snow White*) e fallback procedurale offline ad alta risoluzione (`DeviceBezelService`).
+  - **Riflesso dinamico in tempo reale sulla plastica della cornice (`BezelReflectionEngine`)**: mappa di distanza euclidea, **edge-stopping automatico** sulle scanalature reali del PNG, highlight a filo del vetro CRT, boost nell'incavo degli angoli stile Denise, profili dedicati per famiglia (*Duimon / TheNamec / Custom / Arcade*) ed elaborazione parallela multi-core fino a **`Ultra 2K (2048p)`** (predefinito `30%`, regolabile live in Preferenze e HUD).
   - Rendering separato dell'area di gioco centrata (`GameViewportBox`) così i filtri CRT non vengono mai applicati ai bezel esterni; impostazioni dedicate in **Preferenze** (*Mostra cornici* / *Solo a schermo intero*) indipendenti dagli overlay sopra schermo (Vectrex, Odyssey², Vector Arcade, PNG custom).
 - **Shader GPU dedicati (`ps_3_0`) & Effetti Tubo CRT / Visore LED**:
   - **TV CRT** (`CRT Trinitron`), **Antenna RF** (`CRT Antenna RF` con slider Sintonia/Neve/Ghosting), **Arcade** (`CRT Arcade PVM` Slot Mask + TATE), **Portatili LCD** (`LCD Portatile`), **Visore LED** (`LedVisor` 224p per Virtual Boy con micro-spaziatura e alone ottico rosso), **Sharp Bilinear**, **Bicubico HD** (`Catmull-Rom 16-tap` lineare anti-ringing per grafica 3D) e **Vettoriali** (`Vector CRT P4 / Verde / Ambra / Nitido`).
   - **Bloom / Glow fosfori & Riflesso vetro curvo CRT (`CrtScreenEffectsEngine`)**: predefiniti globali configurabili nella scheda unificata **Preferenze → Aspetto Video & Shader**, con personalizzazione per singolo gioco dall'HUD in-game e supporto **flickering interlacciato** reale.
-- **Supporto completo Home Computer & Retro PC (v1.6)**:
+- **Supporto completo Home Computer & Retro PC (14 sistemi)**:
   - **Tastiera PC Passthrough** (`Scroll Lock` o pulsante HUD) e **Mouse Desktop** con rilascio rapido `Ctrl + Alt`.
-  - **Avvio senza disco** (BASIC, AmigaDOS/Workbench, MS-DOS, launcher ScummVM).
+  - **Avvio senza disco** (BASIC, AmigaDOS/Workbench, MS-DOS, launcher ScummVM, Apple II/IIGS).
   - **Gestione Dischi ibrida Amiga (`DF0:–DF3:` + `HD0:`)** con cambio rapido a caldo (`⚡`) su `DF0:` e configurazione `.uae` automatica.
-  - **LED Hardware di Sistema in tempo reale** (`PWR`, `DF0–DF3`, `HD`, `D8`, `TAPE`, `CD`) tramite `RETRO_ENVIRONMENT_GET_LED_INTERFACE`.
-  - **Configurazione Hardware (`⚙ Hardware`)** gerarchica per sistema e per singolo programma con filtri di compatibilità automatici (Amiga, MS-DOS, Atari ST/STE, C64, MSX, ZX Spectrum, Amstrad CPC).
+  - **LED Hardware di Sistema in tempo reale** (`PWR`, `DF0–DF3`, `HD`, `D8`, `TAPE`, `CD`, `DISK 1/2`, `FDD 0/1`) tramite `RETRO_ENVIRONMENT_GET_LED_INTERFACE`.
+  - **Configurazione Hardware (`⚙ Hardware`)** gerarchica per sistema e per singolo programma con filtri di compatibilità automatici (Amiga, MS-DOS, Apple II/IIc, Apple IIGS, C64, VIC-20, C16/Plus/4, Atari 800/XL/XE, Atari ST/STE, Sharp X68000, MSX, ZX Spectrum, Amstrad CPC).
 - **Controlli interattivi per console**: diagrammi ufficiali dei controller in **Preferenze → Controlli**, con rimappatura **Tastiera**, **XInput** e **Gamepad/Joystick USB** (inclusi Analog Stick e C-Buttons).
 - **HUD di gioco**: Pausa, Reset, Salva/Carica stato con miniature, Screenshot PNG (raw o con effetti CRT/Overlay via `Shift + F12`), Avanzamento rapido `2.5x`, Cambio filtro rapido, Audio TV CRT selettivo, Tastiera/Mouse, Gestione Dischi, LED e Controllo volume.
 
@@ -87,17 +87,23 @@ OpenEmuWin riunisce sotto lo stesso tetto console domestiche, portatili, cabinat
 | **WonderSwan** | Beetle Cygne | `.ws`, `.wsc` | LCD Portatile | — |
 | **Arcade** | MAME 2003-Plus *(anche MAME Current, FinalBurn Neo)* | `.zip`, `.7z` | CRT Arcade PVM | Eventuali parent/BIOS (es. `neogeo.zip`) nella cartella ROM o BIOS |
 
-### Home Computer & Retro PC (v1.6)
+### Home Computer & Retro PC (14 sistemi)
 
 | Sistema | Core Libretro predefinito | Estensioni | Filtro predefinito | Note / BIOS |
 | :--- | :--- | :--- | :--- | :--- |
+| **Apple II / II+ / IIe / IIc** | AppleWin | `.dsk`, `.do`, `.po`, `.nib`, `.woz`, `.2mg`, `.hdv`, `.m3u` | CRT Trinitron | Profilo **Apple //c** con Monitor 9" fosfori verdi e bezel 4K *Snow White* custom |
+| **Apple IIGS** | MAME (Apple IIGS) | `.2mg`, `.woz`, `.hdv`, `.po`, `.dsk`, `.do`, `.dc42`, `.cmd`, `.m3u` | CRT Trinitron | Richiesto `apple2gs.zip` (MAME 0.28x) in `BIOS\apple2gs\`; mouse ADB e bezel *Woz Edition* |
 | **Commodore Amiga** | PUAE | `.adf`, `.ipf`, `.dms`, `.hdf`, `.lha`, `.m3u`, `.uae` | CRT Trinitron | Kickstart ROM (`kick34005.A500`, `kick40068.A1200`, ecc.) in `BIOS\`; supporto `DF0:–DF3:` + `HD0:` |
 | **Commodore 64** | VICE x64sc *(anche VICE x64)* | `.d64`, `.g64`, `.d81`, `.t64`, `.tap`, `.prg`, `.crt`, `.m3u` | CRT Trinitron | — |
+| **Commodore VIC-20** | VICE xvic | `.prg`, `.d64`, `.g64`, `.t64`, `.tap`, `.crt`, `.20/.40/.60/.a0/.b0`, `.m3u` | CRT Trinitron | Espansioni RAM (`5K` – `+35K`) in `⚙ Hardware`, bezel 4K TheNamec |
+| **Commodore 16 / Plus/4** | VICE xplus4 | `.prg`, `.d64`, `.g64`, `.t64`, `.tap`, `.crt`, `.p00`, `.m3u` | CRT Trinitron | Selezione C16 / Plus/4 PAL/NTSC in `⚙ Hardware`, bezel 4K TheNamec |
+| **Atari 800 / XL / XE** | Atari800 | `.atr`, `.xfd`, `.xex`, `.car`, `.cas`, `.atx`, `.dcm`, `.m3u` | CRT Trinitron | Richiesti `atarixl.rom`, `ataribas.rom` in `BIOS\atari800\`; bezel 4K 800 / XE |
+| **Atari ST / STE** | Hatari | `.st`, `.msa`, `.stx`, `.ipf`, `.m3u` | CRT Trinitron | BIOS `tos.img` (TOS 1.04 / 1.62 / 2.06 o EmuTOS) in `BIOS\` |
+| **Sharp X68000** | PX68k | `.dim`, `.hdf`, `.hdm`, `.2hd`, `.xdf`, `.d88`, `.88d`, `.m3u` | CRT Trinitron | Richiesti `iplrom.dat`, `cgrom.dat` in `BIOS\x68000\keropi\`; mouse + CPU 10–33 MHz |
 | **MS-DOS / Retro PC** | DOSBox Pure | `.zip`, `.dosz`, `.exe`, `.com`, `.bat`, `.iso`, `.cue`, `.img`, `.ima` | CRT Arcade PVM | Configurazione CPU/RAM e supporto mouse desktop |
 | **ScummVM** | ScummVM | `.scummvm` | Sharp Bilinear | Motore avventure grafiche punta-e-clicca LucasArts/Sierra/Revolution |
 | **MSX / MSX2** | blueMSX | `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u` | CRT Trinitron | Risorse `blueMSX.zip` (`Machines/` + `Databases/`) scaricate automaticamente in `BIOS\` |
 | **Sinclair ZX Spectrum** | FUSE | `.tzx`, `.tap`, `.z80`, `.sna`, `.trd`, `.dsk`, `.m3u` | CRT Trinitron | Selezione modello 48K / 128K / +2A / +3 |
-| **Atari ST / STE** | Hatari | `.st`, `.msa`, `.stx`, `.ipf`, `.m3u` | CRT Trinitron | BIOS `tos.img` (TOS 1.04 / 1.62 / 2.06 o EmuTOS) in `BIOS\` |
 | **Amstrad CPC** | Caprice32 | `.dsk`, `.cdt`, `.sna`, `.m3u` | CRT Trinitron | Selezione modello 464 / 664 / 6128 / 6128+ |
 
 ---
@@ -114,7 +120,7 @@ OpenEmuWin/
 ├── Services/                # LibraryService, BoxArtService, BezelReflectionEngine, CrtScreenEffectsEngine, ConsoleInfoService, GameInfoService, OpenVgdbService, NoIntroDatService
 ├── Shaders/                 # Sorgenti HLSL (.fx) e shader compilati ps_3_0 (.ps)
 ├── Themes/                  # Tema scuro OpenEmu (OpenEmuTheme.xaml)
-├── Views/                   # MainWindow, PreferencesWindow, HardwareConfigWindow, GameInfoWindow, CoverPickerWindow, ConsoleInfoWindow
+├── Views/                   # MainWindow, PreferencesWindow, MigrationWizardWindow, HardwareConfigWindow, GameInfoWindow, CoverPickerWindow, ConsoleInfoWindow
 └── scripts/                 # build.ps1 per compilazione, shader, DLL nativa e pubblicazione
 ```
 

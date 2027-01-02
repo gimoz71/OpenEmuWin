@@ -822,8 +822,9 @@
                                               SelectionChanged="BezelReflectionQualityCombo_SelectionChanged">
                                         <ComboBoxItem Content="Bassa (384p)" Tag="0"/>
                                         <ComboBoxItem Content="Media (576p)" Tag="1"/>
-                                        <ComboBoxItem Content="Alta (768p) — Consigliata" Tag="2"/>
+                                        <ComboBoxItem Content="Alta (768p)" Tag="2"/>
                                         <ComboBoxItem Content="Ultra (1024p)" Tag="3"/>
+                                        <ComboBoxItem Content="Ultra 2K (2048p) — Consigliata" Tag="4"/>
                                     </ComboBox>
                                 </Grid>
                             </StackPanel>

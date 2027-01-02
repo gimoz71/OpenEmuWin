@@ -610,7 +610,7 @@ public partial class PreferencesWindow : Window
         double spreadPct = Math.Round(Math.Clamp(App.Library.Settings.BezelReflectionSpread, 0.50, 1.50) * 100.0);
         BezelReflectionSpreadSlider.Value = spreadPct;
         BezelReflectionSpreadText.Text = $"{spreadPct:0}%";
-        int reflQual = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 3);
+        int reflQual = Math.Clamp(App.Library.Settings.BezelReflectionQuality, 0, 4);
         BezelReflectionQualityCombo.SelectedIndex = reflQual;
     }
 
@@ -968,7 +968,7 @@ public partial class PreferencesWindow : Window
     private void BezelReflectionQualityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing || BezelReflectionQualityCombo.SelectedIndex < 0) return;
-        App.Library.Settings.BezelReflectionQuality = Math.Clamp(BezelReflectionQualityCombo.SelectedIndex, 0, 3);
+        App.Library.Settings.BezelReflectionQuality = Math.Clamp(BezelReflectionQualityCombo.SelectedIndex, 0, 4);
         App.Library.ScheduleSave();
         SettingsUpdated?.Invoke();
     }

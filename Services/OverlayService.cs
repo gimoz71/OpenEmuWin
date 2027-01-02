@@ -120,7 +120,8 @@ public class OverlayService
         ["amiga_a1200"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_Amiga1200/assets/overlay_curved_day.png",
         ["amiga_cd32"] = "https://raw.githubusercontent.com/TheNamec/megabezel-commodore-pack/master/res/thenamec/scenes/Commodore_AmigaCD32/assets/overlay_curved_day.png",
         ["amiga_a4000"] = "https://raw.githubusercontent.com/gimoz71/OpenEmuWin/main/Assets/Custom/Bezels/amiga_a4000.png",
-        ["dos_300gl"] = "https://raw.githubusercontent.com/gimoz71/OpenEmuWin/main/Assets/Custom/Bezels/dos_300gl.png"
+        ["dos_300gl"] = "https://raw.githubusercontent.com/gimoz71/OpenEmuWin/main/Assets/Custom/Bezels/dos_300gl.png",
+        ["apple2_iic"] = "https://raw.githubusercontent.com/gimoz71/OpenEmuWin/main/Assets/Custom/Bezels/apple_iic.png"
     };
 
     public string? FindCachedSystemDuimonBezel(ConsoleSystem? system, string? overrideKey = null)
